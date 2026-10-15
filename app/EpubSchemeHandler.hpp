@@ -34,6 +34,8 @@ class EpubSchemeHandler : public QWebEngineUrlSchemeHandler {
   // is not well-formed XML, which Chromium refuses to render as XHTML).
   void setLenient(const QString& zipPath, bool lenient);
   bool isLenient(const QString& zipPath) const { return lenient_.contains(zipPath); }
+  // True when a served copy of this chapter contains <math> (decided on the bytes, once, when served).
+  bool chapterHasMath(const QString& zipPath) const { return math_.contains(zipPath); }
 
   void requestStarted(QWebEngineUrlRequestJob* job) override;
 
@@ -42,6 +44,7 @@ class EpubSchemeHandler : public QWebEngineUrlSchemeHandler {
   qint64 bookId_ = -1;
   QSet<QString> lenient_;
   QSet<QString> checked_;
+  QSet<QString> math_;
 };
 
 // Blocks every request that is not for the epub scheme (no network, no file://).
