@@ -33,4 +33,10 @@ if(ZREADER_HAVE_WIDGETS)
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   endfunction()
   zreader_add_gui_test(tst_infinity_geometry)
+  zreader_add_gui_test(tst_infinity_spinner)
+
+  # Renders a PNG strip of spinner frames (manual tool, not a test).
+  add_executable(spinner_strip spinner_strip.cpp)
+  target_link_libraries(spinner_strip PRIVATE zreader_gui)
+  zreader_set_warnings(spinner_strip)
 endif()
