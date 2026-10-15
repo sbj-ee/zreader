@@ -6,6 +6,8 @@ add_library(zreader_core STATIC
   ZipArchive.cpp ZipArchive.hpp
   HtmlText.cpp HtmlText.hpp
   EpubBook.cpp EpubBook.hpp
+  Schema.cpp Schema.hpp
+  CoverImage.cpp CoverImage.hpp
 )
 target_include_directories(zreader_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}

@@ -1,0 +1,134 @@
+#include "Schema.hpp"
+
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace zreader;
+
+namespace {
+
+class Conn {
+ public:
+  explicit Conn(const QString& path, const QString& name) : name_(name) {
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name_);
+    db.setDatabaseName(path);
+  }
+  ~Conn() {
+    QSqlDatabase::database(name_, false).close();
+    QSqlDatabase::removeDatabase(name_);
+  }
+  QSqlDatabase db() { return QSqlDatabase::database(name_, false); }
+ private:
+  QString name_;
+};
+
+bool tableExists(QSqlDatabase db, const QString& name) {
+  QSqlQuery q(db);
+  q.prepare(QStringLiteral("SELECT 1 FROM sqlite_master WHERE name = ?"));
+  q.addBindValue(name);
+  return q.exec() && q.next();
+}
+
+}  // namespace
+
+class TstSchema : public QObject {
+  Q_OBJECT
+  QTemporaryDir dir_;
+ private slots:
+  void initTestCase() { QVERIFY(dir_.isValid()); }
+
+  void sqliteHasFts5() {
+    Conn c(QStringLiteral(":memory:"), QStringLiteral("fts5probe"));
+    QVERIFY(c.db().open());
+    QSqlQuery q(c.db());
+    QVERIFY2(q.exec(QStringLiteral("CREATE VIRTUAL TABLE t USING fts5(a)")), qPrintable(q.lastError().text()));
+  }
+
+  void freshDatabaseGetsLatestSchema() {
+    Conn c(dir_.filePath(QStringLiteral("fresh.db")), QStringLiteral("fresh"));
+    QVERIFY(c.db().open());
+    QCOMPARE(currentSchemaVersion(c.db()), 0);
+    QString err;
+    QVERIFY2(migrateSchema(c.db(), libraryMigrations(), &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), latestSchemaVersion());
+    QVERIFY(latestSchemaVersion() >= 1);
+    for (const char* t : {"books", "reading_state", "bookmarks", "collections", "book_collections",
+                          "watch_folders", "watch_files", "books_fts", "book_text_fts", "schema_version"}) {
+      QVERIFY2(tableExists(c.db(), QLatin1String(t)), t);
+    }
+  }
+
+  void migrationIsIdempotent() {
+    Conn c(dir_.filePath(QStringLiteral("idem.db")), QStringLiteral("idem"));
+    QVERIFY(c.db().open());
+    QString err;
+    QVERIFY(migrateSchema(c.db(), libraryMigrations(), &err));
+    QVERIFY(migrateSchema(c.db(), libraryMigrations(), &err));
+    QSqlQuery q(c.db());
+    QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM schema_version")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 1);  // a single row, not one per run
+  }
+
+  void appliesOnlyNewerMigrationsInOrder() {
+    Conn c(dir_.filePath(QStringLiteral("steps.db")), QStringLiteral("steps"));
+    QVERIFY(c.db().open());
+    const QList<Migration> v1 = {{1, {QStringLiteral("CREATE TABLE a (x INTEGER)"),
+                                      QStringLiteral("INSERT INTO a VALUES (1)")}}};
+    QList<Migration> v3 = v1;
+    v3.append({2, {QStringLiteral("ALTER TABLE a ADD COLUMN y INTEGER DEFAULT 7")}});
+    v3.append({3, {QStringLiteral("CREATE TABLE b (z TEXT)"), QStringLiteral("INSERT INTO b VALUES ('hi')")}});
+    QString err;
+    QVERIFY2(migrateSchema(c.db(), v1, &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), 1);
+    // Upgrade: migration 1 must not run again (it would fail on CREATE TABLE a).
+    QVERIFY2(migrateSchema(c.db(), v3, &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), 3);
+    QSqlQuery q(c.db());
+    QVERIFY(q.exec(QStringLiteral("SELECT x, y FROM a")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 1);   // data preserved
+    QCOMPARE(q.value(1).toInt(), 7);   // new column applied
+    QVERIFY(q.exec(QStringLiteral("SELECT z FROM b")));
+    QVERIFY(q.next());
+  }
+
+  void failedMigrationRollsBack() {
+    Conn c(dir_.filePath(QStringLiteral("fail.db")), QStringLiteral("fail"));
+    QVERIFY(c.db().open());
+    const QList<Migration> ok = {{1, {QStringLiteral("CREATE TABLE a (x INTEGER)")}}};
+    QString err;
+    QVERIFY(migrateSchema(c.db(), ok, &err));
+    QList<Migration> bad = ok;
+    bad.append({2, {QStringLiteral("CREATE TABLE half (x INTEGER)"), QStringLiteral("THIS IS NOT SQL")}});
+    QVERIFY(!migrateSchema(c.db(), bad, &err));
+    QVERIFY(err.contains(QStringLiteral("migration 2")));
+    QCOMPARE(currentSchemaVersion(c.db()), 1);
+    QVERIFY(!tableExists(c.db(), QStringLiteral("half")));  // rolled back
+  }
+
+  void refusesNewerDatabase() {
+    Conn c(dir_.filePath(QStringLiteral("newer.db")), QStringLiteral("newer"));
+    QVERIFY(c.db().open());
+    QString err;
+    QVERIFY(migrateSchema(c.db(), libraryMigrations(), &err));
+    QSqlQuery q(c.db());
+    QVERIFY(q.exec(QStringLiteral("UPDATE schema_version SET version = 999")));
+    QVERIFY(!migrateSchema(c.db(), libraryMigrations(), &err));
+    QVERIFY(err.contains(QStringLiteral("newer")));
+  }
+
+  void migrationVersionsAreContiguous() {
+    int expect = 1;
+    for (const Migration& m : libraryMigrations()) {
+      QCOMPARE(m.version, expect++);
+      QVERIFY(!m.statements.isEmpty());
+    }
+  }
+};
+
+QTEST_GUILESS_MAIN(TstSchema)
+#include "tst_schema.moc"
