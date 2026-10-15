@@ -1,0 +1,42 @@
+# zreader design (v1)
+
+A native desktop ePub reader and library for macOS and Linux. It renders the output of pdf2epub (text-only in v1; images and formatting arrive in pdf2epub v2). Local only: no cloud, no telemetry.
+
+## Stack
+C++ and Qt 6, CMake, QtWebEngine for the reading view, QtSql (SQLite) for the library, libzip for ePub archives. Packaged as .deb (Linux) and .dmg (macOS), like the other z-apps. Built on the MacBook and vertex; no Gitea CI.
+
+Why not Rust: egui/iced cannot render HTML/CSS; Tauri would use two different system web views (WebKitGTK, WKWebView). Qt gives one Chromium engine on both platforms and shares toolkit, themes and packaging with zterminal and zwriter. Cost: QtWebEngine adds roughly 100 MB.
+
+## Rendering
+- An ePub is a zip of XHTML and CSS. Open it with libzip; read container.xml and the OPF with QXmlStreamReader; support the EPUB 3 nav document and the EPUB 2 NCX for the table of contents.
+- A custom URL scheme handler (epub://<book-id>/<path>) serves files from the zip into one QWebEngineView. Nothing is extracted to disk.
+- Our reading stylesheet is layered over the book's CSS: font family and size, line height, margins, and the themes light, sepia, dark, plus the zterminal/zwriter palette as an extra theme. A "publisher styles" toggle exists from day one.
+- Default is continuous scroll; a paginated two-page mode (CSS columns) can come later.
+- Safety: scripts are disabled for book content, network access is blocked, and only our injected script runs, in an isolated world.
+- v2 room: images, tables, headings and footnotes need no new renderer. The scheme handler already serves images and the CSS pipeline already handles formatting.
+
+## Reading position
+Stored as the spine item's href plus a character offset into that chapter's text, plus an overall progress percentage. This survives font-size changes, unlike page numbers. It is a simplified take on the ePub CFI. Bookmarks use the same anchor plus a text snippet.
+
+## Library schema (SQLite, ~/.local/share/zreader/library.db)
+- books: id, uuid, content_hash (sha256), file_path, title, sort_title, author, sort_author, language, publisher, description, identifier, cover_blob or cover_path, size, added_at, last_opened_at, source_id (null for a manual import), missing flag.
+- reading_state: book_id (primary key), spine_href, char_offset, progress, finished, updated_at. The "continue reading" shelf is the books with a state that is not finished, newest first.
+- bookmarks: id, book_id, spine_href, char_offset, snippet, label, created_at.
+- collections: id, name, kind (tag or shelf). book_collections: book_id, collection_id.
+- watch_folders: id, path, recursive, enabled, last_scan, require_mount.
+- books_fts: FTS5 over title and author for the library search box.
+- book_text_fts: FTS5 of chapter text per book (book_id, spine_href, text), built at import. It powers in-book search, which lists hits with snippets across chapters; jumping to a hit highlights it with the web view's findText.
+- schema_version table; later changes go through migrations.
+
+## Import
+- Importing copies the ePub into the managed library folder, deduplicated by hash, so books from a NAS still open when the NAS is offline.
+- Metadata fallback order: OPF metadata, then the filename. A book with no cover gets a generated cover tile (title on a coloured background). pdf2epub's text-only output may have sparse metadata.
+- Watch folders: QFileSystemWatcher is unreliable on NFS, so use a periodic scan (mtime and size) every few minutes, plus inotify for local paths, with an optional require-mount check. Read-only against the NAS: it never writes there.
+
+## v1 scope
+In: import (drag and drop, file picker, watch folders); cover grid and list views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font, size and theme controls; in-book search; keyboard navigation.
+
+Out of v1: annotations and highlights, dictionary lookup, paginated two-page mode, cloud sync and telemetry (never), DRM (never), format conversion, an OPDS server.
+
+## Testing
+pdf2epub-style ePubs from eLibrary PDFs, plus real ePubs such as EE-Book.epub (maths, long chapters). Unit tests for the OPF parser, import, schema and position mapping.
