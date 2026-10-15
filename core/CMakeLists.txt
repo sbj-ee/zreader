@@ -9,6 +9,7 @@ add_library(zreader_core STATIC
   Schema.cpp Schema.hpp
   CoverImage.cpp CoverImage.hpp
   Library.cpp Library.hpp
+  WatchScanner.cpp WatchScanner.hpp
 )
 target_include_directories(zreader_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
