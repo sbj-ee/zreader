@@ -1,0 +1,42 @@
+# CMake / build
+build/
+build-*/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+install_manifest.txt
+_CPack_Packages/
+*.deb
+*.dmg
+*.AppImage
+*.tar.gz
+*.zip
+
+# Qt
+*.pro.user*
+*.moc
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+*.qm
+
+# IDE / editors
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+*.user
+
+# Compiled
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+zreader

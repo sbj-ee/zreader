@@ -1,0 +1,7 @@
+// Generated from project() VERSION in CMakeLists.txt -- do not edit by hand.
+#pragma once
+
+#define ZREADER_VERSION "@PROJECT_VERSION@"
+#define ZREADER_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define ZREADER_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define ZREADER_VERSION_PATCH @PROJECT_VERSION_PATCH@
