@@ -1,22 +1,62 @@
-// zreader GUI entry point. Placeholder until the library window and the reader
-// view (QtWebEngine) are built on top of zreader_core.
+// zreader GUI entry point.
+#include "EpubSchemeHandler.hpp"
+#include "MainWindow.hpp"
 #include "Version.hpp"
 
 #include <QApplication>
-#include <QLabel>
-#include <QMainWindow>
+#include <QCommandLineParser>
+#include <QDir>
+#include <QMessageBox>
+#include <QStyleFactory>
 
 int main(int argc, char* argv[]) {
+  // Chromium needs to know the epub:// scheme before the application exists.
+  zreader::registerEpubScheme();
+
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("zreader"));
   QApplication::setApplicationVersion(zreader::versionString());
   QApplication::setOrganizationName(QStringLiteral("sbj-ee"));
+  if (QStyle* fusion = QStyleFactory::create(QStringLiteral("Fusion"))) {
+    QApplication::setStyle(fusion);  // themes are palettes; Fusion honours them everywhere
+  }
 
-  QMainWindow window;
-  window.setWindowTitle(QStringLiteral("zreader %1").arg(zreader::versionString()));
-  window.setCentralWidget(new QLabel(QStringLiteral("zreader: library and reader view coming soon."),
-                                     &window));
-  window.resize(900, 600);
+  QCommandLineParser parser;
+  parser.setApplicationDescription(QStringLiteral("zreader: a native ePub reader and library"));
+  parser.addHelpOption();
+  parser.addVersionOption();
+  QCommandLineOption dataDir(QStringList{QStringLiteral("data-dir")},
+                             QStringLiteral("Keep the library database, books and settings in DIR "
+                                            "(default ~/.local/share/zreader; also ZREADER_DATA_DIR)."),
+                             QStringLiteral("DIR"));
+  QCommandLineOption noScan(QStringList{QStringLiteral("no-scan")}, QStringLiteral("Do not scan watch folders."));
+  QCommandLineOption openFile(QStringList{QStringLiteral("open")},
+                              QStringLiteral("Import this ePub if needed and open it."), QStringLiteral("FILE"));
+  parser.addOption(dataDir);
+  parser.addOption(noScan);
+  parser.addOption(openFile);
+  parser.addPositionalArgument(QStringLiteral("files"), QStringLiteral("ePub files to import."), QStringLiteral("[files...]"));
+  parser.process(app);
+  if (parser.isSet(dataDir)) {
+    qputenv("ZREADER_DATA_DIR", QDir(parser.value(dataDir)).absolutePath().toUtf8());
+  }
+
+  zreader::MainWindow::Options options;
+  options.startScanner = !parser.isSet(noScan);
+  zreader::MainWindow window(options);
+  if (!window.libraryOpened()) {
+    QMessageBox::critical(nullptr, QStringLiteral("zreader"),
+                          QStringLiteral("The library could not be opened:\n%1").arg(window.libraryError()));
+    return 1;
+  }
+  window.resize(1180, 760);
   window.show();
+  QStringList toImport = parser.positionalArguments();
+  if (parser.isSet(openFile)) {
+    toImport << parser.value(openFile);
+  }
+  if (!toImport.isEmpty()) {
+    window.importPaths(toImport);
+  }
   return QApplication::exec();
 }

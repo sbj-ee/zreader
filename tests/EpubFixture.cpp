@@ -267,4 +267,71 @@ QString writeSimpleEpub(const QString& dir, const QString& fileName, const QStri
   return z.write(path) ? path : QString();
 }
 
+QString writeLongBook(const QString& dir, const QString& fileName, int chapters, int paragraphs,
+                      const QString& title, const QString& author) {
+  static const QStringList words = {
+      "signal", "resistor", "current", "voltage", "the", "of", "and", "a", "to", "in", "that", "is", "was",
+      "with", "circuit", "frequency", "impedance", "capacitor", "inductor", "through", "between", "across",
+      "because", "however", "therefore", "measured", "design", "amplifier", "gain", "noise", "filter",
+      "caf\u00e9", "na\u00efve", "r\u00e9sum\u00e9", "\u2014", "theory", "practice", "result", "sum", "power"};
+  ZipBuilder z;
+  z.add(QStringLiteral("META-INF/container.xml"), container(QStringLiteral("OEBPS/content.opf")));
+  QString manifest = QStringLiteral("<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n");
+  QString spine;
+  QString nav;
+  quint32 seed = 12345;
+  auto next = [&seed]() {
+    seed = seed * 1664525u + 1013904223u;
+    return seed >> 8;
+  };
+  for (int c = 1; c <= chapters; ++c) {
+    QString body = QStringLiteral("<h1>Chapter %1: On Matters of Signal %1</h1>\n").arg(c);
+    for (int p = 0; p < paragraphs; ++p) {
+      QString para;
+      const int n = 40 + int(next() % 50);
+      for (int w = 0; w < n; ++w) {
+        QString word = words.at(int(next() % quint32(words.size())));
+        if (w % 17 == 5) {
+          word = QStringLiteral("<em>%1</em>").arg(word);
+        } else if (w % 23 == 7) {
+          word = QStringLiteral("<span class=\"x\">%1</span>").arg(word);
+        }
+        para += (w ? QStringLiteral(" ") : QString()) + word;
+      }
+      if (p == 3) {
+        para += QStringLiteral(" Marker zeitgeist%1 &amp; more&#160;text&hellip;").arg(c);
+      }
+      body += QStringLiteral("<p>%1.</p>\n").arg(para);
+      if (p == 7) {
+        body += QStringLiteral("<pre>  R1 = 10k\n  C1 = 100n\n    f = 1/(2*pi*R1*C1)</pre>\n");
+      }
+      if (p == 9) {
+        body += QStringLiteral("<p>Line one<br/>line two<br/>line three</p>\n");
+      }
+      if (p == 12) {
+        body += QStringLiteral("<h2 id=\"s\">Section %1.2</h2>\n").arg(c);
+      }
+    }
+    z.add(QStringLiteral("OEBPS/ch%1.xhtml").arg(c), xhtml(QStringLiteral("Chapter %1").arg(c), body));
+    manifest += QStringLiteral("<item id=\"c%1\" href=\"ch%1.xhtml\" media-type=\"application/xhtml+xml\"/>\n").arg(c);
+    spine += QStringLiteral("<itemref idref=\"c%1\"/>").arg(c);
+    nav += QStringLiteral("<li><a href=\"ch%1.xhtml\">Chapter %1: On Matters of Signal %1</a><ol><li><a href=\"ch%1.xhtml#s\">Section %1.2</a></li></ol></li>\n").arg(c);
+  }
+  z.add(QStringLiteral("OEBPS/nav.xhtml"),
+        QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" "
+                       "xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Contents</title></head><body>"
+                       "<nav epub:type=\"toc\"><ol>%1</ol></nav></body></html>").arg(nav).toUtf8());
+  z.add(QStringLiteral("OEBPS/content.opf"),
+        QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                       "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\">\n"
+                       "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n"
+                       "<dc:identifier id=\"id\">long-%1</dc:identifier><dc:language>en</dc:language>\n"
+                       "<dc:title>%2</dc:title><dc:creator>%3</dc:creator></metadata>\n"
+                       "<manifest>\n%4</manifest>\n<spine>%5</spine>\n</package>\n")
+            .arg(fileName, xmlEscape(title), xmlEscape(author), manifest, spine)
+            .toUtf8());
+  const QString path = QDir(dir).filePath(fileName);
+  return z.write(path) ? path : QString();
+}
+
 }  // namespace zreader::testing

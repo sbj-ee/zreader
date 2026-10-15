@@ -40,3 +40,10 @@ if(ZREADER_HAVE_WIDGETS)
   target_link_libraries(spinner_strip PRIVATE zreader_gui)
   zreader_set_warnings(spinner_strip)
 endif()
+
+# WebEngine-dependent tools and tests (the reader view, the app window).
+if(ZREADER_HAVE_WEBENGINE)
+  add_executable(zreader_shots zreader_shots.cpp)
+  target_link_libraries(zreader_shots PRIVATE zreader_app zreader_testutil)
+  zreader_set_warnings(zreader_shots)
+endif()
