@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=zreader
+Comment=ePub reader and library
+Exec=zreader %F
+Icon=zreader
+Terminal=false
+Categories=Office;Viewer;Qt;
+MimeType=application/epub+zip;
+StartupWMClass=zreader

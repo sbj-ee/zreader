@@ -10,8 +10,11 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 bin="$here/build/app/zreader"
+app="$here/build/app/zreader.app/Contents/MacOS/zreader"   # macOS builds a bundle
+if [ -x "$app" ]; then bin="$app"; fi
 if [ ! -x "$bin" ]; then
   cmake -S "$here" -B "$here/build" -G Ninja
   cmake --build "$here/build" --target zreader
+  if [ -x "$app" ]; then bin="$app"; fi
 fi
 exec "$bin" "$@"

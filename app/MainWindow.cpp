@@ -1,5 +1,6 @@
 #include "MainWindow.hpp"
 
+#include "AppIcon.hpp"
 #include "AppearanceDialog.hpp"
 #include "InfinitySpinner.hpp"
 #include "ReaderTheme.hpp"
@@ -24,6 +25,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSettings>
 #include <QStackedWidget>
@@ -39,6 +41,7 @@ bool MainWindow::dialogsEnabled() { return !qEnvironmentVariableIsSet("ZREADER_N
 MainWindow::MainWindow(Options options, QWidget* parent)
     : QMainWindow(parent), library_(options.library), options_(options) {
   setAcceptDrops(true);
+  setWindowIcon(appIcon());
   // Settings: next to the data when the data dir is overridden (tests, screenshots), else the user's config.
   if (qEnvironmentVariableIsSet("ZREADER_DATA_DIR")) {
     settings_ = std::make_unique<QSettings>(Library::defaultDataDir() + QStringLiteral("/settings.ini"),
@@ -572,7 +575,15 @@ void MainWindow::addWatchFolder() {
 void MainWindow::showAbout() {
   QDialog dlg(this);
   dlg.setWindowTitle(tr("About zreader"));
+  dlg.setWindowIcon(appIcon());
   auto* l = new QVBoxLayout(&dlg);
+  auto* iconLabel = new QLabel(&dlg);
+  iconLabel->setObjectName(QStringLiteral("aboutIcon"));
+  const qreal dpr = devicePixelRatioF();
+  QPixmap iconPixmap = appIcon().pixmap(QSize(128, 128), dpr);
+  iconLabel->setPixmap(iconPixmap);
+  iconLabel->setAlignment(Qt::AlignCenter);
+  l->addWidget(iconLabel, 0, Qt::AlignHCenter);
   auto* sp = new InfinitySpinner(&dlg);
   sp->setScale(3.0);
   sp->setTheme(readerThemeById(readerSettings_.themeId).spinner);

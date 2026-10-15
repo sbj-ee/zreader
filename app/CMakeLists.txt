@@ -11,16 +11,36 @@ add_library(zreader_app STATIC
   ReaderWidget.cpp ReaderWidget.hpp
   AppearanceDialog.cpp AppearanceDialog.hpp
   MainWindow.cpp MainWindow.hpp
+  AppIcon.cpp AppIcon.hpp
+  zreader_icons.qrc
 )
 target_include_directories(zreader_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(zreader_app PUBLIC zreader_core zreader_gui Qt6::Widgets Qt6::WebEngineWidgets
                                          Qt6::WebChannel Qt6::Concurrent)
 target_compile_definitions(zreader_app PRIVATE ZREADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+set_target_properties(zreader_app PROPERTIES AUTORCC ON)
 zreader_set_warnings(zreader_app)
 
 add_executable(zreader main.cpp)
 target_link_libraries(zreader PRIVATE zreader_app)
 zreader_set_warnings(zreader)
+
+# Icon. The window/application icon is compiled in (zreader_icons.qrc, see AppIcon.cpp). On macOS the app becomes
+# a bundle whose Info.plist points at zreader.icns in Contents/Resources. On Linux the icons and the .desktop file
+# are installed below.
+set(ZREADER_ICON_DIR "${PROJECT_SOURCE_DIR}/assets/icons")
+if(APPLE)
+  set(ZREADER_ICNS "${ZREADER_ICON_DIR}/zreader.icns")
+  target_sources(zreader PRIVATE "${ZREADER_ICNS}")
+  set_source_files_properties("${ZREADER_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set_target_properties(zreader PROPERTIES
+    MACOSX_BUNDLE TRUE
+    MACOSX_BUNDLE_ICON_FILE zreader.icns
+    MACOSX_BUNDLE_BUNDLE_NAME zreader
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.sbj-ee.zreader
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+endif()
 
 # Bundled MathJax (Apache-2.0, see third_party/mathjax/README.md): next to the binary in the build tree ...
 set(ZREADER_MATHJAX_DIR "${PROJECT_SOURCE_DIR}/third_party/mathjax")
@@ -34,7 +54,19 @@ add_custom_command(TARGET zreader POST_BUILD
 # ... and installed with the app (.deb layout: <prefix>/bin/zreader, <prefix>/share/zreader/mathjax).
 # For a macOS bundle the same files go to zreader.app/Contents/Resources/mathjax (the app looks there too).
 include(GNUInstallDirs)
-install(TARGETS zreader RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS zreader RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 install(FILES "${ZREADER_MATHJAX_DIR}/mml-svg.js" "${ZREADER_MATHJAX_DIR}/LICENSE" "${ZREADER_MATHJAX_DIR}/README.md"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/zreader/mathjax)
 install(FILES "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zreader)
+
+# Linux desktop integration: hicolor icons (PNG sizes + scalable SVG) and the .desktop entry, so the launcher,
+# dock and file manager (ePub "Open with") show the icon.
+if(NOT APPLE)
+  foreach(size 16 32 48 64 128 256 512)
+    install(FILES "${ZREADER_ICON_DIR}/zreader-${size}.png"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME zreader.png)
+  endforeach()
+  install(FILES "${ZREADER_ICON_DIR}/zreader.svg"
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+  install(FILES "${PROJECT_SOURCE_DIR}/assets/zreader.desktop" DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+endif()
