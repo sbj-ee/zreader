@@ -274,6 +274,27 @@ class TstLibrary : public QObject {
     QCOMPARE(managedFiles(e.dir + QStringLiteral("/books")).size(), 1);  // temp copies cleaned up
   }
 
+  // The progress callback reports "Importing <file>" and then "Indexing <title>" as separate phases, in order,
+  // and not at all for a duplicate (nothing is indexed) or a bad file.
+  void importReportsImportingThenIndexing() {
+    Env e = makeLibrary();
+    const QString a = writeSimpleEpub(e.srcDir, QStringLiteral("phase.epub"), QStringLiteral("Phase Title"), QStringLiteral("Au"),
+                                      {QStringLiteral("Some body text.")});
+    QList<QPair<Library::ImportPhase, QString>> seen;
+    e.lib->setImportProgress([&](Library::ImportPhase p, const QString& t) { seen.append({p, t}); });
+    QVERIFY(e.lib->importBook(a).ok());
+    QCOMPARE(seen.size(), 2);
+    QCOMPARE(seen.at(0).first, Library::ImportPhase::Importing);
+    QCOMPARE(seen.at(0).second, QStringLiteral("phase.epub"));
+    QCOMPARE(seen.at(1).first, Library::ImportPhase::Indexing);
+    QCOMPARE(seen.at(1).second, QStringLiteral("Phase Title"));
+    seen.clear();
+    QCOMPARE(e.lib->importBook(a).status, ImportResult::Status::Duplicate);
+    for (const auto& p : seen) {
+      QVERIFY2(p.first != Library::ImportPhase::Indexing, "a duplicate is not indexed");
+    }
+  }
+
   void importRejectsBadFiles() {
     Env e = makeLibrary();
     const QString txt = e.srcDir + QStringLiteral("/notes.epub");
