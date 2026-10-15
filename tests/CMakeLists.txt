@@ -1,0 +1,17 @@
+# One Qt Test executable per area (tst_*.cpp), all registered with ctest and run
+# under the offscreen platform so they work headless.
+add_library(zreader_testutil STATIC
+  EpubFixture.cpp EpubFixture.hpp
+)
+target_include_directories(zreader_testutil PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(zreader_testutil PUBLIC zreader_core Qt6::Test)
+
+function(zreader_add_test name)
+  add_executable(${name} ${name}.cpp)
+  target_link_libraries(${name} PRIVATE zreader_testutil Qt6::Test)
+  zreader_set_warnings(${name})
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endfunction()
+
+zreader_add_test(tst_version)
