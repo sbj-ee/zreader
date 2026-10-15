@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
   // Generated books (a long pdf2epub-style text book, a few with covers and without).
   const QString src = srcDir.path();
   const QString longBook = testing::writeLongBook(src, QStringLiteral("long-book.epub"), 6, 40);
-  QStringList books = {longBook};
+  QStringList books = {longBook, testing::writeSubSupBook(src, QStringLiteral("subsup.epub"))};
   struct Spec { const char* file; const char* title; const char* author; bool cover; };
   const Spec specs[] = {
       {"a.epub", "Signals and Systems", "Alan Oppenheim", true},
@@ -263,6 +263,74 @@ int main(int argc, char** argv) {
     check(win.reader()->searchResults()->count() > 0, "EE-Book search has hits");
     shot(&win, QStringLiteral("32-ee-book-search"));
     win.showLibrary();
+  }
+
+  // Subscripts, superscripts and MathML: the fixture and a real EE-Book chapter.
+  {
+    qint64 subsupId = -1;
+    for (const BookRecord& b : win.library()->listBooks()) {
+      if (b.title == QLatin1String("Sub, Sup and Math")) {
+        subsupId = b.id;
+      }
+    }
+    check(subsupId > 0, "found the sub/sup fixture");
+    const auto scrollTo = [&](const char* needle) {
+      win.reader()->evaluate(
+          QStringLiteral("(function(){var e=Array.prototype.slice.call(document.querySelectorAll('p,h1,h2')).filter(function(p){"
+                         "return p.textContent.indexOf('%1')>=0;})[0];"
+                         "if(e){window.scrollTo(0,e.getBoundingClientRect().top+window.scrollY-110);}return !!e;})()")
+              .arg(QString::fromLatin1(needle)),
+          nullptr);
+      QTest::qWait(900);
+    };
+    if (subsupId > 0) {
+      win.setThemeId(QStringLiteral("light"));
+      openAndWait(win, subsupId, 1500);
+      win.reader()->showPanel(-1);
+      win.reader()->jumpTo(win.reader()->book()->spine().at(0).href, 0);
+      QTest::qWait(1500);
+      shot(&win, QStringLiteral("subsup-fixture"));
+      win.setThemeId(QStringLiteral("dark"));
+      QTest::qWait(500);
+      shot(&win, QStringLiteral("subsup-fixture-dark"));
+      win.setThemeId(QStringLiteral("light"));
+      win.reader()->jumpTo(win.reader()->book()->spine().at(1).href, 0);
+      QTest::qWait(1800);
+      shot(&win, QStringLiteral("mathml-fixture"));
+      win.showLibrary();
+    }
+    if (eeId > 0) {
+      // Chapter 9 (Electromagnetics), the paragraph with 8.854 x 10^-12 and C/m^3: about the densest
+      // sub/superscript prose in the book (ch012.xhtml has 656 <sub> and 345 <sup>).
+      openAndWait(win, eeId, 1500);
+      const auto& spine = win.reader()->book()->spine();
+      int eeIdx = -1;
+      for (int i = 0; i < int(spine.size()); ++i) {
+        if (spine.at(i).href.endsWith(QLatin1String("ch012.xhtml"))) {
+          eeIdx = i;
+        }
+      }
+      check(eeIdx >= 0, "EE-Book ch012.xhtml in the spine");
+      if (eeIdx >= 0) {
+        win.setThemeId(QStringLiteral("light"));
+        win.reader()->showPanel(-1);
+        win.reader()->jumpTo(spine.at(eeIdx).href, 0);
+        QTest::qWait(3000);
+        scrollTo("8.854");
+        shot(&win, QStringLiteral("subsup-ee-book-light"));
+        win.setThemeId(QStringLiteral("dark"));
+        QTest::qWait(600);
+        shot(&win, QStringLiteral("subsup-ee-book-dark"));
+        // The same spot with the publisher's own styling.
+        ReaderSettings rs = win.reader()->settings();
+        rs.publisherStyles = true;
+        win.reader()->setSettings(rs);
+        win.setThemeId(QStringLiteral("light"));
+        QTest::qWait(900);
+        shot(&win, QStringLiteral("subsup-ee-book-publisher-styles"));
+      }
+      win.showLibrary();
+    }
   }
 
   win.close();

@@ -17,6 +17,9 @@ namespace zreader {
 // no CORS, cookie or CSP-bypass privileges.
 void registerEpubScheme();
 
+// True when `data` parses as strict XML (no DTD-less HTML entities, no unclosed tags).
+bool isWellFormedXml(const QByteArray& data);
+
 // Serves files of the open book out of the zip into the web view; nothing is
 // extracted to disk. Lives in the GUI thread (Qt calls requestStarted there).
 class EpubSchemeHandler : public QWebEngineUrlSchemeHandler {
@@ -38,6 +41,7 @@ class EpubSchemeHandler : public QWebEngineUrlSchemeHandler {
   std::shared_ptr<EpubBook> book_;
   qint64 bookId_ = -1;
   QSet<QString> lenient_;
+  QSet<QString> checked_;
 };
 
 // Blocks every request that is not for the epub scheme (no network, no file://).

@@ -4,6 +4,7 @@
 #include "ReaderTheme.hpp"
 
 #include <QString>
+#include <QStringList>
 
 namespace zreader {
 
@@ -19,6 +20,8 @@ namespace zreader {
 //
 // The character offsets are the ones core/HtmlText.cpp defines: the script
 // replays the same text-extraction rules over the DOM.
+// Font families appended to the reader font stack for glyph fallback (Unicode super/subscripts, math).
+QStringList readerFallbackFamilies();
 QString readerLibraryScript();
 // The script that applies settings when a chapter has loaded.
 QString readerApplyScript(const ReaderSettings& settings, const ReaderTheme& theme);

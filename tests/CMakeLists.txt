@@ -22,6 +22,7 @@ zreader_add_test(tst_cover)
 zreader_add_test(tst_cover_gui)
 zreader_add_test(tst_library)
 zreader_add_test(tst_watch)
+zreader_add_test(tst_epub_resources)
 
 # Widget-library tests: only when Qt Widgets was found (see the top-level CMakeLists.txt).
 if(ZREADER_HAVE_WIDGETS)
@@ -34,6 +35,12 @@ if(ZREADER_HAVE_WIDGETS)
   endfunction()
   zreader_add_gui_test(tst_infinity_geometry)
   zreader_add_gui_test(tst_infinity_spinner)
+  # Library page, models, background service, watch-folder dialog (needs the test fixtures).
+  add_executable(tst_gui_library tst_gui_library.cpp)
+  target_link_libraries(tst_gui_library PRIVATE zreader_gui zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_gui_library)
+  add_test(NAME tst_gui_library COMMAND tst_gui_library)
+  set_tests_properties(tst_gui_library PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   # Renders a PNG strip of spinner frames (manual tool, not a test).
   add_executable(spinner_strip spinner_strip.cpp)
@@ -46,4 +53,19 @@ if(ZREADER_HAVE_WEBENGINE)
   add_executable(zreader_shots zreader_shots.cpp)
   target_link_libraries(zreader_shots PRIVATE zreader_app zreader_testutil)
   zreader_set_warnings(zreader_shots)
+
+  # Loads real chapters into QtWebEngine: scheme handler, safety flags, position mapping, panels.
+  add_executable(tst_reader tst_reader.cpp)
+  target_link_libraries(tst_reader PRIVATE zreader_app zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_reader)
+  # QtWebEngine's software scene graph crashes under QT_QPA_PLATFORM=offscreen (Qt 6.4), so the
+  # WebEngine tests run on an X server: xvfb-run when it exists, else the current DISPLAY, else
+  # the test skips itself.
+  find_program(ZREADER_XVFB_RUN xvfb-run)
+  if(ZREADER_XVFB_RUN)
+    add_test(NAME tst_reader COMMAND ${ZREADER_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:tst_reader>)
+  else()
+    add_test(NAME tst_reader COMMAND tst_reader)
+  endif()
+  set_tests_properties(tst_reader PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()

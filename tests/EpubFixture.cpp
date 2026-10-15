@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QColor>
 #include <QDir>
+#include <QRegularExpression>
 #include <QImage>
 
 #include <zip.h>
@@ -329,6 +330,69 @@ QString writeLongBook(const QString& dir, const QString& fileName, int chapters,
                        "<dc:title>%2</dc:title><dc:creator>%3</dc:creator></metadata>\n"
                        "<manifest>\n%4</manifest>\n<spine>%5</spine>\n</package>\n")
             .arg(fileName, xmlEscape(title), xmlEscape(author), manifest, spine)
+            .toUtf8());
+  const QString path = QDir(dir).filePath(fileName);
+  return z.write(path) ? path : QString();
+}
+
+const QString kSubSupUnicode = QString::fromUtf8(
+    "\u00B2 \u00B3 \u00B9 \u2070 \u2074 \u207B \u207A \u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089 "
+    "\u208B \u1D62 \u2C7C and \u03A9 \u03BC \u00B0 \u00B1 \u00D7 \u2211 \u221A \u221E");
+
+QString writeSubSupBook(const QString& dir, const QString& fileName) {
+  ZipBuilder z;
+  z.add(QStringLiteral("META-INF/container.xml"), container(QStringLiteral("OEBPS/content.opf")));
+  QString many;
+  for (int i = 1; i <= 36; ++i) {
+    many += QStringLiteral("term<sub>%1</sub> x<sup>%2</sup> and y<sub>i</sub><sup>2</sup>, ").arg(i).arg(i % 5 + 2);
+  }
+  const QString ch1 = QStringLiteral(
+      "<h1>Subscripts and superscripts</h1>\n"
+      "<p id=\"plain\">The quick brown fox jumps over the lazy dog, then rests.</p>\n"
+      "<p id=\"chem\">Water is H<sub>2</sub>O and carbon dioxide is CO<sub>2</sub>; sulphuric acid is H<sub>2</sub>SO<sub>4</sub>.</p>\n"
+      "<p id=\"nested\">The variable x<sub>i</sub><sup>2</sup> and x<sub>j<sup>k</sup></sub> and 2<sup>n<sup>2</sup></sup> and "
+      "e<sup>-x<sub>i</sub></sup>.</p>\n"
+      "<p id=\"edges\"><sup>1</sup>Starts with a superscript and ends with a subscript<sub>end</sub></p>\n"
+      "<p id=\"units\">Acceleration 9.8&#160;m/s<sup>2</sup>, wavelength 500&#215;10<sup>&#8722;9</sup>&#160;m, "
+      "capacitance 10&#8315;&#8313; F, area 3&#160;cm<sup>2</sup>, gain 20&#160;log<sub>10</sub>(V<sub>out</sub>/V<sub>in</sub>).</p>\n"
+      "<p id=\"unicode\">Unicode: %1</p>\n"
+      "<p id=\"many\">%2end.</p>\n"
+      "<p id=\"manyplain\">%3end.</p>\n"
+      "<p id=\"tail\">Closing paragraph with a final superscript<sup>*</sup></p>\n")
+      .arg(kSubSupUnicode, many, QString(many).remove(QRegularExpression(QStringLiteral("</?su[bp]>"))));
+  z.add(QStringLiteral("OEBPS/ch1.xhtml"), xhtml(QStringLiteral("Sub and sup"), ch1));
+  z.add(QStringLiteral("OEBPS/ch2.xhtml"),
+        xhtml(QStringLiteral("MathML"),
+              QStringLiteral(
+                  "<h1>MathML</h1>\n"
+                  "<p id=\"inlinemath\">Inline: <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msub><mi>x</mi><mi>i</mi></msub>"
+                  "<mo>=</mo><msup><mi>a</mi><mn>2</mn></msup></math> in a sentence.</p>\n"
+                  "<p id=\"blockmath\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mrow><mi>x</mi><mo>=</mo>"
+                  "<mfrac><mrow><mo>&#8722;</mo><mi>b</mi><mo>&#177;</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>&#8722;</mo>"
+                  "<mn>4</mn><mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></mrow></math></p>\n"
+                  "<p>After the equation.</p>")));
+  z.add(QStringLiteral("OEBPS/css/book.css"),
+        QByteArrayLiteral("sub { font-size: 0.6em; vertical-align: sub; line-height: 0; }\n"
+                          "sup { font-size: 0.6em; vertical-align: super; line-height: 0; }\n"));
+  z.add(QStringLiteral("OEBPS/ch3.xhtml"),
+        QStringLiteral("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n"
+                       "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Styled</title>"
+                       "<link rel=\"stylesheet\" type=\"text/css\" href=\"css/book.css\"/></head>\n"
+                       "<body><h1>Publisher styled</h1><p id=\"pub\">The book styles its own H<sub>2</sub>O and E=mc<sup>2</sup>.</p></body></html>\n")
+            .toUtf8());
+  z.add(QStringLiteral("OEBPS/content.opf"),
+        QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                       "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\">\n"
+                       "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n"
+                       "<dc:identifier id=\"id\">subsup-%1</dc:identifier><dc:language>en</dc:language>\n"
+                       "<dc:title>Sub, Sup and Math</dc:title><dc:creator>Test Fixture</dc:creator></metadata>\n"
+                       "<manifest>\n"
+                       "<item id=\"c1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+                       "<item id=\"c2\" href=\"ch2.xhtml\" media-type=\"application/xhtml+xml\" properties=\"mathml\"/>\n"
+                       "<item id=\"c3\" href=\"ch3.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+                       "<item id=\"css\" href=\"css/book.css\" media-type=\"text/css\"/>\n"
+                       "</manifest>\n<spine><itemref idref=\"c1\"/><itemref idref=\"c2\"/><itemref idref=\"c3\"/></spine>\n</package>\n")
+            .arg(fileName)
             .toUtf8());
   const QString path = QDir(dir).filePath(fileName);
   return z.write(path) ? path : QString();

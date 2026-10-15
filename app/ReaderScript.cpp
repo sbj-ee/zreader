@@ -5,8 +5,23 @@
 
 namespace zreader {
 
+QStringList readerFallbackFamilies() {
+  // Tried glyph by glyph after the chosen family. Picked from what vertex has: Noto Serif, Charis SIL and
+  // DejaVu Serif cover every Unicode super/subscript; the Math fonts and DejaVu cover the operators
+  // (Noto Serif lacks the sum, root and infinity signs). The rest are the usual macOS and Windows names.
+  return {QStringLiteral("Noto Serif"),     QStringLiteral("Charis SIL"),      QStringLiteral("DejaVu Serif"),
+          QStringLiteral("Georgia"),        QStringLiteral("Times New Roman"), QStringLiteral("STIX Two Text"),
+          QStringLiteral("Noto Sans Math"), QStringLiteral("STIX Two Math"),   QStringLiteral("Cambria Math"),
+          QStringLiteral("Asana Math"),     QStringLiteral("Apple Symbols"),   QStringLiteral("Symbol"),
+          QStringLiteral("DejaVu Sans")};
+}
+
 QString readerLibraryScript() {
-  return QStringLiteral(R"JS(
+  QString quoted;
+  for (const QString& f : readerFallbackFamilies()) {
+    quoted += (quoted.isEmpty() ? QString() : QStringLiteral(", ")) + QLatin1Char('"') + f + QLatin1Char('"');
+  }
+  QString js = QStringLiteral(R"JS(
 (function () {
   if (window.__zr) { return; }
   var SKIP = {script: 1, style: 1, head: 1, template: 1};
@@ -200,10 +215,98 @@ QString readerLibraryScript() {
       parseError: document.getElementsByTagName('parsererror').length > 0
     };
   }
+  var FALLBACK = '@FALLBACK@';
+  var SUBSUP_SEL = /(^|[^\w-])(sub|sup)([^\w-]|$)/i;
+  // Does the book's own CSS style <sub>/<sup>? Then our defaults must stay out of the way. A rule that only
+  // resets them (vertical-align: baseline, no size change: the Meyer-reset trap) does not count.
+  function bookStylesSubSup() {
+    var found = false;
+    function scan(rules) {
+      for (var i = 0; i < rules.length && !found; i++) {
+        var r = rules[i];
+        if (r.selectorText) { if (SUBSUP_SEL.test(r.selectorText)) { found = true; } }
+        else if (r.cssRules) { scan(r.cssRules); }
+      }
+    }
+    var sheets = document.styleSheets;
+    for (var j = 0; j < sheets.length && !found; j++) {
+      var sh = sheets[j];
+      if (sh.ownerNode && sh.ownerNode.id === 'zr-style') { continue; }
+      try { scan(sh.cssRules); } catch (e) {}
+    }
+    if (!found) { return false; }
+    var el = document.querySelector('sup, sub');
+    if (!el) { return true; }
+    var cs = getComputedStyle(el), ps = getComputedStyle(el.parentElement || document.body);
+    var ratio = parseFloat(cs.fontSize) / (parseFloat(ps.fontSize) || 1);
+    return cs.verticalAlign !== 'baseline' || ratio < 0.95 || (cs.position === 'relative' && cs.top !== 'auto');
+  }
+  // MathML: Qt 6.4's Chromium (102) predates MathML Core (Chromium 109), so <math> is an unknown inline
+  // element there and its parts run together. When MathMLElement is missing we lay the common elements out
+  // with CSS (no DOM rewrite beyond a few attributes and one wrapper span, so the text offsets are unchanged).
+  // Newer Qt/Chromium builds render <math> natively and none of this is used.
+  var NO_NATIVE_MATHML = (typeof MathMLElement === 'undefined');
+  var MATH_CSS = [
+    'math { display: inline; font-style: normal; white-space: nowrap; }',
+    'math[display="block"] { display: block; text-align: center; margin: 0.8em 0; }',
+    'math mi { font-style: italic; } math mi[data-zr="u"] { font-style: normal; }',
+    'math mo { padding: 0 0.2em; } math mo[data-zr="f"] { padding: 0; } math mrow > mo:first-child { padding: 0 0.1em 0 0; }',
+    'math mn, math mtext { font-style: normal; } math mspace { display: inline-block; width: 0.3em; }',
+    'math msup > :nth-child(2), math msub > :nth-child(2), math msubsup > .zr-ss, math mmultiscripts > :nth-child(n+2)' +
+      ' { font-size: 0.75em; line-height: 0; }',
+    'math msup > :nth-child(2) { position: relative; top: -0.5em; } math msub > :nth-child(2) { position: relative; top: 0.25em; }',
+    'math .zr-ss { display: inline-flex; flex-direction: column; vertical-align: middle; line-height: 1; }',
+    'math .zr-ss > :nth-child(2) { order: -1; }',
+    'math mfrac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 0.15em; }',
+    'math mfrac > * { display: block; padding: 0 0.2em; } math mfrac > :first-child { border-bottom: 1px solid currentColor; }',
+    'math msqrt { display: inline-block; border-top: 1px solid currentColor; } math msqrt::before { content: "\u221A"; }',
+    'math mroot { display: inline-flex; align-items: baseline; } math mroot > :first-child { border-top: 1px solid currentColor; }',
+    'math mroot > :first-child::before { content: "\u221A"; } math mroot > :nth-child(2) { order: -1; font-size: 0.6em; position: relative; top: -0.6em; }',
+    'math munder, math mover, math munderover { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; }',
+    'math munder > :nth-child(2), math mover > :nth-child(2), math munderover > :nth-child(n+2) { font-size: 0.75em; }',
+    'math mover > :nth-child(2), math munderover > :nth-child(3) { order: -1; }',
+    'math mtable { display: inline-table; vertical-align: middle; border-collapse: collapse; }',
+    'math mtr { display: table-row; } math mtd { display: table-cell; padding: 0.15em 0.4em; text-align: center; }',
+    'math mfenced::before { content: "("; } math mfenced::after { content: ")"; }',
+    'math annotation, math annotation-xml { display: none; }'
+  ].join('\n');
+  function prepareMath() {
+    if (!NO_NATIVE_MATHML) { return; }
+    try {
+      var mis = document.querySelectorAll('mi'), i;
+      for (i = 0; i < mis.length; i++) {
+        if (!/^[A-Za-z\u0370-\u03ff\u2100-\u214f\u{1d400}-\u{1d7ff}]$/u.test((mis[i].textContent || '').trim())) { mis[i].setAttribute('data-zr', 'u'); }
+      }
+      var mos = document.querySelectorAll('mo');
+      for (i = 0; i < mos.length; i++) {
+        if (/^[()\[\]{}|\u2016\u2308\u2309\u230a\u230b\u27e8\u27e9]$/.test((mos[i].textContent || '').trim())) { mos[i].setAttribute('data-zr', 'f'); }
+      }
+      var ss = document.querySelectorAll('msubsup');
+      for (i = 0; i < ss.length; i++) {
+        var n = ss[i];
+        if (n.children.length === 3 && !n.querySelector(':scope > .zr-ss')) {
+          var w = document.createElement('span');
+          w.className = 'zr-ss';
+          n.insertBefore(w, n.children[1]);
+          w.appendChild(n.children[2]);
+          w.appendChild(n.children[1]);
+        }
+      }
+    } catch (e) {}
+  }
   function css(s) {
     var fam = s.fontFamily;
-    var famCss = (/^(serif|sans-serif|monospace|cursive|fantasy)$/i.test(fam)) ? fam : ('"' + fam.replace(/"/g, '') + '", serif');
+    var famCss = (/^(serif|sans-serif|monospace|cursive|fantasy)$/i.test(fam)) ? (fam + ', ' + FALLBACK) : ('"' + fam.replace(/"/g, '') + '", ' + FALLBACK + ', serif');
     var out = [];
+    // Defaults live in a cascade layer: any unlayered rule, i.e. anything the book says, beats them.
+    // The sub/sup block is switched off by html[data-zr-book-subsup] when the book styles them itself.
+    out.push('@layer zr-defaults {');
+    out.push('  html:not([data-zr-book-subsup]) :is(sub, sup) { font-size: 0.75em; line-height: 0; position: relative; vertical-align: baseline; }');
+    out.push('  html:not([data-zr-book-subsup]) sup { top: -0.5em; }');
+    out.push('  html:not([data-zr-book-subsup]) sub { top: 0.25em; }');
+    out.push('  body { font-family: ' + famCss + '; }');
+    if (NO_NATIVE_MATHML) { out.push(MATH_CSS); }
+    out.push('}');
     out.push('html { background: ' + s.background + ' !important; }');
     out.push('body { background: ' + s.background + ' !important; color: ' + s.text + ' !important;' +
              ' margin: 0 !important; padding: 1.4em ' + s.margin + 'vw 3em !important; box-sizing: border-box !important;' +
@@ -213,7 +316,7 @@ QString readerLibraryScript() {
     if (!s.publisherStyles) {
       out.push('body { font-family: ' + famCss + ' !important; font-size: ' + s.fontSize + 'px !important;' +
                ' line-height: ' + s.lineHeight + ' !important; }');
-      out.push('body *:not(a):not(code):not(pre):not(tt):not(kbd):not(samp) { color: inherit !important;' +
+      out.push('body *:not(a):not(code):not(pre):not(tt):not(kbd):not(samp):not(math):not(math *) { color: inherit !important;' +
                ' background-color: transparent !important; font-family: inherit !important; }');
       out.push('p, li, dd, blockquote, td, th { line-height: ' + s.lineHeight + ' !important; }');
       out.push('p, li, dd, td, th, blockquote, span, div { font-size: inherit; }');
@@ -221,6 +324,7 @@ QString readerLibraryScript() {
     } else {
       out.push('body { font-size: ' + s.fontSize + 'px; }');
     }
+    out.push('math { color: inherit; }');
     out.push('pre, code, tt, kbd, samp { font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace !important; }');
     out.push('pre { white-space: pre-wrap; overflow-wrap: anywhere; }');
     out.push('img, svg, video { max-width: 100%; height: auto; }');
@@ -237,7 +341,13 @@ QString readerLibraryScript() {
       st.id = 'zr-style';
       (document.head || document.documentElement).appendChild(st);
     }
+    prepareMath();
     st.textContent = css(s);
+    try {
+      // Measure with our defaults switched off, then decide.
+      document.documentElement.setAttribute('data-zr-book-subsup', '');
+      if (!bookStylesSubSup()) { document.documentElement.removeAttribute('data-zr-book-subsup'); }
+    } catch (e) {}
     if (keep !== null) { scrollToOffset(keep); }
   }
   window.__zr = {
@@ -253,6 +363,7 @@ QString readerLibraryScript() {
   };
 })();
 )JS");
+  return js.replace(QStringLiteral("@FALLBACK@"), quoted);
 }
 
 QString readerSettingsJson(const ReaderSettings& s, const ReaderTheme& t) {

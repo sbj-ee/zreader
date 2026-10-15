@@ -3,6 +3,7 @@
 #include "EpubResources.hpp"
 
 #include <QBuffer>
+#include <QXmlStreamReader>
 #include <QWebEngineUrlRequestInfo>
 #include <QWebEngineUrlRequestJob>
 #include <QWebEngineUrlScheme>
@@ -22,12 +23,14 @@ void EpubSchemeHandler::setBook(std::shared_ptr<EpubBook> book, qint64 bookId) {
   book_ = std::move(book);
   bookId_ = bookId;
   lenient_.clear();
+  checked_.clear();
 }
 
 void EpubSchemeHandler::clearBook() {
   book_.reset();
   bookId_ = -1;
   lenient_.clear();
+  checked_.clear();
 }
 
 void EpubSchemeHandler::setLenient(const QString& zipPath, bool lenient) {
@@ -50,6 +53,17 @@ void EpubSchemeHandler::requestStarted(QWebEngineUrlRequestJob* job) {
     return;
   }
   QByteArray mime = res.mime;
+  const QString zipPath = epubZipPath(url);
+  if (mime == "application/xhtml+xml" && !checked_.contains(zipPath)) {
+    // Chromium's XML parser turns any well-formedness problem (including HTML entities such as &nbsp; with
+    // no DTD) into an error page. Decide up front, with a strict parse, whether this chapter can be served
+    // as XHTML at all; otherwise serve it as text/html so the lenient HTML parser (which also understands
+    // inline <math> and <svg>) handles it.
+    checked_.insert(zipPath);
+    if (!isWellFormedXml(res.data)) {
+      lenient_.insert(zipPath);
+    }
+  }
   if (mime == "application/xhtml+xml" && lenient_.contains(epubZipPath(url))) {
     mime = "text/html";
   }
@@ -57,6 +71,14 @@ void EpubSchemeHandler::requestStarted(QWebEngineUrlRequestJob* job) {
   buffer->setData(res.data);
   buffer->open(QIODevice::ReadOnly);
   job->reply(mime, buffer);
+}
+
+bool isWellFormedXml(const QByteArray& data) {
+  QXmlStreamReader xml(data);
+  while (!xml.atEnd()) {
+    xml.readNext();
+  }
+  return !xml.hasError();
 }
 
 bool BlockNetworkInterceptor::isAllowed(const QUrl& url) {
