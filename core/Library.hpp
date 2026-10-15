@@ -1,0 +1,220 @@
+#pragma once
+
+#include <QByteArray>
+#include <QChar>
+#include <QList>
+#include <QSqlDatabase>
+#include <QString>
+
+#include <functional>
+#include <optional>
+
+namespace zreader {
+
+// Markers around matched terms in search snippets (private-use characters, so
+// they cannot clash with book text). The UI escapes the text, then swaps them
+// for its own highlight markup.
+inline constexpr QChar kHitStart = QChar(0xE000);
+inline constexpr QChar kHitEnd = QChar(0xE001);
+
+struct BookRecord {
+  qint64 id = 0;
+  QString uuid;
+  QString contentHash;  // sha256 hex of the ePub file
+  QString filePath;     // the managed copy inside the books dir
+  QString title;
+  QString sortTitle;
+  QString author;       // authors joined with ", "; empty when unknown
+  QString sortAuthor;
+  QString language;
+  QString publisher;
+  QString description;
+  QString identifier;
+  bool coverGenerated = false;  // true when the cover is a generated tile
+  qint64 size = 0;
+  qint64 addedAt = 0;                 // ms since epoch
+  std::optional<qint64> lastOpenedAt;  // ms since epoch
+  std::optional<qint64> sourceId;      // watch folder it came from; none for a manual import
+  bool missing = false;                // the managed file has disappeared
+};
+
+enum class SortField { Title, Author, DateAdded, LastOpened, Relevance };
+
+struct ListOptions {
+  SortField sort = SortField::Title;
+  Qt::SortOrder order = Qt::AscendingOrder;
+  QString search;                          // title/author search; empty = everything
+  std::optional<qint64> collectionId;      // restrict to a tag/shelf
+  bool includeMissing = true;
+  int limit = -1;
+  int offset = 0;
+};
+
+struct ReadingState {
+  qint64 bookId = 0;
+  QString spineHref;     // zip path of the spine item
+  qint64 charOffset = 0;  // offset into that chapter's extracted text
+  double progress = 0.0;  // 0..1 across the whole book
+  bool finished = false;
+  qint64 updatedAt = 0;   // set by the library on save
+};
+
+struct Bookmark {
+  qint64 id = 0;
+  qint64 bookId = 0;
+  QString spineHref;
+  qint64 charOffset = 0;
+  QString snippet;
+  QString label;
+  qint64 createdAt = 0;
+};
+
+enum class CollectionKind { Tag, Shelf };
+
+struct Collection {
+  qint64 id = 0;
+  QString name;
+  CollectionKind kind = CollectionKind::Tag;
+  int bookCount = 0;
+};
+
+struct TextHit {
+  qint64 bookId = 0;
+  QString spineHref;
+  int spineIndex = 0;
+  qint64 charOffset = 0;  // start of the matching chunk in the chapter text
+  QString snippet;        // with kHitStart/kHitEnd around matches
+};
+
+struct WatchFolder {
+  qint64 id = 0;
+  QString path;
+  bool recursive = true;
+  bool enabled = true;
+  qint64 lastScan = 0;  // ms since epoch; 0 = never
+  bool requireMount = false;
+};
+
+struct WatchFileRecord {
+  QString path;
+  qint64 mtime = 0;  // ms since epoch
+  qint64 size = 0;
+  std::optional<qint64> bookId;
+  QString status;  // "imported", "duplicate" or "failed"
+  QString error;
+};
+
+struct ImportResult {
+  enum class Status { Imported, Duplicate, Failed };
+  Status status = Status::Failed;
+  qint64 bookId = 0;  // the new book, or the existing one for a duplicate
+  QString error;
+  bool ok() const { return status != Status::Failed; }
+};
+
+// The managed library: a SQLite database plus a folder of copied ePubs.
+// Single-threaded: use a Library from the thread that created it.
+class Library {
+ public:
+  struct Options {
+    QString dbPath;     // default: <data dir>/library.db
+    QString booksDir;   // default: <data dir>/books
+  };
+
+  // ~/.local/share/zreader (Linux) or ~/Library/Application Support/zreader (macOS).
+  static QString defaultDataDir();
+  static QString defaultDbPath();
+  static QString defaultBooksDir();
+
+  explicit Library(Options options = {});
+  ~Library();
+  Library(const Library&) = delete;
+  Library& operator=(const Library&) = delete;
+
+  // Creates the folders, opens the database and runs migrations.
+  bool open(QString* error = nullptr);
+  bool isOpen() const;
+  QString lastError() const { return lastError_; }
+  QString dbPath() const { return options_.dbPath; }
+  QString booksDir() const { return options_.booksDir; }
+  int schemaVersion() const;
+
+  // For tests: replace the millisecond clock used for timestamps.
+  void setClock(std::function<qint64()> clock) { clock_ = std::move(clock); }
+  qint64 nowMs() const;
+
+  // ---- import ----
+  // Copies the ePub into booksDir (read-only on the source), dedupes by sha256,
+  // fills metadata (OPF, then the file name), stores a scaled cover or a
+  // generated tile, and indexes title/author and chapter text.
+  ImportResult importBook(const QString& path, std::optional<qint64> sourceId = std::nullopt);
+  // Removes a book and its state/bookmarks/index entries; optionally its managed file.
+  bool removeBook(qint64 id, bool deleteFile = true);
+  // Re-checks every managed file and updates the missing flag. Returns how many are missing.
+  int refreshMissing();
+
+  // ---- listing / search ----
+  std::optional<BookRecord> book(qint64 id) const;
+  std::optional<BookRecord> bookByHash(const QString& contentHash) const;
+  QList<BookRecord> listBooks(const ListOptions& options = {}) const;
+  int bookCount() const;
+  QByteArray cover(qint64 id) const;  // JPEG/PNG bytes (never empty for a stored book)
+  // "Continue reading": unfinished books with a saved position, most recent first.
+  QList<BookRecord> continueReading(int limit = 20) const;
+
+  // ---- reading state / bookmarks ----
+  bool saveReadingState(const ReadingState& state);  // also stamps last_opened_at
+  std::optional<ReadingState> readingState(qint64 bookId) const;
+  bool markOpened(qint64 bookId);
+  qint64 addBookmark(const Bookmark& bookmark);  // returns the new id, or -1
+  QList<Bookmark> bookmarks(qint64 bookId) const;
+  bool removeBookmark(qint64 id);
+
+  // ---- tags and shelves ----
+  qint64 createCollection(const QString& name, CollectionKind kind);  // -1 on error/duplicate
+  bool renameCollection(qint64 id, const QString& name);
+  bool deleteCollection(qint64 id);
+  QList<Collection> collections() const;
+  bool addToCollection(qint64 bookId, qint64 collectionId);
+  bool removeFromCollection(qint64 bookId, qint64 collectionId);
+  QList<Collection> collectionsForBook(qint64 bookId) const;
+
+  // ---- in-book search ----
+  // Hits in reading order. Every query word must match (prefix match) in the
+  // same paragraph-sized chunk.
+  QList<TextHit> searchInBook(qint64 bookId, const QString& query, int limit = 500) const;
+
+  // ---- watch folders (the scanner lives in WatchScanner) ----
+  qint64 addWatchFolder(const QString& path, bool recursive = true, bool requireMount = false);
+  QList<WatchFolder> watchFolders() const;
+  std::optional<WatchFolder> watchFolder(qint64 id) const;
+  bool setWatchFolderEnabled(qint64 id, bool enabled);
+  bool removeWatchFolder(qint64 id);
+  bool setWatchFolderLastScan(qint64 id, qint64 whenMs);
+  std::optional<WatchFileRecord> watchFile(qint64 folderId, const QString& path) const;
+  bool recordWatchFile(qint64 folderId, const WatchFileRecord& record);
+
+  // ---- helpers exposed for tests / UI ----
+  // Title shown when the OPF has none: the file name without extension, with
+  // underscores/dots-as-spaces tidied.
+  static QString titleFromFileName(const QString& path);
+  // Lower-cased, accent-folded, leading-article-stripped key for sorting titles.
+  static QString sortKeyForTitle(const QString& title);
+  // "Ada Lovelace" -> "lovelace ada"; "Hopper, Grace" stays "hopper, grace".
+  static QString sortKeyForAuthor(const QString& author);
+  // FTS5 query from user text: every word becomes a quoted prefix term. Empty if no words.
+  static QString ftsQueryFromText(const QString& text);
+
+ private:
+  bool fail(const QString& message) const;
+  QSqlDatabase db() const;
+  bool indexBook(qint64 bookId, const QString& title, const QString& author);
+  void unindexBook(qint64 bookId);
+
+  Options options_;
+  QString connectionName_;
+  mutable QString lastError_;
+  std::function<qint64()> clock_;
+};
+
+}  // namespace zreader

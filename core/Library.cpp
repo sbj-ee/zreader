@@ -1,0 +1,1001 @@
+#include "Library.hpp"
+
+#include "CoverImage.hpp"
+#include "EpubBook.hpp"
+#include "HtmlText.hpp"
+#include "Schema.hpp"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QTemporaryFile>
+#include <QUuid>
+#include <QVariant>
+
+namespace zreader {
+
+namespace {
+
+const char kBookCols[] =
+    "b.id, b.uuid, b.content_hash, b.file_path, b.title, b.sort_title, b.author, b.sort_author, "
+    "b.language, b.publisher, b.description, b.identifier, b.cover_generated, b.size, b.added_at, "
+    "b.last_opened_at, b.source_id, b.missing";
+
+BookRecord rowToBook(const QSqlQuery& q) {
+  BookRecord b;
+  int i = 0;
+  b.id = q.value(i++).toLongLong();
+  b.uuid = q.value(i++).toString();
+  b.contentHash = q.value(i++).toString();
+  b.filePath = q.value(i++).toString();
+  b.title = q.value(i++).toString();
+  b.sortTitle = q.value(i++).toString();
+  b.author = q.value(i++).toString();
+  b.sortAuthor = q.value(i++).toString();
+  b.language = q.value(i++).toString();
+  b.publisher = q.value(i++).toString();
+  b.description = q.value(i++).toString();
+  b.identifier = q.value(i++).toString();
+  b.coverGenerated = q.value(i++).toInt() != 0;
+  b.size = q.value(i++).toLongLong();
+  b.addedAt = q.value(i++).toLongLong();
+  const QVariant lo = q.value(i++);
+  if (!lo.isNull()) {
+    b.lastOpenedAt = lo.toLongLong();
+  }
+  const QVariant src = q.value(i++);
+  if (!src.isNull()) {
+    b.sourceId = src.toLongLong();
+  }
+  b.missing = q.value(i++).toInt() != 0;
+  return b;
+}
+
+// RAII transaction: rolls back unless commit() succeeded.
+class Tx {
+ public:
+  explicit Tx(QSqlDatabase db) : db_(db), active_(db.transaction()) {}
+  ~Tx() {
+    if (active_) {
+      db_.rollback();
+    }
+  }
+  bool started() const { return active_; }
+  bool commit() {
+    if (!active_) {
+      return false;
+    }
+    active_ = false;
+    return db_.commit();
+  }
+
+ private:
+  QSqlDatabase db_;
+  bool active_;
+};
+
+QString foldKey(const QString& s) {
+  const QString decomposed = s.normalized(QString::NormalizationForm_KD);
+  QString out;
+  out.reserve(decomposed.size());
+  for (const QChar c : decomposed) {
+    if (c.category() == QChar::Mark_NonSpacing) {
+      continue;
+    }
+    out.append(c);
+  }
+  return out.toLower().simplified();
+}
+
+QString safeFileStem(const QString& stem) {
+  QString out;
+  for (const QChar c : stem) {
+    out.append((c.isLetterOrNumber() || c == QLatin1Char('.') || c == QLatin1Char('-') || c == QLatin1Char('_'))
+                   ? c
+                   : QLatin1Char('_'));
+  }
+  while (out.startsWith(QLatin1Char('.'))) {
+    out.remove(0, 1);
+  }
+  out = out.left(80);
+  return out.isEmpty() ? QStringLiteral("book") : out;
+}
+
+QString kindToString(CollectionKind k) {
+  return k == CollectionKind::Shelf ? QStringLiteral("shelf") : QStringLiteral("tag");
+}
+CollectionKind kindFromString(const QString& s) {
+  return s == QLatin1String("shelf") ? CollectionKind::Shelf : CollectionKind::Tag;
+}
+
+// A null QString binds as SQL NULL; text columns here are NOT NULL, so bind "".
+QVariant txt(const QString& s) {
+  return s.isNull() ? QVariant(QStringLiteral("")) : QVariant(s);
+}
+
+int g_connectionCounter = 0;
+
+}  // namespace
+
+// ---------------------------------------------------------------- paths / setup
+
+QString Library::defaultDataDir() {
+  const QString env = qEnvironmentVariable("ZREADER_DATA_DIR");
+  if (!env.isEmpty()) {
+    return QDir::cleanPath(env);
+  }
+  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/zreader");
+}
+QString Library::defaultDbPath() { return defaultDataDir() + QStringLiteral("/library.db"); }
+QString Library::defaultBooksDir() { return defaultDataDir() + QStringLiteral("/books"); }
+
+Library::Library(Options options) : options_(std::move(options)) {
+  if (options_.dbPath.isEmpty()) {
+    options_.dbPath = defaultDbPath();
+  }
+  if (options_.booksDir.isEmpty()) {
+    options_.booksDir = defaultBooksDir();
+  }
+  connectionName_ = QStringLiteral("zreader-library-%1-%2").arg(++g_connectionCounter).arg(
+      QUuid::createUuid().toString(QUuid::Id128).left(8));
+}
+
+Library::~Library() {
+  {
+    QSqlDatabase d = QSqlDatabase::database(connectionName_, false);
+    if (d.isValid()) {
+      d.close();
+    }
+  }
+  QSqlDatabase::removeDatabase(connectionName_);
+}
+
+bool Library::fail(const QString& message) const {
+  lastError_ = message;
+  return false;
+}
+
+QSqlDatabase Library::db() const { return QSqlDatabase::database(connectionName_, false); }
+
+bool Library::isOpen() const {
+  const QSqlDatabase d = db();
+  return d.isValid() && d.isOpen();
+}
+
+qint64 Library::nowMs() const {
+  return clock_ ? clock_() : QDateTime::currentMSecsSinceEpoch();
+}
+
+int Library::schemaVersion() const {
+  QSqlDatabase d = db();
+  return currentSchemaVersion(d);
+}
+
+bool Library::open(QString* error) {
+  auto failOut = [&](const QString& msg) {
+    fail(msg);
+    if (error) {
+      *error = msg;
+    }
+    return false;
+  };
+  if (!QDir().mkpath(options_.booksDir)) {
+    return failOut(QStringLiteral("cannot create books folder %1").arg(options_.booksDir));
+  }
+  if (!QDir().mkpath(QFileInfo(options_.dbPath).absolutePath())) {
+    return failOut(QStringLiteral("cannot create database folder for %1").arg(options_.dbPath));
+  }
+  QSqlDatabase d = QSqlDatabase::contains(connectionName_)
+                       ? QSqlDatabase::database(connectionName_, false)
+                       : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName_);
+  d.setDatabaseName(options_.dbPath);
+  d.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"));
+  if (!d.open()) {
+    return failOut(QStringLiteral("cannot open library database: %1").arg(d.lastError().text()));
+  }
+  {
+    QSqlQuery q(d);
+    q.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    q.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
+    q.exec(QStringLiteral("PRAGMA synchronous = NORMAL"));
+  }
+  QString migErr;
+  if (!migrateSchema(d, libraryMigrations(), &migErr)) {
+    d.close();
+    return failOut(migErr);
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- sort keys
+
+QString Library::titleFromFileName(const QString& path) {
+  QString base = QFileInfo(path).completeBaseName();
+  base.replace(QLatin1Char('_'), QLatin1Char(' '));
+  base = base.simplified();
+  return base.isEmpty() ? QStringLiteral("Untitled") : base;
+}
+
+QString Library::sortKeyForTitle(const QString& title) {
+  QString key = foldKey(title);
+  while (!key.isEmpty() && !key.at(0).isLetterOrNumber()) {
+    key.remove(0, 1);
+  }
+  for (const QString& article : {QStringLiteral("the "), QStringLiteral("an "), QStringLiteral("a ")}) {
+    if (key.startsWith(article) && key.size() > article.size()) {
+      key = key.mid(article.size());
+      break;
+    }
+  }
+  return key;
+}
+
+QString Library::sortKeyForAuthor(const QString& author) {
+  const QString key = foldKey(author);
+  if (key.isEmpty() || key.contains(QLatin1Char(','))) {
+    return key;
+  }
+  const QStringList parts = key.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+  if (parts.size() < 2) {
+    return key;
+  }
+  return parts.last() + QLatin1Char(' ') + parts.mid(0, parts.size() - 1).join(QLatin1Char(' '));
+}
+
+QString Library::ftsQueryFromText(const QString& text) {
+  static const QRegularExpression nonWord(QStringLiteral("[^\\p{L}\\p{N}]+"));
+  QStringList terms;
+  for (const QString& tok : text.split(nonWord, Qt::SkipEmptyParts)) {
+    terms.append(QStringLiteral("\"%1\"*").arg(tok));
+  }
+  return terms.join(QLatin1Char(' '));
+}
+
+// ---------------------------------------------------------------- import
+
+bool Library::indexBook(qint64 bookId, const QString& title, const QString& author) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("INSERT INTO books_fts (rowid, title, author) VALUES (?, ?, ?)"));
+  q.addBindValue(bookId);
+  q.addBindValue(txt(title));
+  q.addBindValue(txt(author));
+  return q.exec() || fail(q.lastError().text());
+}
+
+void Library::unindexBook(qint64 bookId) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("DELETE FROM books_fts WHERE rowid = ?"));
+  q.addBindValue(bookId);
+  q.exec();
+  QSqlQuery t(db());
+  t.prepare(QStringLiteral(
+      "DELETE FROM book_text_fts WHERE rowid IN "
+      "(SELECT rowid FROM book_text_fts WHERE book_text_fts MATCH ?)"));
+  t.addBindValue(QStringLiteral("scope : \"b%1\"").arg(bookId));
+  t.exec();
+}
+
+ImportResult Library::importBook(const QString& path, std::optional<qint64> sourceId) {
+  ImportResult res;
+  auto failWith = [&](const QString& msg) {
+    res.status = ImportResult::Status::Failed;
+    res.error = msg;
+    lastError_ = msg;
+    return res;
+  };
+  if (!isOpen()) {
+    return failWith(QStringLiteral("library is not open"));
+  }
+  const QFileInfo srcInfo(path);
+  if (!srcInfo.isFile()) {
+    return failWith(QStringLiteral("not a file: %1").arg(path));
+  }
+
+  // 1. Stream the source (read-only) into a temp file in the books dir while hashing it.
+  QFile in(path);
+  if (!in.open(QIODevice::ReadOnly)) {
+    return failWith(QStringLiteral("cannot read %1: %2").arg(path, in.errorString()));
+  }
+  QTemporaryFile tmp(QDir(options_.booksDir).filePath(QStringLiteral(".import-XXXXXX.part")));
+  if (!tmp.open()) {
+    return failWith(QStringLiteral("cannot create temporary file in %1: %2").arg(options_.booksDir, tmp.errorString()));
+  }
+  tmp.setAutoRemove(false);  // removed explicitly (below) unless it has been moved into place
+  struct TmpCleanup {
+    QString path;
+    ~TmpCleanup() {
+      if (!path.isEmpty()) {
+        QFile::remove(path);
+      }
+    }
+  } tmpCleanup{tmp.fileName()};
+  QCryptographicHash hash(QCryptographicHash::Sha256);
+  QByteArray buf;
+  buf.resize(1 << 20);
+  qint64 total = 0;
+  for (;;) {
+    const qint64 n = in.read(buf.data(), buf.size());
+    if (n < 0) {
+      return failWith(QStringLiteral("read error on %1: %2").arg(path, in.errorString()));
+    }
+    if (n == 0) {
+      break;
+    }
+    hash.addData(QByteArrayView(buf.constData(), n));
+    if (tmp.write(buf.constData(), n) != n) {
+      return failWith(QStringLiteral("write error copying into library: %1").arg(tmp.errorString()));
+    }
+    total += n;
+  }
+  in.close();
+  if (!tmp.flush()) {
+    return failWith(QStringLiteral("write error copying into library: %1").arg(tmp.errorString()));
+  }
+  tmp.close();
+  if (total == 0) {
+    return failWith(QStringLiteral("empty file: %1").arg(path));
+  }
+  const QString hex = QString::fromLatin1(hash.result().toHex());
+
+  // 2. Duplicate?
+  if (const auto existing = bookByHash(hex)) {
+    res.status = ImportResult::Status::Duplicate;
+    res.bookId = existing->id;
+    return res;  // tmp is removed by its destructor
+  }
+
+  // 3. Parse the copy and gather everything for the database before touching it.
+  QString parseError;
+  auto epub = EpubBook::open(tmp.fileName(), &parseError);
+  if (!epub) {
+    return failWith(QStringLiteral("not a valid ePub (%1): %2").arg(srcInfo.fileName(), parseError));
+  }
+  const EpubMetadata meta = epub->metadata();  // copy: epub is released below
+  const QString title = meta.title.isEmpty() ? titleFromFileName(path) : meta.title;
+  const QString author = meta.author();
+  const QString firstAuthor = meta.authors.isEmpty() ? QString() : meta.authors.first();
+
+  QByteArray coverBytes = scaledCoverFromImageData(epub->coverData());
+  bool coverGenerated = false;
+  if (coverBytes.isEmpty()) {
+    coverBytes = generatedCoverTile(title, author);
+    coverGenerated = true;
+  }
+
+  struct ChunkRow {
+    QString href;
+    int index;
+    TextChunk chunk;
+  };
+  QList<ChunkRow> rows;
+  for (int i = 0; i < epub->spine().size(); ++i) {
+    const QString text = epub->chapterText(i);
+    if (text.isEmpty()) {
+      continue;
+    }
+    for (const TextChunk& c : chunkText(text)) {
+      rows.append({epub->spine().at(i).href, i, c});
+    }
+  }
+  epub.reset();  // release the zip handle before renaming the file
+
+  // 4. Move the copy into place.
+  const QString destName = hex.left(16) + QLatin1Char('-') + safeFileStem(srcInfo.completeBaseName()) +
+                           QStringLiteral(".epub");
+  const QString dest = QDir(options_.booksDir).filePath(destName);
+  if (QFile::exists(dest)) {
+    QFile::remove(dest);  // a stale leftover with the same hash prefix and name
+  }
+  if (!QFile::rename(tmpCleanup.path, dest)) {
+    return failWith(QStringLiteral("cannot store %1").arg(dest));
+  }
+  tmpCleanup.path.clear();  // moved: nothing to clean up
+
+  // 5. Database rows.
+  Tx tx(db());
+  if (!tx.started()) {
+    QFile::remove(dest);
+    return failWith(QStringLiteral("cannot start transaction: %1").arg(db().lastError().text()));
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "INSERT INTO books (uuid, content_hash, file_path, title, sort_title, author, sort_author, "
+      " language, publisher, description, identifier, cover_blob, cover_generated, size, added_at, "
+      " source_id, missing) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)"));
+  q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
+  q.addBindValue(hex);
+  q.addBindValue(dest);
+  q.addBindValue(txt(title));
+  q.addBindValue(txt(sortKeyForTitle(title)));
+  q.addBindValue(txt(author));
+  q.addBindValue(txt(sortKeyForAuthor(firstAuthor)));
+  q.addBindValue(txt(meta.language));
+  q.addBindValue(txt(meta.publisher));
+  q.addBindValue(txt(meta.description));
+  q.addBindValue(txt(meta.identifier));
+  q.addBindValue(coverBytes);
+  q.addBindValue(coverGenerated ? 1 : 0);
+  q.addBindValue(total);
+  q.addBindValue(nowMs());
+  q.addBindValue(sourceId ? QVariant(*sourceId) : QVariant(QMetaType(QMetaType::LongLong)));
+  if (!q.exec()) {
+    const QString why = q.lastError().text();
+    QFile::remove(dest);
+    return failWith(QStringLiteral("cannot add book: %1").arg(why));
+  }
+  const qint64 bookId = q.lastInsertId().toLongLong();
+  q.finish();
+
+  bool ok = indexBook(bookId, title, author);
+  if (ok && !rows.isEmpty()) {
+    QSqlQuery ins(db());
+    ins.prepare(QStringLiteral(
+        "INSERT INTO book_text_fts (body, scope, spine_href, spine_index, char_offset) VALUES (?,?,?,?,?)"));
+    const QString scope = QStringLiteral("b%1").arg(bookId);
+    for (const ChunkRow& r : std::as_const(rows)) {
+      ins.addBindValue(r.chunk.text);
+      ins.addBindValue(scope);
+      ins.addBindValue(r.href);
+      ins.addBindValue(r.index);
+      ins.addBindValue(r.chunk.offset);
+      if (!ins.exec()) {
+        fail(ins.lastError().text());
+        ok = false;
+        break;
+      }
+    }
+  }
+  if (!ok || !tx.commit()) {
+    const QString why = lastError_.isEmpty() ? db().lastError().text() : lastError_;
+    QFile::remove(dest);
+    return failWith(QStringLiteral("cannot index book: %1").arg(why));
+  }
+  res.status = ImportResult::Status::Imported;
+  res.bookId = bookId;
+  return res;
+}
+
+bool Library::removeBook(qint64 id, bool deleteFile) {
+  const auto b = book(id);
+  if (!b) {
+    return fail(QStringLiteral("no such book"));
+  }
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  unindexBook(id);
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("DELETE FROM books WHERE id = ?"));
+  q.addBindValue(id);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  if (!tx.commit()) {
+    return fail(db().lastError().text());
+  }
+  if (deleteFile) {
+    QFile::remove(b->filePath);
+  }
+  return true;
+}
+
+int Library::refreshMissing() {
+  QSqlQuery q(db());
+  if (!q.exec(QStringLiteral("SELECT id, file_path, missing FROM books"))) {
+    fail(q.lastError().text());
+    return 0;
+  }
+  QList<QPair<qint64, bool>> changes;
+  int missingCount = 0;
+  while (q.next()) {
+    const bool nowMissing = !QFileInfo::exists(q.value(1).toString());
+    if (nowMissing) {
+      ++missingCount;
+    }
+    if (nowMissing != (q.value(2).toInt() != 0)) {
+      changes.append({q.value(0).toLongLong(), nowMissing});
+    }
+  }
+  q.finish();
+  for (const auto& c : changes) {
+    QSqlQuery u(db());
+    u.prepare(QStringLiteral("UPDATE books SET missing = ? WHERE id = ?"));
+    u.addBindValue(c.second ? 1 : 0);
+    u.addBindValue(c.first);
+    u.exec();
+  }
+  return missingCount;
+}
+
+// ---------------------------------------------------------------- listing / search
+
+std::optional<BookRecord> Library::book(qint64 id) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT %1 FROM books b WHERE b.id = ?").arg(QLatin1String(kBookCols)));
+  q.addBindValue(id);
+  if (q.exec() && q.next()) {
+    return rowToBook(q);
+  }
+  return std::nullopt;
+}
+
+std::optional<BookRecord> Library::bookByHash(const QString& contentHash) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT %1 FROM books b WHERE b.content_hash = ?").arg(QLatin1String(kBookCols)));
+  q.addBindValue(contentHash);
+  if (q.exec() && q.next()) {
+    return rowToBook(q);
+  }
+  return std::nullopt;
+}
+
+int Library::bookCount() const {
+  QSqlQuery q(db());
+  if (q.exec(QStringLiteral("SELECT COUNT(*) FROM books")) && q.next()) {
+    return q.value(0).toInt();
+  }
+  return 0;
+}
+
+QByteArray Library::cover(qint64 id) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT cover_blob FROM books WHERE id = ?"));
+  q.addBindValue(id);
+  if (q.exec() && q.next()) {
+    return q.value(0).toByteArray();
+  }
+  return {};
+}
+
+QList<BookRecord> Library::listBooks(const ListOptions& o) const {
+  QList<BookRecord> out;
+  const bool searching = !o.search.trimmed().isEmpty();
+  QString match;
+  if (searching) {
+    match = ftsQueryFromText(o.search);
+    if (match.isEmpty()) {
+      return out;  // only punctuation: nothing can match
+    }
+  }
+  const QString dir = (o.order == Qt::AscendingOrder) ? QStringLiteral("ASC") : QStringLiteral("DESC");
+  QString sql = QStringLiteral("SELECT %1 FROM books b").arg(QLatin1String(kBookCols));
+  if (searching) {
+    sql += QStringLiteral(
+        " JOIN (SELECT rowid AS rid, rank AS score FROM books_fts WHERE books_fts MATCH :match) s ON s.rid = b.id");
+  }
+  if (o.collectionId) {
+    sql += QStringLiteral(" JOIN book_collections bc ON bc.book_id = b.id AND bc.collection_id = :cid");
+  }
+  if (!o.includeMissing) {
+    sql += QStringLiteral(" WHERE b.missing = 0");
+  }
+  SortField sort = o.sort;
+  if (sort == SortField::Relevance && !searching) {
+    sort = SortField::Title;
+  }
+  switch (sort) {
+    case SortField::Title:
+      sql += QStringLiteral(" ORDER BY b.sort_title COLLATE NOCASE %1, b.id %1").arg(dir);
+      break;
+    case SortField::Author:
+      // Books without an author always sort last.
+      sql += QStringLiteral(" ORDER BY (b.sort_author = '') ASC, b.sort_author COLLATE NOCASE %1, "
+                            "b.sort_title COLLATE NOCASE ASC, b.id ASC").arg(dir);
+      break;
+    case SortField::DateAdded:
+      sql += QStringLiteral(" ORDER BY b.added_at %1, b.id %1").arg(dir);
+      break;
+    case SortField::LastOpened:
+      sql += QStringLiteral(" ORDER BY IFNULL(b.last_opened_at, 0) %1, b.id %1").arg(dir);
+      break;
+    case SortField::Relevance:
+      sql += QStringLiteral(" ORDER BY s.score ASC, b.sort_title COLLATE NOCASE ASC, b.id ASC");
+      break;
+  }
+  sql += QStringLiteral(" LIMIT :limit OFFSET :offset");
+  QSqlQuery q(db());
+  q.prepare(sql);
+  if (searching) {
+    q.bindValue(QStringLiteral(":match"), match);
+  }
+  if (o.collectionId) {
+    q.bindValue(QStringLiteral(":cid"), *o.collectionId);
+  }
+  q.bindValue(QStringLiteral(":limit"), o.limit);
+  q.bindValue(QStringLiteral(":offset"), o.offset);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    out.append(rowToBook(q));
+  }
+  return out;
+}
+
+QList<BookRecord> Library::continueReading(int limit) const {
+  QList<BookRecord> out;
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT %1 FROM books b JOIN reading_state rs ON rs.book_id = b.id "
+                           "WHERE rs.finished = 0 AND b.missing = 0 "
+                           "ORDER BY rs.updated_at DESC, b.id DESC LIMIT ?").arg(QLatin1String(kBookCols)));
+  q.addBindValue(limit);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    out.append(rowToBook(q));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- reading state / bookmarks
+
+bool Library::saveReadingState(const ReadingState& s) {
+  const qint64 now = nowMs();
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "INSERT INTO reading_state (book_id, spine_href, char_offset, progress, finished, updated_at) "
+      "VALUES (?,?,?,?,?,?) "
+      "ON CONFLICT(book_id) DO UPDATE SET spine_href = excluded.spine_href, "
+      "char_offset = excluded.char_offset, progress = excluded.progress, "
+      "finished = excluded.finished, updated_at = excluded.updated_at"));
+  q.addBindValue(s.bookId);
+  q.addBindValue(s.spineHref);
+  q.addBindValue(s.charOffset);
+  q.addBindValue(qBound(0.0, s.progress, 1.0));
+  q.addBindValue(s.finished ? 1 : 0);
+  q.addBindValue(now);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  QSqlQuery u(db());
+  u.prepare(QStringLiteral("UPDATE books SET last_opened_at = ? WHERE id = ?"));
+  u.addBindValue(now);
+  u.addBindValue(s.bookId);
+  if (!u.exec()) {
+    return fail(u.lastError().text());
+  }
+  return tx.commit() || fail(db().lastError().text());
+}
+
+std::optional<ReadingState> Library::readingState(qint64 bookId) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "SELECT book_id, spine_href, char_offset, progress, finished, updated_at FROM reading_state WHERE book_id = ?"));
+  q.addBindValue(bookId);
+  if (!q.exec() || !q.next()) {
+    return std::nullopt;
+  }
+  ReadingState s;
+  s.bookId = q.value(0).toLongLong();
+  s.spineHref = q.value(1).toString();
+  s.charOffset = q.value(2).toLongLong();
+  s.progress = q.value(3).toDouble();
+  s.finished = q.value(4).toInt() != 0;
+  s.updatedAt = q.value(5).toLongLong();
+  return s;
+}
+
+bool Library::markOpened(qint64 bookId) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE books SET last_opened_at = ? WHERE id = ?"));
+  q.addBindValue(nowMs());
+  q.addBindValue(bookId);
+  return q.exec() || fail(q.lastError().text());
+}
+
+qint64 Library::addBookmark(const Bookmark& b) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "INSERT INTO bookmarks (book_id, spine_href, char_offset, snippet, label, created_at) VALUES (?,?,?,?,?,?)"));
+  q.addBindValue(b.bookId);
+  q.addBindValue(b.spineHref);
+  q.addBindValue(b.charOffset);
+  q.addBindValue(txt(b.snippet));
+  q.addBindValue(txt(b.label));
+  q.addBindValue(nowMs());
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return -1;
+  }
+  return q.lastInsertId().toLongLong();
+}
+
+QList<Bookmark> Library::bookmarks(qint64 bookId) const {
+  QList<Bookmark> out;
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "SELECT id, book_id, spine_href, char_offset, snippet, label, created_at FROM bookmarks "
+      "WHERE book_id = ? ORDER BY created_at, id"));
+  q.addBindValue(bookId);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    Bookmark b;
+    b.id = q.value(0).toLongLong();
+    b.bookId = q.value(1).toLongLong();
+    b.spineHref = q.value(2).toString();
+    b.charOffset = q.value(3).toLongLong();
+    b.snippet = q.value(4).toString();
+    b.label = q.value(5).toString();
+    b.createdAt = q.value(6).toLongLong();
+    out.append(b);
+  }
+  return out;
+}
+
+bool Library::removeBookmark(qint64 id) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("DELETE FROM bookmarks WHERE id = ?"));
+  q.addBindValue(id);
+  return (q.exec() && q.numRowsAffected() > 0) || fail(QStringLiteral("no such bookmark"));
+}
+
+// ---------------------------------------------------------------- collections
+
+qint64 Library::createCollection(const QString& name, CollectionKind kind) {
+  const QString n = name.simplified();
+  if (n.isEmpty()) {
+    fail(QStringLiteral("collection name is empty"));
+    return -1;
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("INSERT INTO collections (name, kind) VALUES (?, ?)"));
+  q.addBindValue(n);
+  q.addBindValue(kindToString(kind));
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return -1;
+  }
+  return q.lastInsertId().toLongLong();
+}
+
+bool Library::renameCollection(qint64 id, const QString& name) {
+  const QString n = name.simplified();
+  if (n.isEmpty()) {
+    return fail(QStringLiteral("collection name is empty"));
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE collections SET name = ? WHERE id = ?"));
+  q.addBindValue(n);
+  q.addBindValue(id);
+  return (q.exec() && q.numRowsAffected() > 0) || fail(q.lastError().text().isEmpty()
+                                                          ? QStringLiteral("no such collection")
+                                                          : q.lastError().text());
+}
+
+bool Library::deleteCollection(qint64 id) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("DELETE FROM collections WHERE id = ?"));
+  q.addBindValue(id);
+  return (q.exec() && q.numRowsAffected() > 0) || fail(QStringLiteral("no such collection"));
+}
+
+QList<Collection> Library::collections() const {
+  QList<Collection> out;
+  QSqlQuery q(db());
+  if (!q.exec(QStringLiteral(
+          "SELECT c.id, c.name, c.kind, (SELECT COUNT(*) FROM book_collections bc WHERE bc.collection_id = c.id) "
+          "FROM collections c ORDER BY c.kind, c.name COLLATE NOCASE"))) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    Collection c;
+    c.id = q.value(0).toLongLong();
+    c.name = q.value(1).toString();
+    c.kind = kindFromString(q.value(2).toString());
+    c.bookCount = q.value(3).toInt();
+    out.append(c);
+  }
+  return out;
+}
+
+bool Library::addToCollection(qint64 bookId, qint64 collectionId) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("INSERT OR IGNORE INTO book_collections (book_id, collection_id) VALUES (?, ?)"));
+  q.addBindValue(bookId);
+  q.addBindValue(collectionId);
+  return q.exec() || fail(q.lastError().text());
+}
+
+bool Library::removeFromCollection(qint64 bookId, qint64 collectionId) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("DELETE FROM book_collections WHERE book_id = ? AND collection_id = ?"));
+  q.addBindValue(bookId);
+  q.addBindValue(collectionId);
+  return q.exec() || fail(q.lastError().text());
+}
+
+QList<Collection> Library::collectionsForBook(qint64 bookId) const {
+  QList<Collection> out;
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "SELECT c.id, c.name, c.kind, (SELECT COUNT(*) FROM book_collections x WHERE x.collection_id = c.id) "
+      "FROM collections c JOIN book_collections bc ON bc.collection_id = c.id WHERE bc.book_id = ? "
+      "ORDER BY c.kind, c.name COLLATE NOCASE"));
+  q.addBindValue(bookId);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    Collection c;
+    c.id = q.value(0).toLongLong();
+    c.name = q.value(1).toString();
+    c.kind = kindFromString(q.value(2).toString());
+    c.bookCount = q.value(3).toInt();
+    out.append(c);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- in-book search
+
+QList<TextHit> Library::searchInBook(qint64 bookId, const QString& query, int limit) const {
+  QList<TextHit> out;
+  const QString terms = ftsQueryFromText(query);
+  if (terms.isEmpty()) {
+    return out;
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "SELECT spine_href, CAST(spine_index AS INTEGER) AS si, CAST(char_offset AS INTEGER) AS co, "
+      "snippet(book_text_fts, 0, ?, ?, '\u2026', 24) "
+      "FROM book_text_fts WHERE book_text_fts MATCH ? ORDER BY si, co LIMIT ?"));
+  q.addBindValue(QString(kHitStart));
+  q.addBindValue(QString(kHitEnd));
+  q.addBindValue(QStringLiteral("scope : \"b%1\" AND body : (%2)").arg(bookId).arg(terms));
+  q.addBindValue(limit);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    TextHit h;
+    h.bookId = bookId;
+    h.spineHref = q.value(0).toString();
+    h.spineIndex = q.value(1).toInt();
+    h.charOffset = q.value(2).toLongLong();
+    h.snippet = q.value(3).toString();
+    out.append(h);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- watch folders
+
+namespace {
+WatchFolder rowToWatchFolder(const QSqlQuery& q) {
+  WatchFolder w;
+  w.id = q.value(0).toLongLong();
+  w.path = q.value(1).toString();
+  w.recursive = q.value(2).toInt() != 0;
+  w.enabled = q.value(3).toInt() != 0;
+  w.lastScan = q.value(4).toLongLong();
+  w.requireMount = q.value(5).toInt() != 0;
+  return w;
+}
+const char kWatchCols[] = "id, path, recursive, enabled, last_scan, require_mount";
+}  // namespace
+
+qint64 Library::addWatchFolder(const QString& path, bool recursive, bool requireMount) {
+  const QString norm = QDir::cleanPath(QDir(path).absolutePath());
+  QSqlQuery find(db());
+  find.prepare(QStringLiteral("SELECT id FROM watch_folders WHERE path = ?"));
+  find.addBindValue(norm);
+  if (find.exec() && find.next()) {
+    return find.value(0).toLongLong();
+  }
+  find.finish();
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("INSERT INTO watch_folders (path, recursive, enabled, require_mount) VALUES (?,?,1,?)"));
+  q.addBindValue(norm);
+  q.addBindValue(recursive ? 1 : 0);
+  q.addBindValue(requireMount ? 1 : 0);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return -1;
+  }
+  return q.lastInsertId().toLongLong();
+}
+
+QList<WatchFolder> Library::watchFolders() const {
+  QList<WatchFolder> out;
+  QSqlQuery q(db());
+  if (!q.exec(QStringLiteral("SELECT %1 FROM watch_folders ORDER BY id").arg(QLatin1String(kWatchCols)))) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    out.append(rowToWatchFolder(q));
+  }
+  return out;
+}
+
+std::optional<WatchFolder> Library::watchFolder(qint64 id) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT %1 FROM watch_folders WHERE id = ?").arg(QLatin1String(kWatchCols)));
+  q.addBindValue(id);
+  if (q.exec() && q.next()) {
+    return rowToWatchFolder(q);
+  }
+  return std::nullopt;
+}
+
+bool Library::setWatchFolderEnabled(qint64 id, bool enabled) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE watch_folders SET enabled = ? WHERE id = ?"));
+  q.addBindValue(enabled ? 1 : 0);
+  q.addBindValue(id);
+  return (q.exec() && q.numRowsAffected() > 0) || fail(QStringLiteral("no such watch folder"));
+}
+
+bool Library::removeWatchFolder(qint64 id) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("DELETE FROM watch_folders WHERE id = ?"));
+  q.addBindValue(id);
+  return (q.exec() && q.numRowsAffected() > 0) || fail(QStringLiteral("no such watch folder"));
+}
+
+bool Library::setWatchFolderLastScan(qint64 id, qint64 whenMs) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE watch_folders SET last_scan = ? WHERE id = ?"));
+  q.addBindValue(whenMs);
+  q.addBindValue(id);
+  return q.exec() || fail(q.lastError().text());
+}
+
+std::optional<WatchFileRecord> Library::watchFile(qint64 folderId, const QString& path) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "SELECT path, mtime, size, book_id, status, error FROM watch_files WHERE folder_id = ? AND path = ?"));
+  q.addBindValue(folderId);
+  q.addBindValue(path);
+  if (!q.exec() || !q.next()) {
+    return std::nullopt;
+  }
+  WatchFileRecord r;
+  r.path = q.value(0).toString();
+  r.mtime = q.value(1).toLongLong();
+  r.size = q.value(2).toLongLong();
+  if (!q.value(3).isNull()) {
+    r.bookId = q.value(3).toLongLong();
+  }
+  r.status = q.value(4).toString();
+  r.error = q.value(5).toString();
+  return r;
+}
+
+bool Library::recordWatchFile(qint64 folderId, const WatchFileRecord& r) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "INSERT INTO watch_files (folder_id, path, mtime, size, book_id, status, error) VALUES (?,?,?,?,?,?,?) "
+      "ON CONFLICT(folder_id, path) DO UPDATE SET mtime = excluded.mtime, size = excluded.size, "
+      "book_id = excluded.book_id, status = excluded.status, error = excluded.error"));
+  q.addBindValue(folderId);
+  q.addBindValue(r.path);
+  q.addBindValue(r.mtime);
+  q.addBindValue(r.size);
+  q.addBindValue(r.bookId ? QVariant(*r.bookId) : QVariant(QMetaType(QMetaType::LongLong)));
+  q.addBindValue(r.status);
+  q.addBindValue(txt(r.error));
+  return q.exec() || fail(q.lastError().text());
+}
+
+}  // namespace zreader
