@@ -1,4 +1,5 @@
 // zreader GUI entry point.
+#include "AppIcon.hpp"
 #include "EpubSchemeHandler.hpp"
 #include "MainWindow.hpp"
 #include "Version.hpp"
@@ -17,6 +18,8 @@ int main(int argc, char* argv[]) {
   QApplication::setApplicationName(QStringLiteral("zreader"));
   QApplication::setApplicationVersion(zreader::versionString());
   QApplication::setOrganizationName(QStringLiteral("sbj-ee"));
+  QApplication::setWindowIcon(zreader::appIcon());
+  QGuiApplication::setDesktopFileName(QStringLiteral("zreader"));  // matches zreader.desktop (Wayland app id)
   if (QStyle* fusion = QStyleFactory::create(QStringLiteral("Fusion"))) {
     QApplication::setStyle(fusion);  // themes are palettes; Fusion honours them everywhere
   }

@@ -36,7 +36,21 @@ the rest run on the offscreen platform.
 
 ## Install layout (.deb)
 
-`cmake --install` puts `bin/zreader`, `share/zreader/mathjax/` (the bundled MathJax and its LICENSE) and
-`share/doc/zreader/THIRD_PARTY_NOTICES.md` under the prefix. In the build tree the MathJax files are copied next to
+`cmake --install` puts `bin/zreader`, `share/zreader/mathjax/` (the bundled MathJax and its LICENSE),
+`share/doc/zreader/THIRD_PARTY_NOTICES.md`, the icons (`share/icons/hicolor/<size>x<size>/apps/zreader.png` for
+16 to 512 px and `hicolor/scalable/apps/zreader.svg`) and `share/applications/zreader.desktop` under the prefix.
+The repo has no CPack/.deb configuration yet; when it does, these install rules are what the package should ship. In the build tree the MathJax files are copied next to
 the binary (`build/app/mathjax/`). A macOS bundle would keep them in `zreader.app/Contents/Resources/mathjax`
 (the app already looks there).
+
+## Icon
+
+The app icon (page fold with a green Z) lives in `assets/icons/`: `zreader.svg` and `zreader-small.svg` (the
+simplified drawing used for 32 px and below), PNGs from 16 to 1024 px, the macOS grid variants
+`zreader-macos-1024.png` / `-512.png`, and `zreader.icns`. The icns is built from the macOS variants by
+`assets/icons/make_icns.py` (no `iconutil` needed; the smaller sizes are downscaled from the 1024 px variant).
+The PNGs 16 to 512 px are also compiled into the app (`app/zreader_icons.qrc`), so the window icon, Help >
+About and the taskbar show it from the build tree too. On macOS the CMake build produces a bundle with the icns
+(`MACOSX_BUNDLE_ICON_FILE`); on Linux `assets/zreader.desktop` and the hicolor icons are installed as above.
+`zreader_icon_shots OUTDIR` (a manual tool, run under xvfb) saves screenshots of the main window, the About box
+and the icon at launcher sizes.

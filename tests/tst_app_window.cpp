@@ -2,6 +2,7 @@
 // dialog with "Scan now", the live scanner, the Importing/Indexing phases, and what the window remembers
 // between runs. Everything uses a temporary library and a temporary settings file (ZREADER_DATA_DIR), so the
 // real ~/.local/share/zreader and ~/.config are never touched. Needs a display (xvfb) because of QtWebEngine.
+#include "AppIcon.hpp"
 #include "AppearanceDialog.hpp"
 #include "BookListModel.hpp"
 #include "EpubFixture.hpp"
@@ -22,6 +23,8 @@
 #include <QFile>
 #include <QLabel>
 #include <QMimeData>
+#include <QIcon>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
@@ -124,6 +127,30 @@ class TstAppWindow : public QObject {
  private slots:
   void initTestCase() { QVERIFY(dir_.isValid()); }
   void cleanup() { qunsetenv("ZREADER_DATA_DIR"); }
+
+  // ---- icon ----
+
+  void theIconResourcesAreCompiledIn() {
+    const QIcon icon = appIcon();
+    QVERIFY(!icon.isNull());
+    for (int size : {16, 32, 48, 64, 128, 256, 512}) {
+      QVERIFY2(QFile::exists(QStringLiteral(":/icons/zreader-%1.png").arg(size)), qPrintable(QString::number(size)));
+      QVERIFY(icon.availableSizes().contains(QSize(size, size)));
+    }
+    // A real, non-blank picture: opaque pixels in the middle and transparent outer corners (the rounded body).
+    const QImage img = icon.pixmap(QSize(128, 128)).toImage().convertToFormat(QImage::Format_ARGB32);
+    QCOMPARE(img.size(), QSize(128, 128));
+    QVERIFY(qAlpha(img.pixel(64, 64)) > 200);
+    QCOMPARE(qAlpha(img.pixel(0, 0)), 0);
+  }
+
+  void theMainWindowShowsTheIcon() {
+    const QString d = useData(QStringLiteral("icon"));
+    MainWindow win(optionsFor(d));
+    QVERIFY(win.libraryOpened());
+    QVERIFY(!win.windowIcon().isNull());
+    QVERIFY(!win.windowIcon().pixmap(QSize(32, 32)).isNull());
+  }
 
   // ---- drag and drop ----
 
