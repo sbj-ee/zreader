@@ -1,0 +1,7 @@
+zreader (0.1.0) unstable; urgency=medium
+
+  * First packaged build: ePub reader and library (library with cover grid and
+    list, collections, watch folders, paged and scrolling reading, search,
+    bookmarks, offline MathJax for MathML, the zreader icon).
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Thu, 15 Oct 2026 18:00:00 -0500

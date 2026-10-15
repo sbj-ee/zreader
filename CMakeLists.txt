@@ -100,3 +100,6 @@ if(ZREADER_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
+
+# .deb packaging (CPack, Linux only); see cmake/Packaging.cmake and docs/PACKAGING.md.
+include(cmake/Packaging.cmake)

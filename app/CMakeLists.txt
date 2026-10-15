@@ -29,39 +29,45 @@ add_executable(zreader main.cpp)
 target_link_libraries(zreader PRIVATE zreader_app)
 zreader_set_warnings(zreader)
 
-# Icon. The window/application icon is compiled in (zreader_icons.qrc, see AppIcon.cpp). On macOS the app becomes
-# a bundle whose Info.plist points at zreader.icns in Contents/Resources. On Linux the icons and the .desktop file
-# are installed below.
+# Icon. The window/application icon is compiled in (zreader_icons.qrc, see AppIcon.cpp). On Linux the icons and the
+# .desktop file are installed below. On macOS the app becomes a bundle: Info.plist comes from Info.plist.in (bundle id,
+# version, minimum macOS, high-DPI, .epub document type, icon) and Contents/Resources holds zreader.icns and
+# mathjax/ (the app looks in <bin>/../Resources/mathjax). scripts/package-macos.sh turns the bundle into a .dmg.
 set(ZREADER_ICON_DIR "${PROJECT_SOURCE_DIR}/assets/icons")
+set(ZREADER_MATHJAX_DIR "${PROJECT_SOURCE_DIR}/third_party/mathjax")
 if(APPLE)
   set(ZREADER_ICNS "${ZREADER_ICON_DIR}/zreader.icns")
-  target_sources(zreader PRIVATE "${ZREADER_ICNS}")
+  set(ZREADER_MJ_FILES "${ZREADER_MATHJAX_DIR}/mml-svg.js" "${ZREADER_MATHJAX_DIR}/LICENSE" "${ZREADER_MATHJAX_DIR}/README.md")
+  target_sources(zreader PRIVATE "${ZREADER_ICNS}" ${ZREADER_MJ_FILES})
   set_source_files_properties("${ZREADER_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set_source_files_properties(${ZREADER_MJ_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/mathjax)
+  set(ZREADER_BUNDLE_ID "com.sbj-ee.zreader")
+  set(ZREADER_VERSION "${PROJECT_VERSION}")
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in" "${CMAKE_CURRENT_BINARY_DIR}/Info.plist" @ONLY)
   set_target_properties(zreader PROPERTIES
     MACOSX_BUNDLE TRUE
-    MACOSX_BUNDLE_ICON_FILE zreader.icns
-    MACOSX_BUNDLE_BUNDLE_NAME zreader
-    MACOSX_BUNDLE_GUI_IDENTIFIER com.sbj-ee.zreader
-    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info.plist")
 endif()
 
-# Bundled MathJax (Apache-2.0, see third_party/mathjax/README.md): next to the binary in the build tree ...
-set(ZREADER_MATHJAX_DIR "${PROJECT_SOURCE_DIR}/third_party/mathjax")
-add_custom_command(TARGET zreader POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:zreader>/mathjax"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          "${ZREADER_MATHJAX_DIR}/mml-svg.js" "${ZREADER_MATHJAX_DIR}/LICENSE" "${ZREADER_MATHJAX_DIR}/README.md"
-          "$<TARGET_FILE_DIR:zreader>/mathjax"
-  VERBATIM)
+# Bundled MathJax (Apache-2.0, see third_party/mathjax/README.md): next to the binary in the Linux build tree ...
+if(NOT APPLE)
+  add_custom_command(TARGET zreader POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:zreader>/mathjax"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${ZREADER_MATHJAX_DIR}/mml-svg.js" "${ZREADER_MATHJAX_DIR}/LICENSE" "${ZREADER_MATHJAX_DIR}/README.md"
+            "$<TARGET_FILE_DIR:zreader>/mathjax"
+    VERBATIM)
+endif()
 
 # ... and installed with the app (.deb layout: <prefix>/bin/zreader, <prefix>/share/zreader/mathjax).
 # For a macOS bundle the same files go to zreader.app/Contents/Resources/mathjax (the app looks there too).
 include(GNUInstallDirs)
 install(TARGETS zreader RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
-install(FILES "${ZREADER_MATHJAX_DIR}/mml-svg.js" "${ZREADER_MATHJAX_DIR}/LICENSE" "${ZREADER_MATHJAX_DIR}/README.md"
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/zreader/mathjax)
-install(FILES "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zreader)
+if(NOT APPLE)  # in a macOS bundle these live in Contents/Resources (see above)
+  install(FILES "${ZREADER_MATHJAX_DIR}/mml-svg.js" "${ZREADER_MATHJAX_DIR}/LICENSE" "${ZREADER_MATHJAX_DIR}/README.md"
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/zreader/mathjax)
+  install(FILES "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zreader)
+endif()
 
 # Linux desktop integration: hicolor icons (PNG sizes + scalable SVG) and the .desktop entry, so the launcher,
 # dock and file manager (ePub "Open with") show the icon.

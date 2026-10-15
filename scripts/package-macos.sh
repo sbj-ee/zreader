@@ -1,0 +1,111 @@
+#!/bin/bash
+# Build zreader.app and a zreader-<version>-macos-<arch>.dmg on macOS (Apple Silicon).
+#
+#   scripts/package-macos.sh --qt-prefix /path/to/Qt/6.x.y/macos   [--build-dir build-macos] [--out dist]
+#   scripts/package-macos.sh --qt-prefix "$(brew --prefix qt)"      (Homebrew: the qt AND qtwebengine formulae)
+#
+# Needs: Xcode command line tools, cmake, ninja, libzip (e.g. brew install libzip), and a Qt 6 that includes
+# Qt WebEngine (Qt WebEngine must be the same Qt version as Qt itself). Nothing is installed by this script.
+#
+# Steps: configure Release -> build the zreader bundle (CMake puts Info.plist, zreader.icns and Resources/mathjax
+# in it) -> macdeployqt (Qt frameworks, QtWebEngineCore with its QtWebEngineProcess helper, plugins, libzip) ->
+# checks (helper present, SQLite SQL driver present, MathJax present, no references to /opt/homebrew, /usr/local or
+# the Qt prefix) -> ad-hoc codesign -> dmg (UDZO) with the app and an /Applications symlink -> sha256.
+# The app is signed ad hoc, NOT with a Developer ID and NOT notarized: see docs/PACKAGING.md for what Gatekeeper
+# shows on first launch.
+set -euo pipefail
+
+qt_prefix="${QT_PREFIX:-}"
+build_dir=""
+out_dir=""
+sign=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --qt-prefix) qt_prefix="$2"; shift 2 ;;
+    --build-dir) build_dir="$2"; shift 2 ;;
+    --out) out_dir="$2"; shift 2 ;;
+    --no-sign) sign=0; shift ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+[ "$(uname -s)" = "Darwin" ] || { echo "package-macos.sh only runs on macOS" >&2; exit 1; }
+[ -n "$qt_prefix" ] || { echo "give --qt-prefix DIR (or set QT_PREFIX)" >&2; exit 2; }
+[ -x "$qt_prefix/bin/macdeployqt" ] || { echo "no macdeployqt in $qt_prefix/bin (is that a Qt 6 prefix?)" >&2; exit 1; }
+[ -d "$qt_prefix/lib/QtWebEngineCore.framework" ] || {
+  echo "Qt WebEngine not found in $qt_prefix (no lib/QtWebEngineCore.framework): install the Qt WebEngine module for this Qt version" >&2
+  exit 1
+}
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+build_dir="${build_dir:-$here/build-macos}"
+out_dir="${out_dir:-$here/dist}"
+version=$(sed -n 's/^project(zreader VERSION \([0-9.]*\).*/\1/p' "$here/CMakeLists.txt")
+[ -n "$version" ] || { echo "could not read the version from CMakeLists.txt" >&2; exit 1; }
+arch=$(uname -m)   # arm64 on Apple Silicon
+app="$build_dir/app/zreader.app"
+dmg="$out_dir/zreader-$version-macos-$arch.dmg"
+
+echo "== configure and build (Qt: $qt_prefix, zreader $version, $arch)"
+cmake -S "$here" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt_prefix" -DZREADER_BUILD_TESTS=OFF
+cmake --build "$build_dir" --target zreader
+[ -d "$app" ] || { echo "build did not produce $app" >&2; exit 1; }
+
+echo "== MathJax in Contents/Resources/mathjax (the app looks in <bin>/../Resources/mathjax)"
+mj="$app/Contents/Resources/mathjax"
+if [ ! -f "$mj/mml-svg.js" ]; then
+  mkdir -p "$mj"
+  cp "$here"/third_party/mathjax/mml-svg.js "$here"/third_party/mathjax/LICENSE "$here"/third_party/mathjax/README.md "$mj/"
+fi
+[ -f "$mj/mml-svg.js" ] || { echo "MathJax missing from the bundle" >&2; exit 1; }
+cp "$here/THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
+
+echo "== macdeployqt"
+"$qt_prefix/bin/macdeployqt" "$app" -verbose=1
+
+echo "== checks"
+fw="$app/Contents/Frameworks/QtWebEngineCore.framework"
+[ -d "$fw" ] || { echo "QtWebEngineCore.framework was not bundled" >&2; exit 1; }
+helper=$(find "$fw" -maxdepth 4 -name QtWebEngineProcess.app | head -n 1)
+[ -n "$helper" ] || { echo "QtWebEngineProcess.app helper missing from QtWebEngineCore.framework" >&2; exit 1; }
+echo "helper: ${helper#$app/}"
+find "$fw" -name 'qtwebengine_resources.pak' | grep -q . || echo "warning: qtwebengine_resources.pak not found in the framework" >&2
+if [ ! -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib" ]; then
+  echo "SQLite SQL driver not bundled by macdeployqt; copying it from the Qt prefix"
+  plugins=$("$qt_prefix/bin/qtpaths6" --query QT_INSTALL_PLUGINS 2>/dev/null || true)
+  [ -n "$plugins" ] || plugins="$qt_prefix/plugins"   # Homebrew: /opt/homebrew/share/qt/plugins
+  mkdir -p "$app/Contents/PlugIns/sqldrivers"
+  cp "$plugins/sqldrivers/libqsqlite.dylib" "$app/Contents/PlugIns/sqldrivers/"
+  # its Qt dependencies must point into the bundle
+  "$qt_prefix/bin/macdeployqt" "$app" -verbose=1 >/dev/null
+fi
+# nothing in the bundle may point outside it (except system libraries)
+bad=0
+while IFS= read -r f; do
+  if file "$f" | grep -q 'Mach-O'; then
+    refs=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -v -e '^@' -e '^/usr/lib/' -e '^/System/' || true)
+    if [ -n "$refs" ]; then echo "external reference in ${f#$app/}:"; echo "$refs"; bad=1; fi
+  fi
+done < <(find "$app" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \))
+[ "$bad" = 0 ] || { echo "the bundle still links against libraries outside it (see above)" >&2; exit 1; }
+
+if [ "$sign" = 1 ]; then
+  echo "== ad-hoc codesign"
+  xattr -cr "$app"
+  codesign --force --deep --sign - --timestamp=none "$app"
+  codesign --verify --deep --strict --verbose=2 "$app"
+fi
+
+echo "== dmg"
+mkdir -p "$out_dir"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+cp -R "$app" "$stage/"
+ln -s /Applications "$stage/Applications"
+rm -f "$dmg"
+hdiutil create -volname "zreader $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+hdiutil verify "$dmg"
+echo "built: $dmg"
+shasum -a 256 "$dmg"
+ls -l "$dmg"

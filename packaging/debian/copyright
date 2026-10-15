@@ -1,0 +1,21 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: zreader
+Source: private repository (no public source)
+
+Files: *
+Copyright: 2026 Stephen B. Johnson
+License: Proprietary
+ Copyright (c) 2026 Stephen B. Johnson. All rights reserved.
+ zreader is private software. It is provided for the owner's own use; no licence
+ to copy, modify or redistribute it is granted.
+
+Files: usr/share/zreader/mathjax/*
+Copyright: The MathJax Consortium
+License: Apache-2.0
+ MathJax 3.2.2 (es5/mml-svg.js) is bundled unmodified. The MathJax TeX font data
+ inlined in mml-svg.js is distributed by the MathJax project under the SIL Open
+ Font License 1.1 (reserved font names MathJax_*).
+ .
+ The full Apache License 2.0 text is in /usr/share/common-licenses/Apache-2.0 on
+ Debian and Ubuntu systems, and the MathJax copy of it is installed as
+ /usr/share/zreader/mathjax/LICENSE and /usr/share/doc/zreader/LICENSE.MathJax.
