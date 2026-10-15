@@ -4,7 +4,9 @@
 #include "LibraryService.hpp"
 #include "LibraryWidget.hpp"
 #include "ReaderSettings.hpp"
+#include "Shortcuts.hpp"
 
+#include <QHash>
 #include <QMainWindow>
 #include <QSet>
 #include <QTimer>
@@ -14,6 +16,8 @@
 class QAction;
 class QActionGroup;
 class QComboBox;
+class QDialog;
+class QMenu;
 class QLabel;
 class QLineEdit;
 class QSettings;
@@ -24,6 +28,7 @@ class QToolButton;
 namespace zreader {
 
 class AppearanceDialog;
+class PreferencesDialog;
 class InfinitySpinner;
 class ReaderWidget;
 
@@ -54,6 +59,27 @@ class MainWindow : public QMainWindow {
   QSettings* settings() { return settings_.get(); }
   QAction* pagedAction() { return pagedAction_; }
   QAction* twoPageAction() { return twoPageAction_; }
+  QAction* continuousAction() { return continuousAction_; }
+  QAction* importAction() { return importAction_; }
+  QAction* importFolderAction() { return importFolderAction_; }
+  QAction* watchFoldersAction() { return watchFoldersAction_; }
+  QAction* preferencesAction() { return preferencesAction_; }
+  QAction* quitAction() { return quitAction_; }
+  QAction* rescanAction() { return rescanAction_; }
+  QAction* rebuildIndexAction() { return rebuildIndexAction_; }
+  QAction* removeMissingAction() { return removeMissingAction_; }
+  QAction* showFolderAction() { return showFolderAction_; }
+  QAction* statisticsAction() { return statisticsAction_; }
+  QAction* aboutAction() { return aboutAction_; }
+  QAction* gridAction() { return gridAction_; }
+  QAction* listAction() { return listAction_; }
+  QAction* sortAction(SortField field) const { return sortActions_.value(int(field), nullptr); }
+  QAction* ascendingAction() { return ascendingAction_; }
+  QAction* descendingAction() { return descendingAction_; }
+  ShortcutRegistry* shortcuts() { return &shortcuts_; }
+  PreferencesDialog* preferencesDialog() { return preferences_; }
+  // The menus, in order (File, Library, View, Reader, Help), found by object name.
+  QMenu* menu(const QString& objectName) const;
   QLabel* progressLabel() { return progressLabel_; }
   QLabel* busyLabel() { return busyLabel_; }
   bool readerShown() const;
@@ -76,6 +102,23 @@ class MainWindow : public QMainWindow {
   void addWatchFolder();
   void saveSettings();
 
+  // Library menu operations (public so tests can drive them).
+  void rescanNow();
+  void rebuildIndex();
+  // Drops the books whose file has disappeared. With askConfirmation a question is shown first (skipped when
+  // dialogs are disabled). Returns how many were removed.
+  int removeMissingBooks(bool askConfirmation = true);
+  QString libraryFolderPath() const;
+  void showLibraryFolder();
+  // The "Library Statistics" window (not shown; the caller owns it via the parent).
+  QDialog* buildStatisticsDialog();
+  void showStatistics();
+  void importFolderDialog();
+  void showPreferences(int tab = 0);
+  // Watch-folder scan interval in minutes (0 = never), from the settings file, else the construction option.
+  int scanMinutes() const;
+  void setScanMinutes(int minutes);
+
   // Dialogs are skipped (messages go to the status bar) when ZREADER_NO_DIALOGS is set.
   static bool dialogsEnabled();
 
@@ -96,6 +139,9 @@ class MainWindow : public QMainWindow {
   void updateCountLabel();
   void applySort();
   void syncPagedActions();
+  void syncSortActions();
+  int scanIntervalMs() const;
+  void registerShortcuts();
   void loadSettings();
   void updateWindowTitle();
   void showMessage(const QString& text, int ms = 8000);
@@ -123,6 +169,24 @@ class MainWindow : public QMainWindow {
   QTimer searchTimer_;
 
   QAction* importAction_ = nullptr;
+  QAction* importFolderAction_ = nullptr;
+  QAction* preferencesAction_ = nullptr;
+  QAction* quitAction_ = nullptr;
+  QAction* rescanAction_ = nullptr;
+  QAction* rebuildIndexAction_ = nullptr;
+  QAction* removeMissingAction_ = nullptr;
+  QAction* showFolderAction_ = nullptr;
+  QAction* statisticsAction_ = nullptr;
+  QAction* aboutAction_ = nullptr;
+  QAction* shortcutsHelpAction_ = nullptr;
+  QAction* continuousAction_ = nullptr;
+  QAction* ascendingAction_ = nullptr;
+  QAction* descendingAction_ = nullptr;
+  QHash<int, QAction*> sortActions_;
+  QActionGroup* sortGroup_ = nullptr;
+  QActionGroup* orderGroup_ = nullptr;
+  ShortcutRegistry shortcuts_;
+  PreferencesDialog* preferences_ = nullptr;
   QAction* addWatchAction_ = nullptr;
   QAction* watchFoldersAction_ = nullptr;
   QAction* findLibraryAction_ = nullptr;

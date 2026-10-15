@@ -80,6 +80,51 @@ class Tx {
   bool active_;
 };
 
+struct ChunkRow {
+  QString href;
+  int index;
+  TextChunk chunk;
+};
+
+// The searchable text of a book, in paragraph-sized chunks (the same extraction the reader uses for offsets).
+QList<ChunkRow> chunkRowsFor(const EpubBook& epub) {
+  QList<ChunkRow> rows;
+  for (int i = 0; i < epub.spine().size(); ++i) {
+    const QString text = epub.chapterText(i);
+    if (text.isEmpty()) {
+      continue;
+    }
+    for (const TextChunk& c : chunkText(text)) {
+      rows.append({epub.spine().at(i).href, i, c});
+    }
+  }
+  return rows;
+}
+
+bool insertChunkRows(QSqlDatabase db, qint64 bookId, const QList<ChunkRow>& rows, QString* error) {
+  if (rows.isEmpty()) {
+    return true;
+  }
+  QSqlQuery ins(db);
+  ins.prepare(QStringLiteral(
+      "INSERT INTO book_text_fts (body, scope, spine_href, spine_index, char_offset) VALUES (?,?,?,?,?)"));
+  const QString scope = QStringLiteral("b%1").arg(bookId);
+  for (const ChunkRow& r : rows) {
+    ins.addBindValue(r.chunk.text);
+    ins.addBindValue(scope);
+    ins.addBindValue(r.href);
+    ins.addBindValue(r.index);
+    ins.addBindValue(r.chunk.offset);
+    if (!ins.exec()) {
+      if (error) {
+        *error = ins.lastError().text();
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
 QString foldKey(const QString& s) {
   const QString decomposed = s.normalized(QString::NormalizationForm_KD);
   QString out;
@@ -371,21 +416,7 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
     coverGenerated = true;
   }
 
-  struct ChunkRow {
-    QString href;
-    int index;
-    TextChunk chunk;
-  };
-  QList<ChunkRow> rows;
-  for (int i = 0; i < epub->spine().size(); ++i) {
-    const QString text = epub->chapterText(i);
-    if (text.isEmpty()) {
-      continue;
-    }
-    for (const TextChunk& c : chunkText(text)) {
-      rows.append({epub->spine().at(i).href, i, c});
-    }
-  }
+  const QList<ChunkRow> rows = chunkRowsFor(*epub);
   epub.reset();  // release the zip handle before renaming the file
 
   // 4. Move the copy into place.
@@ -439,22 +470,11 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
     importProgress_(ImportPhase::Indexing, title);
   }
   bool ok = indexBook(bookId, title, author);
-  if (ok && !rows.isEmpty()) {
-    QSqlQuery ins(db());
-    ins.prepare(QStringLiteral(
-        "INSERT INTO book_text_fts (body, scope, spine_href, spine_index, char_offset) VALUES (?,?,?,?,?)"));
-    const QString scope = QStringLiteral("b%1").arg(bookId);
-    for (const ChunkRow& r : std::as_const(rows)) {
-      ins.addBindValue(r.chunk.text);
-      ins.addBindValue(scope);
-      ins.addBindValue(r.href);
-      ins.addBindValue(r.index);
-      ins.addBindValue(r.chunk.offset);
-      if (!ins.exec()) {
-        fail(ins.lastError().text());
-        ok = false;
-        break;
-      }
+  if (ok) {
+    QString err;
+    if (!insertChunkRows(db(), bookId, rows, &err)) {
+      fail(err);
+      ok = false;
     }
   }
   if (!ok || !tx.commit()) {
@@ -518,6 +538,101 @@ int Library::refreshMissing() {
     u.exec();
   }
   return missingCount;
+}
+
+int Library::removeMissingBooks() {
+  QList<qint64> ids;
+  {
+    QSqlQuery q(db());
+    if (!q.exec(QStringLiteral("SELECT id, file_path FROM books"))) {
+      fail(q.lastError().text());
+      return 0;
+    }
+    while (q.next()) {
+      if (!QFileInfo::exists(q.value(1).toString())) {
+        ids.append(q.value(0).toLongLong());
+      }
+    }
+  }
+  int removed = 0;
+  for (qint64 id : std::as_const(ids)) {
+    if (removeBook(id, false)) {
+      ++removed;
+    }
+  }
+  return removed;
+}
+
+int Library::rebuildSearchIndex(const IndexProgress& progress) {
+  if (!isOpen()) {
+    fail(QStringLiteral("library is not open"));
+    return -1;
+  }
+  const QList<BookRecord> books = listBooks();
+  int done = 0;
+  for (const BookRecord& b : books) {
+    if (progress) {
+      progress(done, int(books.size()), b.title);
+    }
+    QList<ChunkRow> rows;
+    const bool haveFile = QFileInfo::exists(b.filePath);
+    if (haveFile) {
+      if (auto epub = EpubBook::open(b.filePath)) {
+        rows = chunkRowsFor(*epub);
+      }
+    }
+    Tx tx(db());
+    if (!tx.started()) {
+      fail(db().lastError().text());
+      return -1;
+    }
+    if (haveFile && !rows.isEmpty()) {
+      unindexBook(b.id);  // title/author and text
+    } else {
+      QSqlQuery d(db());
+      d.prepare(QStringLiteral("DELETE FROM books_fts WHERE rowid = ?"));
+      d.addBindValue(b.id);
+      d.exec();
+    }
+    QString err;
+    if (!indexBook(b.id, b.title, b.author) || ((haveFile && !rows.isEmpty()) && !insertChunkRows(db(), b.id, rows, &err))) {
+      if (!err.isEmpty()) {
+        fail(err);
+      }
+      return -1;
+    }
+    if (!tx.commit()) {
+      fail(db().lastError().text());
+      return -1;
+    }
+    ++done;
+  }
+  if (progress) {
+    progress(done, int(books.size()), QString());
+  }
+  return done;
+}
+
+LibraryStats Library::statistics() const {
+  LibraryStats s;
+  auto scalar = [this](const QString& sql) -> qint64 {
+    QSqlQuery q(db());
+    return (q.exec(sql) && q.next()) ? q.value(0).toLongLong() : 0;
+  };
+  s.books = int(scalar(QStringLiteral("SELECT COUNT(*) FROM books")));
+  s.missing = int(scalar(QStringLiteral("SELECT COUNT(*) FROM books WHERE missing <> 0")));
+  s.finished = int(scalar(QStringLiteral("SELECT COUNT(*) FROM reading_state WHERE finished <> 0")));
+  s.inProgress = int(scalar(QStringLiteral("SELECT COUNT(*) FROM reading_state WHERE finished = 0")));
+  s.authors = int(scalar(QStringLiteral("SELECT COUNT(DISTINCT author) FROM books WHERE author <> ''")));
+  s.tags = int(scalar(QStringLiteral("SELECT COUNT(*) FROM collections WHERE kind = 'tag'")));
+  s.shelves = int(scalar(QStringLiteral("SELECT COUNT(*) FROM collections WHERE kind = 'shelf'")));
+  s.bookmarks = int(scalar(QStringLiteral("SELECT COUNT(*) FROM bookmarks")));
+  s.watchFolders = int(scalar(QStringLiteral("SELECT COUNT(*) FROM watch_folders")));
+  s.booksBytes = scalar(QStringLiteral("SELECT COALESCE(SUM(size), 0) FROM books"));
+  s.indexedChunks = scalar(QStringLiteral("SELECT COUNT(*) FROM book_text_fts"));
+  s.databaseBytes = QFileInfo(options_.dbPath).size();
+  s.schemaVersion = schemaVersion();
+  return s;
 }
 
 // ---------------------------------------------------------------- listing / search

@@ -3,9 +3,11 @@
 #include "CoverDelegate.hpp"
 
 #include <QAction>
+#include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QFileInfo>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -16,7 +18,9 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTableView>
+#include <QUrl>
 #include <QVBoxLayout>
+#include <memory>
 
 namespace zreader {
 
@@ -513,13 +517,22 @@ void LibraryWidget::showBookContextMenu(const QPoint& viewPos, QAbstractItemView
     return;
   }
 
-  QMenu menu(this);
-  QAction* open = menu.addAction(tr("Open"));
+  auto menu = bookContextMenu(ids, view != shelf_);
+  menu->exec(view->viewport()->mapToGlobal(viewPos));
+}
+
+std::unique_ptr<QMenu> LibraryWidget::bookContextMenu(const QList<qint64>& ids, bool inMainView) {
+  auto menu = std::make_unique<QMenu>(this);
+  menu->setObjectName(QStringLiteral("bookContextMenu"));
+  QAction* open = menu->addAction(tr("Open"));
   open->setEnabled(ids.size() == 1);
   connect(open, &QAction::triggered, this, [this, ids] { emit openBookRequested(ids.first()); });
-  menu.addSeparator();
+  QAction* showFile = menu->addAction(tr("Show File in Folder"));
+  showFile->setEnabled(ids.size() == 1);
+  connect(showFile, &QAction::triggered, this, [this, ids] { showFileInFolder(ids.first()); });
+  menu->addSeparator();
 
-  QMenu* addMenu = menu.addMenu(tr("Add to collection"));
+  QMenu* addMenu = menu->addMenu(tr("Add to collection"));
   const QList<Collection> cols = library_->collections();
   for (const Collection& c : cols) {
     bool all = true;
@@ -574,9 +587,9 @@ void LibraryWidget::showBookContextMenu(const QPoint& viewPos, QAbstractItemView
   });
 
   // Remove from the collection being viewed.
-  if (view != shelf_ && model_->collection()) {
+  if (inMainView && model_->collection()) {
     const qint64 cid = *model_->collection();
-    QAction* rm = menu.addAction(tr("Remove from this collection"));
+    QAction* rm = menu->addAction(tr("Remove from this collection"));
     connect(rm, &QAction::triggered, this, [this, ids, cid] {
       for (qint64 id : ids) {
         library_->removeFromCollection(id, cid);
@@ -585,22 +598,43 @@ void LibraryWidget::showBookContextMenu(const QPoint& viewPos, QAbstractItemView
       emit libraryEdited();
     });
   }
-  menu.addSeparator();
-  QAction* remove = menu.addAction(tr("Remove from library…"));
+  menu->addSeparator();
+  QAction* remove = menu->addAction(tr("Remove from library…"));
   connect(remove, &QAction::triggered, this, [this, ids] { removeFromLibrary(ids, true); });
-  menu.exec(view->viewport()->mapToGlobal(viewPos));
+  return menu;
+}
+
+void LibraryWidget::showFileInFolder(qint64 bookId) {
+  const auto b = library_->book(bookId);
+  if (!b) {
+    return;
+  }
+  if (qEnvironmentVariableIsSet("ZREADER_NO_DIALOGS")) {
+    emit statusMessage(tr("File: %1").arg(b->filePath));
+    return;
+  }
+  QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(b->filePath).absolutePath()));
 }
 
 void LibraryWidget::showSidebarContextMenu(const QPoint& pos) {
-  QTreeWidgetItem* item = sidebar_->itemAt(pos);
-  QMenu menu(this);
+  auto menu = sidebarContextMenu(sidebar_->itemAt(pos));
+  menu->exec(sidebar_->viewport()->mapToGlobal(pos));
+}
+
+std::unique_ptr<QMenu> LibraryWidget::sidebarContextMenu(QTreeWidgetItem* item) {
+  auto menu = std::make_unique<QMenu>(this);
+  menu->setObjectName(QStringLiteral("sidebarContextMenu"));
   const bool isCollection = item && item->data(0, SidebarTree::KindRole).toInt() == SidebarTree::CollectionItem;
   const qint64 cid = isCollection ? item->data(0, SidebarTree::CollectionIdRole).toLongLong() : -1;
-  connect(menu.addAction(tr("New tag…")), &QAction::triggered, this, [this] { promptNewCollection(CollectionKind::Tag); });
-  connect(menu.addAction(tr("New shelf…")), &QAction::triggered, this, [this] { promptNewCollection(CollectionKind::Shelf); });
+  connect(menu->addAction(tr("New tag…")), &QAction::triggered, this, [this] { promptNewCollection(CollectionKind::Tag); });
+  connect(menu->addAction(tr("New shelf…")), &QAction::triggered, this, [this] { promptNewCollection(CollectionKind::Shelf); });
   if (isCollection) {
-    menu.addSeparator();
-    connect(menu.addAction(tr("Rename…")), &QAction::triggered, this, [this, cid] {
+    QAction* show = new QAction(tr("Show Books"), menu.get());
+    connect(show, &QAction::triggered, this, [this, cid] { showCollection(cid); });
+    menu->insertAction(menu->actions().first(), show);
+    menu->insertSeparator(menu->actions().at(1));
+    menu->addSeparator();
+    connect(menu->addAction(tr("Rename…")), &QAction::triggered, this, [this, cid] {
       QString current;
       for (const Collection& c : library_->collections()) {
         if (c.id == cid) {
@@ -618,7 +652,7 @@ void LibraryWidget::showSidebarContextMenu(const QPoint& pos) {
         }
       }
     });
-    connect(menu.addAction(tr("Delete…")), &QAction::triggered, this, [this, cid] {
+    connect(menu->addAction(tr("Delete…")), &QAction::triggered, this, [this, cid] {
       const auto a = QMessageBox::question(this, tr("Delete collection"),
                                            tr("Delete this collection? The books stay in your library."),
                                            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
@@ -629,7 +663,7 @@ void LibraryWidget::showSidebarContextMenu(const QPoint& pos) {
       }
     });
   }
-  menu.exec(sidebar_->viewport()->mapToGlobal(pos));
+  return menu;
 }
 
 }  // namespace zreader

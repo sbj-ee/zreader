@@ -10,6 +10,8 @@ add_library(zreader_app STATIC
   RichTextDelegate.cpp RichTextDelegate.hpp
   ReaderWidget.cpp ReaderWidget.hpp
   AppearanceDialog.cpp AppearanceDialog.hpp
+  PreferencesDialog.cpp PreferencesDialog.hpp
+  Shortcuts.cpp Shortcuts.hpp
   MainWindow.cpp MainWindow.hpp
   AppIcon.cpp AppIcon.hpp
   zreader_icons.qrc

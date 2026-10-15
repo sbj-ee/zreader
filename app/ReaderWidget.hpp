@@ -99,6 +99,7 @@ class ReaderWidget : public QWidget {
   QAction* appearanceAction() const { return appearanceAction_; }
   QAction* biggerTextAction() const { return biggerAction_; }
   QAction* smallerTextAction() const { return smallerAction_; }
+  QAction* resetTextSizeAction() const { return resetSizeAction_; }
   QAction* findNextAction() const { return findNextAction_; }
   QAction* findPreviousAction() const { return findPrevAction_; }
 
@@ -187,6 +188,7 @@ class ReaderWidget : public QWidget {
   QAction* appearanceAction_ = nullptr;
   QAction* biggerAction_ = nullptr;
   QAction* smallerAction_ = nullptr;
+  QAction* resetSizeAction_ = nullptr;
   QAction* findNextAction_ = nullptr;
   QAction* findPrevAction_ = nullptr;
 
