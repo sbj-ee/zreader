@@ -1,3 +1,48 @@
 #pragma once
 
-// Builds small ePub (zip) files for tests. Filled in with the ePub parser work.
+// Builds small ePub (zip) files for tests, so no binary fixtures are checked in.
+
+#include <QByteArray>
+#include <QColor>
+#include <QList>
+#include <QPair>
+#include <QString>
+#include <QStringList>
+
+namespace zreader::testing {
+
+// Writes a zip with libzip. "mimetype" is always written first and stored
+// uncompressed, as the ePub spec requires.
+class ZipBuilder {
+ public:
+  void add(const QString& name, const QByteArray& data) { files_.append({name, data}); }
+  bool write(const QString& path) const;
+
+ private:
+  QList<QPair<QString, QByteArray>> files_;
+};
+
+// A tiny PNG (solid colour) for cover images.
+QByteArray pngBytes(int w, int h, const QColor& color);
+
+// EPUB 3: nested nav TOC, cover-image, two authors, percent-encoded href,
+// entities, script/style, <br/>. Four chapters under OEBPS/. Returns the path.
+//   chapter 1 contains the word "marmalade"; chapter 2 "zeppelin"; chapter 3 "quokka".
+QString writeEpub3Full(const QString& dir, const QString& fileName = QStringLiteral("epub3-full.epub"));
+
+// EPUB 2: toc.ncx (nested), <meta name="cover">, OPS/ directory, guide.
+QString writeEpub2Ncx(const QString& dir, const QString& fileName = QStringLiteral("epub2-ncx.epub"));
+
+// pdf2epub-style text-only book: no title, no creator, no cover, no nav/NCX;
+// only an identifier and language. Spine of `pages` XHTML pages.
+QString writePdf2EpubStyle(const QString& dir, const QString& fileName = QStringLiteral("scanned_manual_v2.epub"),
+                           int pages = 3);
+
+// A small valid ePub with the given title/author and a unique body text, used by
+// library tests that need many distinct books. `author` may be empty (then there
+// is no dc:creator); `title` may be empty (then there is no dc:title).
+QString writeSimpleEpub(const QString& dir, const QString& fileName, const QString& title,
+                        const QString& author, const QStringList& paragraphs,
+                        bool withCover = false);
+
+}  // namespace zreader::testing

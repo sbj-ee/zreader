@@ -15,3 +15,5 @@ function(zreader_add_test name)
 endfunction()
 
 zreader_add_test(tst_version)
+zreader_add_test(tst_htmltext)
+zreader_add_test(tst_epub)

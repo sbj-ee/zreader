@@ -3,6 +3,9 @@
 # for QImage/QPainter (cover scaling and generated cover tiles).
 add_library(zreader_core STATIC
   Version.cpp
+  ZipArchive.cpp ZipArchive.hpp
+  HtmlText.cpp HtmlText.hpp
+  EpubBook.cpp EpubBook.hpp
 )
 target_include_directories(zreader_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
