@@ -52,12 +52,20 @@ if(NOT ZREADER_LIBZIP_TARGET)
                       "(apt install libzip-dev / brew install libzip)")
 endif()
 
-# The GUI app needs QtWebEngine. Optional: without it the core library and the
-# test suite still configure, build and run.
+# Qt Widgets (no WebEngine) is enough for the reusable widgets in gui/, which are
+# built and tested whenever it is present.
+set(ZREADER_HAVE_WIDGETS OFF)
+find_package(Qt6 6.4 QUIET COMPONENTS Widgets)
+if(TARGET Qt6::Widgets)
+  set(ZREADER_HAVE_WIDGETS ON)
+endif()
+
+# The GUI app needs QtWebEngine. Optional: without it the core library, the
+# widget library and the test suite still configure, build and run.
 set(ZREADER_HAVE_WEBENGINE OFF)
-if(ZREADER_BUILD_APP)
-  find_package(Qt6 6.4 QUIET COMPONENTS Widgets WebEngineWidgets)
-  if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::Widgets)
+if(ZREADER_BUILD_APP AND ZREADER_HAVE_WIDGETS)
+  find_package(Qt6 6.4 QUIET COMPONENTS WebEngineWidgets)
+  if(TARGET Qt6::WebEngineWidgets)
     set(ZREADER_HAVE_WEBENGINE ON)
   endif()
 endif()
@@ -71,6 +79,13 @@ configure_file(
   @ONLY)
 
 add_subdirectory(core)
+
+if(ZREADER_HAVE_WIDGETS)
+  message(STATUS "zreader: Qt6 Widgets found -- building zreader_gui")
+  add_subdirectory(gui)
+else()
+  message(STATUS "zreader: Qt6 Widgets not found -- skipping zreader_gui and its tests")
+endif()
 
 if(ZREADER_HAVE_WEBENGINE)
   message(STATUS "zreader: Qt6 WebEngineWidgets found -- building the zreader app")
