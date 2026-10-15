@@ -73,8 +73,11 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   connect(service_.get(), &LibraryService::busyChanged, this,
           [this](bool on, const QString& msg) { setBusy(QStringLiteral("library"), on, msg); });
   connect(service_.get(), &LibraryService::statusMessage, this, [this](const QString& m) {
-    busyText_ = m;
-    showMessage(m, 0);
+    // The phase text ("Importing X…", then "Indexing X…") goes next to the spinner.
+    if (isBusy()) {
+      busyText_ = m;
+      busyLabel_->setText(m);
+    }
   });
   connect(service_.get(), &LibraryService::importFinished, this, &MainWindow::onImportFinished);
   connect(service_.get(), &LibraryService::scanFinished, this, &MainWindow::onScanFinished);
@@ -94,9 +97,8 @@ MainWindow::MainWindow(Options options, QWidget* parent)
       QMessageBox::warning(this, tr("Could not open the book"), m);
     }
   });
-  connect(reader_, &ReaderWidget::positionChanged, this, [this](double p) {
-    progressLabel_->setText(tr("%1%").arg(int(p * 100.0 + 0.5)));
-  });
+  connect(reader_, &ReaderWidget::positionChanged, this, [this](double) { progressLabel_->setText(reader_->positionText()); });
+  connect(reader_, &ReaderWidget::pageInfoChanged, this, [this] { progressLabel_->setText(reader_->positionText()); });
   connect(reader_, &ReaderWidget::appearanceRequested, this, [this] {
     if (!appearance_) {
       appearance_ = new AppearanceDialog(readerSettings_, this);
@@ -113,6 +115,7 @@ MainWindow::MainWindow(Options options, QWidget* parent)
     if (appearance_) {
       appearance_->setSettings(s);
     }
+    syncPagedActions();
   });
 
   searchTimer_.setSingleShot(true);
@@ -124,7 +127,7 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   updateCountLabel();
   updateWindowTitle();
   if (options_.startScanner) {
-    service_->startScanning();
+    service_->startScanning(options_.scanIntervalMs);
   }
 }
 
@@ -174,6 +177,23 @@ void MainWindow::buildMenus() {
     const QString id = t.id;
     connect(a, &QAction::triggered, this, [this, id] { setThemeId(id); });
   }
+  view->addSeparator();
+  pagedAction_ = view->addAction(tr("&Paged reading"));
+  pagedAction_->setCheckable(true);
+  pagedAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
+  pagedAction_->setToolTip(tr("Turn pages instead of scrolling"));
+  twoPageAction_ = view->addAction(tr("&Two pages side by side"));
+  twoPageAction_->setCheckable(true);
+  connect(pagedAction_, &QAction::triggered, this, [this](bool on) {
+    ReaderSettings s = readerSettings_;
+    s.paged = on;
+    applyReaderSettings(s);
+  });
+  connect(twoPageAction_, &QAction::triggered, this, [this](bool on) {
+    ReaderSettings s = readerSettings_;
+    s.columns = on ? 2 : 1;
+    applyReaderSettings(s);
+  });
   view->addSeparator();
 
   QMenu* readerMenu = menuBar()->addMenu(tr("&Reader"));
@@ -386,7 +406,20 @@ void MainWindow::applyReaderSettings(const ReaderSettings& settings) {
   if (appearance_) {
     appearance_->setSettings(s);
   }
+  syncPagedActions();
   s.save(*settings_);
+}
+
+void MainWindow::syncPagedActions() {
+  if (!pagedAction_) {
+    return;
+  }
+  QSignalBlocker b1(pagedAction_);
+  QSignalBlocker b2(twoPageAction_);
+  pagedAction_->setChecked(readerSettings_.paged);
+  twoPageAction_->setChecked(readerSettings_.columns == 2);
+  twoPageAction_->setEnabled(readerSettings_.paged);
+  progressLabel_->setText(reader_->positionText());
 }
 
 void MainWindow::applySort() {
@@ -549,7 +582,10 @@ void MainWindow::showAbout() {
   title->setAlignment(Qt::AlignCenter);
   l->addWidget(title);
   auto* text = new QLabel(tr("A native ePub reader and library.<br>Local only: no cloud, no telemetry.<br><br>"
-                             "Library: %1").arg(library_.dbPath().toHtmlEscaped()),
+                             "Library: %1<br><br>"
+                             "<small>Equations: MathJax 3.2.2 (Apache-2.0; TeX font data under the SIL OFL 1.1), bundled.<br>"
+                             "Built with Qt 6 and libzip. See THIRD_PARTY_NOTICES.md.</small>")
+                              .arg(library_.dbPath().toHtmlEscaped()),
                           &dlg);
   text->setAlignment(Qt::AlignCenter);
   text->setTextInteractionFlags(Qt::TextSelectableByMouse);

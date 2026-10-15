@@ -23,11 +23,18 @@ AppearanceDialog::AppearanceDialog(const ReaderSettings& settings, QWidget* pare
   form->addRow(tr("Theme"), theme_);
 
   font_ = new QComboBox(this);
-  font_->setEditable(true);
-  font_->addItems({QStringLiteral("Serif"), QStringLiteral("Sans-serif"), QStringLiteral("Monospace")});
-  font_->insertSeparator(font_->count());
-  font_->addItems(QFontDatabase::families());
-  font_->setInsertPolicy(QComboBox::NoInsert);
+  font_->setMaxVisibleItems(18);
+  const QStringList choices = fontChoices();
+  for (int i = 0; i < choices.size(); ++i) {
+    font_->addItem(choices.at(i), choices.at(i));
+    if (i >= 3) {
+      font_->setItemData(i, QFont(choices.at(i)), Qt::FontRole);  // each family shown in itself
+    }
+    if (i == 2) {
+      font_->insertSeparator(font_->count());
+    }
+  }
+  font_->setToolTip(tr("The chosen family is used first; other fonts fill in symbols and maths per glyph."));
   form->addRow(tr("Font"), font_);
 
   size_ = new QSpinBox(this);
@@ -49,6 +56,14 @@ AppearanceDialog::AppearanceDialog(const ReaderSettings& settings, QWidget* pare
   publisher_ = new QCheckBox(tr("Use the book's own fonts and styles"), this);
   form->addRow(QString(), publisher_);
 
+  paged_ = new QCheckBox(tr("Paged reading (turn pages instead of scrolling)"), this);
+  paged_->setToolTip(tr("Arrow keys, space, Page Up/Down, Home and End turn pages; the position is kept either way."));
+  form->addRow(QString(), paged_);
+  columns_ = new QComboBox(this);
+  columns_->addItem(tr("One page"), 1);
+  columns_->addItem(tr("Two pages (spread)"), 2);
+  form->addRow(tr("Pages on screen"), columns_);
+
   auto* layout = new QVBoxLayout(this);
   layout->addLayout(form);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
@@ -57,33 +72,63 @@ AppearanceDialog::AppearanceDialog(const ReaderSettings& settings, QWidget* pare
 
   setSettings(settings);
   connect(theme_, &QComboBox::currentIndexChanged, this, [this] { emitChanged(); });
-  connect(font_, &QComboBox::currentTextChanged, this, [this] { emitChanged(); });
+  connect(font_, &QComboBox::currentIndexChanged, this, [this] { emitChanged(); });
   connect(size_, &QSpinBox::valueChanged, this, [this] { emitChanged(); });
   connect(lineHeight_, &QDoubleSpinBox::valueChanged, this, [this] { emitChanged(); });
   connect(margin_, &QSpinBox::valueChanged, this, [this] { emitChanged(); });
   connect(publisher_, &QCheckBox::toggled, this, [this] { emitChanged(); });
+  connect(paged_, &QCheckBox::toggled, this, [this] {
+    columns_->setEnabled(paged_->isChecked());
+    emitChanged();
+  });
+  connect(columns_, &QComboBox::currentIndexChanged, this, [this] { emitChanged(); });
+}
+
+QStringList AppearanceDialog::fontChoices() {
+  QStringList out = {QStringLiteral("Serif"), QStringLiteral("Sans-serif"), QStringLiteral("Monospace")};
+  QStringList fams;
+  for (const QString& f : QFontDatabase::families(QFontDatabase::Latin)) {
+    if (!QFontDatabase::isFixedPitch(f) && !f.startsWith(QLatin1Char('.')) && !out.contains(f, Qt::CaseInsensitive)) {
+      fams << f;
+    }
+  }
+  fams.removeDuplicates();
+  fams.sort(Qt::CaseInsensitive);
+  out += fams;
+  return out;
 }
 
 ReaderSettings AppearanceDialog::settings() const {
-  ReaderSettings s;
+  ReaderSettings s = current_;
   s.themeId = theme_->currentData().toString();
-  s.fontFamily = font_->currentText();
+  s.fontFamily = font_->currentData().toString();
   s.fontSize = size_->value();
   s.lineHeight = lineHeight_->value();
   s.margin = margin_->value();
   s.publisherStyles = publisher_->isChecked();
+  s.paged = paged_->isChecked();
+  s.columns = columns_->currentData().toInt();
   s.sanitize();
   return s;
 }
 
 void AppearanceDialog::setSettings(const ReaderSettings& s) {
   updating_ = true;
+  current_ = s;
   theme_->setCurrentIndex(std::max(0, theme_->findData(s.themeId)));
-  font_->setCurrentText(s.fontFamily);
+  int fi = font_->findData(s.fontFamily, Qt::UserRole, Qt::MatchFixedString);
+  if (fi < 0) {  // a family chosen earlier that is no longer listed: keep it selectable
+    font_->addItem(s.fontFamily, s.fontFamily);
+    fi = font_->count() - 1;
+  }
+  font_->setCurrentIndex(fi);
   size_->setValue(s.fontSize);
   lineHeight_->setValue(s.lineHeight);
   margin_->setValue(s.margin);
   publisher_->setChecked(s.publisherStyles);
+  paged_->setChecked(s.paged);
+  columns_->setCurrentIndex(std::max(0, columns_->findData(s.columns == 2 ? 2 : 1)));
+  columns_->setEnabled(s.paged);
   updating_ = false;
 }
 

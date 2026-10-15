@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QMetaType>
 #include <QJsonObject>
 #include <QSettings>
 #include <QString>
@@ -14,6 +15,8 @@ struct ReaderSettings {
   double lineHeight = 1.6;
   int margin = 14;                                // side margin, in vw (0..30)
   bool publisherStyles = false;                   // keep the book's own fonts and colours
+  bool paged = false;                             // paginated columns instead of continuous scroll
+  int columns = 1;                                // pages per spread in paged mode (1 or 2)
 
   static ReaderSettings load(QSettings& s);
   void save(QSettings& s) const;
@@ -23,3 +26,5 @@ struct ReaderSettings {
 };
 
 }  // namespace zreader
+
+Q_DECLARE_METATYPE(zreader::ReaderSettings)

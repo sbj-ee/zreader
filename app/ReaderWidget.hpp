@@ -13,6 +13,7 @@
 #include <optional>
 
 class QAction;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -101,6 +102,18 @@ class ReaderWidget : public QWidget {
   QAction* findNextAction() const { return findNextAction_; }
   QAction* findPreviousAction() const { return findPrevAction_; }
 
+  // Paged reading: turn the page (or spread) forward/back; at the end/start of the chapter this goes to the
+  // next chapter (first page) or the previous chapter (last page). In continuous mode it pages by a screen.
+  void turnPage(int direction);
+  void goToPageEdge(bool end);  // first/last page of the chapter (Home/End)
+  bool isPaged() const { return settings_.paged; }
+  // "Page 3 of 12 · 42%" in paged mode, "42%" otherwise (for the status bar).
+  QString positionText() const;
+  int currentPage() const { return lastPage_; }
+  int pageCount() const { return lastPages_; }
+  // True when the script for this chapter was asked to typeset math through MathJax.
+  QString mathState() const { return mathState_; }
+
   // Testing hooks: runs a script in the isolated world and returns its result.
   void evaluate(const QString& script, std::function<void(const QVariant&)> callback);
 
@@ -115,6 +128,7 @@ class ReaderWidget : public QWidget {
   void settingsChanged(const zreader::ReaderSettings& settings);
   void positionChanged(double progress);
   void chapterLoaded(int spineIndex);  // after each chapter finished loading
+  void pageInfoChanged();              // page/pages/progress changed (paged mode)
 
  private:
   struct LoadResult {
@@ -124,6 +138,7 @@ class ReaderWidget : public QWidget {
   struct Pending {
     qint64 offset = -1;
     QString findTerm;
+    bool toEnd = false;  // arrive on the last page (going back a chapter)
   };
 
   void buildUi();
@@ -133,7 +148,11 @@ class ReaderWidget : public QWidget {
   void onLoadFinished(bool ok);
   void onBookLoaded();
   void onUrlChanged(const QUrl& url);
-  void navigateToSpine(int index, qint64 offset, const QString& findTerm, const QString& fragment = {});
+  void navigateToSpine(int index, qint64 offset, const QString& findTerm, const QString& fragment = {},
+                       bool toEnd = false);
+  bool eventFilter(QObject* watched, QEvent* event) override;
+  bool handleReaderKey(QKeyEvent* e);
+  void startMathJax(const QString& zipPath);
   void poll();
   void handleState(const QVariantMap& state);
   void rebuildToc();
@@ -186,6 +205,11 @@ class ReaderWidget : public QWidget {
   bool savedOnce_ = false;
   qint64 lastOffset_ = 0;
   double lastFrac_ = 0.0;
+  int lastPage_ = 0;
+  int lastPages_ = 1;
+  bool turnInFlight_ = false;
+  qint64 lastWheelMs_ = 0;
+  QString mathState_ = QStringLiteral("none");
   bool lastAtBottom_ = false;
   quint64 loadGeneration_ = 0;
   QFutureWatcher<LoadResult> loadWatcher_;

@@ -35,6 +35,7 @@ class MainWindow : public QMainWindow {
   struct Options {
     Library::Options library;
     bool startScanner = true;  // periodic watch-folder scan
+    int scanIntervalMs = 5 * 60 * 1000;
   };
 
   explicit MainWindow(Options options, QWidget* parent = nullptr);
@@ -51,6 +52,10 @@ class MainWindow : public QMainWindow {
   InfinitySpinner* spinner() { return spinner_; }
   QLineEdit* searchBox() { return searchBox_; }
   QSettings* settings() { return settings_.get(); }
+  QAction* pagedAction() { return pagedAction_; }
+  QAction* twoPageAction() { return twoPageAction_; }
+  QLabel* progressLabel() { return progressLabel_; }
+  QLabel* busyLabel() { return busyLabel_; }
   bool readerShown() const;
 
   // Imports files (directories are searched for .epub files); runs on the worker thread.
@@ -90,6 +95,7 @@ class MainWindow : public QMainWindow {
   void onScanFinished(const ScanReport& report);
   void updateCountLabel();
   void applySort();
+  void syncPagedActions();
   void loadSettings();
   void updateWindowTitle();
   void showMessage(const QString& text, int ms = 8000);
@@ -122,6 +128,8 @@ class MainWindow : public QMainWindow {
   QAction* findLibraryAction_ = nullptr;
   QAction* gridAction_ = nullptr;
   QAction* listAction_ = nullptr;
+  QAction* pagedAction_ = nullptr;
+  QAction* twoPageAction_ = nullptr;
   QActionGroup* viewGroup_ = nullptr;
   QActionGroup* themeGroup_ = nullptr;
   QList<QAction*> readerActions_;
