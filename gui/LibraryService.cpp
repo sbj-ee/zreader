@@ -25,6 +25,11 @@ class LibraryWorker : public QObject {
       library_.reset();
       return;
     }
+    library_->setImportProgress([this](Library::ImportPhase phase, const QString& title) {
+      const QString counter = importTotal_ > 1 ? QStringLiteral(" (%1 of %2)").arg(importIndex_).arg(importTotal_) : QString();
+      emit status(phase == Library::ImportPhase::Indexing ? QStringLiteral("Indexing %1%2…").arg(title, counter)
+                                                         : QStringLiteral("Importing %1%2…").arg(title, counter));
+    });
     scanner_ = std::make_unique<WatchScanner>(library_.get());
     timer_ = std::make_unique<QTimer>();
     connect(timer_.get(), &QTimer::timeout, this, &LibraryWorker::timerScan);
@@ -40,13 +45,10 @@ class LibraryWorker : public QObject {
       summary.failed = int(paths.size());
       summary.errors.append(QStringLiteral("library not open"));
     } else {
-      int n = 0;
+      importTotal_ = int(paths.size());
+      importIndex_ = 0;
       for (const QString& path : paths) {
-        ++n;
-        emit status(QStringLiteral("Importing and indexing %1 (%2 of %3)…")
-                        .arg(QFileInfo(path).fileName())
-                        .arg(n)
-                        .arg(paths.size()));
+        ++importIndex_;
         const ImportResult r = library_->importBook(path);
         switch (r.status) {
           case ImportResult::Status::Imported:
@@ -71,6 +73,8 @@ class LibraryWorker : public QObject {
       emit jobDone();
       return;
     }
+    importTotal_ = 0;
+    importIndex_ = 0;
     const ScanReport report = scanner_->scanAll();
     emit scanDone(report);
     emit jobDone();
@@ -105,6 +109,8 @@ class LibraryWorker : public QObject {
 
  private:
   Library::Options options_;
+  int importIndex_ = 0;
+  int importTotal_ = 0;
   std::unique_ptr<Library> library_;
   std::unique_ptr<WatchScanner> scanner_;
   std::unique_ptr<QTimer> timer_;

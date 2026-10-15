@@ -296,6 +296,9 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   if (!srcInfo.isFile()) {
     return failWith(QStringLiteral("not a file: %1").arg(path));
   }
+  if (importProgress_) {
+    importProgress_(ImportPhase::Importing, srcInfo.fileName());
+  }
 
   // 1. Stream the source (read-only) into a temp file in the books dir while hashing it.
   QFile in(path);
@@ -432,6 +435,9 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   const qint64 bookId = q.lastInsertId().toLongLong();
   q.finish();
 
+  if (importProgress_) {
+    importProgress_(ImportPhase::Indexing, title);
+  }
   bool ok = indexBook(bookId, title, author);
   if (ok && !rows.isEmpty()) {
     QSqlQuery ins(db());

@@ -1,6 +1,7 @@
 #include "EpubSchemeHandler.hpp"
 
 #include "EpubResources.hpp"
+#include "MathJaxAssets.hpp"
 
 #include <QBuffer>
 #include <QXmlStreamReader>
@@ -24,6 +25,7 @@ void EpubSchemeHandler::setBook(std::shared_ptr<EpubBook> book, qint64 bookId) {
   bookId_ = bookId;
   lenient_.clear();
   checked_.clear();
+  math_.clear();
 }
 
 void EpubSchemeHandler::clearBook() {
@@ -31,6 +33,7 @@ void EpubSchemeHandler::clearBook() {
   bookId_ = -1;
   lenient_.clear();
   checked_.clear();
+  math_.clear();
 }
 
 void EpubSchemeHandler::setLenient(const QString& zipPath, bool lenient) {
@@ -53,6 +56,9 @@ void EpubSchemeHandler::requestStarted(QWebEngineUrlRequestJob* job) {
     return;
   }
   QByteArray mime = res.mime;
+  if ((mime == "application/xhtml+xml" || mime == "text/html") && chapterBytesHaveMath(res.data)) {
+    math_.insert(epubZipPath(url));
+  }
   const QString zipPath = epubZipPath(url);
   if (mime == "application/xhtml+xml" && !checked_.contains(zipPath)) {
     // Chromium's XML parser turns any well-formedness problem (including HTML entities such as &nbsp; with

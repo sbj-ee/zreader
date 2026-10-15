@@ -1,16 +1,22 @@
 // Reader view tests: they load real chapters into QtWebEngine (offscreen).
+#include "AppearanceDialog.hpp"
 #include "EpubBook.hpp"
 #include "EpubFixture.hpp"
 #include "EpubResources.hpp"
 #include "EpubSchemeHandler.hpp"
 #include "HtmlText.hpp"
 #include "Library.hpp"
+#include "MathJaxAssets.hpp"
 #include "ReaderScript.hpp"
 #include "ReaderSettings.hpp"
 #include "ReaderWidget.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
@@ -18,11 +24,14 @@
 #include <QFontDatabase>
 #include <QListWidget>
 #include <QSettings>
+#include <QSplitter>
+#include <QTextDocument>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QWebEnginePage>
+#include <QWebEngineSettings>
 #include <QWebEngineView>
 #include <QtTest>
 
@@ -414,7 +423,9 @@ class TstReader : public QObject {
   }
 
   void mathMlKeepsItsNamespaceAndLaysOut() {
+    NoMathJax off;  // the CSS fallback layout
     openAndWait(subsupId_);
+    gotoAndWait(0);
     gotoAndWait(1);
     QTest::qWait(300);
     const QVariantMap m = eval(QStringLiteral(
@@ -434,6 +445,16 @@ class TstReader : public QObject {
     QVERIFY(m.value(QStringLiteral("w")).toDouble() > 20);
     QVERIFY2(m.value(QStringLiteral("stacked")).toBool(), "fraction numerator sits above the denominator");
     QVERIFY2(m.value(QStringLiteral("subLower")).toBool(), "msub puts its script below the base");
+    // Pandoc's <semantics><mrow>…</mrow><annotation>TeX</annotation></semantics> form lays out too (the TeX is hidden).
+    const QVariantMap pm = eval(QStringLiteral(
+        "(function(){var a=document.querySelector('#pandoc math'),b=document.querySelector('#pandocblock math'),an=document.querySelector('#pandoc annotation');"
+        "return {inlineW:a.getBoundingClientRect().width,inlineH:a.getBoundingClientRect().height,blockW:b.getBoundingClientRect().width,blockH:b.getBoundingClientRect().height,"
+        "annDisplay:getComputedStyle(an).display};})()")).toMap();
+    qInfo() << "pandoc-style probe:" << pm;
+    QVERIFY(pm.value(QStringLiteral("inlineW")).toDouble() > 15);
+    QVERIFY(pm.value(QStringLiteral("blockW")).toDouble() > 20);
+    QVERIFY(pm.value(QStringLiteral("blockH")).toDouble() > 15);
+    QCOMPARE(pm.value(QStringLiteral("annDisplay")).toString(), QStringLiteral("none"));
     // The text model still sees the math's characters (so offsets stay in step with core).
     const QString text = eval(QStringLiteral("window.__zr.text()")).toString();
     QVERIFY(text.contains(QStringLiteral("After the equation.")));
@@ -578,6 +599,576 @@ class TstReader : public QObject {
     QTest::qWait(300);
     QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).backgroundColor")).toString(),
              QStringLiteral("rgb(255, 255, 255)"));
+  }
+
+  // ================= polish: helpers =================
+ public:
+  // Runs with MathJax unavailable (the CSS fallback), restoring the environment afterwards.
+  struct NoMathJax {
+    QTemporaryDir empty;
+    QByteArray old;
+    bool had;
+    NoMathJax() : had(qEnvironmentVariableIsSet("ZREADER_MATHJAX_DIR")), old(qgetenv("ZREADER_MATHJAX_DIR")) {
+      qputenv("ZREADER_MATHJAX_DIR", empty.path().toUtf8());
+    }
+    ~NoMathJax() {
+      if (had) {
+        qputenv("ZREADER_MATHJAX_DIR", old);
+      } else {
+        qunsetenv("ZREADER_MATHJAX_DIR");
+      }
+    }
+  };
+
+ private:
+  QJsonObject evalJson(const QString& js) {
+    return QJsonDocument::fromJson(eval(QStringLiteral("JSON.stringify(") + js + QLatin1Char(')')).toString().toUtf8()).object();
+  }
+  QJsonObject pageState() { return evalJson(QStringLiteral("window.__zr.state()")); }
+  void key(Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+    QTest::keyClick(reader_->webView(), k, m);
+    QTest::qWait(450);
+  }
+  void setPaged(bool paged, int columns = 1) {
+    ReaderSettings st = reader_->settings();
+    st.paged = paged;
+    st.columns = columns;
+    reader_->setSettings(st);
+    QTest::qWait(600);
+  }
+  bool waitMath(const QString& want = QStringLiteral("ok"), int ms = 40000) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) {
+      const QString s = eval(QStringLiteral("window.__zr.mathState()")).toString();
+      if (s.startsWith(want)) {
+        return true;
+      }
+      if (s.startsWith(QStringLiteral("failed"))) {
+        qWarning() << "MathJax state:" << s;
+        return false;
+      }
+      QTest::qWait(100);
+    }
+    return false;
+  }
+
+ private slots:
+  // ================= stacked sub/sup =================
+
+  void stackedSubSupPairsSitOnTopOfEachOther() {
+    openAndWait(subsupId_);
+    ReaderSettings st = reader_->settings();
+    st.paged = false;
+    st.publisherStyles = false;
+    reader_->setSettings(st);
+    gotoAndWait(0);
+    const QJsonObject o = evalJson(QStringLiteral(
+        "(function(){function R(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect();}"
+        "var p=document.getElementById('stackcmp');var ws=p.querySelectorAll('.zr-ss'),pairs=[];"
+        "for(var i=0;i<ws.length;i++){var a=R(ws[i].querySelector('sup')),b=R(ws[i].querySelector('sub'));"
+        "pairs.push({supLeft:a.left,subLeft:b.left,supTop:a.top,subTop:b.top,supBottom:a.bottom,subBottom:b.bottom,"
+        "supFirst:ws[i].firstElementChild.localName==='sup'});}"
+        "var lone=p.querySelector('sup:not(.zr-ss > sup)'),lsub=p.querySelector('sub:not(.zr-ss > sub)');"
+        "return {n:ws.length,pairs:pairs,loneSupTop:R(lone).top,loneSubTop:R(lsub).top,"
+        "manyWrapped:document.querySelectorAll('#many .zr-ss').length};})()"));
+    QCOMPARE(o.value(QStringLiteral("n")).toInt(), 2);
+    QVERIFY(o.value(QStringLiteral("manyWrapped")).toInt() >= 10);
+    const QJsonArray pairs = o.value(QStringLiteral("pairs")).toArray();
+    for (const QJsonValue& v : pairs) {
+      const QJsonObject p = v.toObject();
+      QVERIFY2(qAbs(p.value(QStringLiteral("supLeft")).toDouble() - p.value(QStringLiteral("subLeft")).toDouble()) < 1.0,
+               "sub starts under the sup");
+      QVERIFY2(p.value(QStringLiteral("subTop")).toDouble() > p.value(QStringLiteral("supTop")).toDouble() + 3, "sub is below sup");
+      QVERIFY2(p.value(QStringLiteral("subTop")).toDouble() - p.value(QStringLiteral("supTop")).toDouble() >= 8.0,
+               qPrintable(QStringLiteral("scripts too close (content boxes overlap by design; ink must not): sup %1..%2 sub %3..%4")
+                              .arg(p.value(QStringLiteral("supTop")).toDouble()).arg(p.value(QStringLiteral("supBottom")).toDouble())
+                              .arg(p.value(QStringLiteral("subTop")).toDouble()).arg(p.value(QStringLiteral("subBottom")).toDouble())));
+      // Same vertical places as the lone scripts on the same line.
+      QVERIFY2(qAbs(p.value(QStringLiteral("supTop")).toDouble() - o.value(QStringLiteral("loneSupTop")).toDouble()) < 2.0, "sup level");
+      QVERIFY2(qAbs(p.value(QStringLiteral("subTop")).toDouble() - o.value(QStringLiteral("loneSubTop")).toDouble()) < 2.0, "sub level");
+    }
+    // Both orders were seen: c<sub><sup> (sub first in the DOM) and d<sup><sub> (sup first), and both end up sup over sub.
+    QVERIFY(pairs.at(0).toObject().value(QStringLiteral("supFirst")).toBool() !=
+            pairs.at(1).toObject().value(QStringLiteral("supFirst")).toBool());
+  }
+
+  void stackedSubSupKeepsTheTextAndTheBooksOwnStyles() {
+    openAndWait(subsupId_);
+    for (int chapter : {0, 2}) {
+      gotoAndWait(chapter);
+      QByteArray bytes;
+      QVERIFY(reader_->book()->readEntry(reader_->book()->spine().at(chapter).href, &bytes));
+      const QString expected = htmlToText(bytes);
+      const QString actual = eval(QStringLiteral("window.__zr.text()")).toString();
+      QVERIFY2(actual == expected, qPrintable(QStringLiteral("chapter %1 text differs").arg(chapter)));
+    }
+    // Book-styled chapter (0.6em, vertical-align): the pair is stacked too, and the book's size is kept.
+    const QJsonObject o = evalJson(QStringLiteral(
+        "(function(){var w=document.querySelector('#pub .zr-ss');if(!w)return {stacked:false};"
+        "function R(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect();}"
+        "var a=R(w.querySelector('sup')),b=R(w.querySelector('sub'));"
+        "var c=getComputedStyle(w.querySelector('sup')),p=getComputedStyle(w);"
+        "return {stacked:true,below:b.top>a.top+2,left:Math.abs(a.left-b.left)<1,ratio:parseFloat(c.fontSize)/parseFloat(p.fontSize)};})()"));
+    QVERIFY2(o.value(QStringLiteral("stacked")).toBool(), "book-styled pair is wrapped");
+    QVERIFY(o.value(QStringLiteral("below")).toBool());
+    QVERIFY(o.value(QStringLiteral("left")).toBool());
+    QVERIFY2(qAbs(o.value(QStringLiteral("ratio")).toDouble() - 0.6) < 0.01, "the book's own size is kept");
+  }
+
+  void eeBookRealPairsStackAndOffsetsHold() {
+    const QString path = QDir::home().filePath(QStringLiteral("GITHUB/sbj-ee/PUBLIC/EE_Ref/EE-Book.epub"));
+    if (!QFileInfo::exists(path)) {
+      QSKIP("EE-Book.epub is not on this machine");
+    }
+    const qint64 id = importBook(path);
+    QVERIFY(id > 0);
+    openAndWait(id);
+    ReaderSettings st = reader_->settings();
+    st.paged = false;
+    st.publisherStyles = true;  // EE-Book styles sub/sup itself
+    reader_->setSettings(st);
+    int chapter = -1;
+    for (int i = 0; i < reader_->spineCount(); ++i) {
+      if (reader_->book()->spine().at(i).href.endsWith(QStringLiteral("ch004.xhtml"))) {
+        chapter = i;
+      }
+    }
+    QVERIFY(chapter >= 0);
+    gotoAndWait(chapter);
+    QByteArray bytes;
+    QVERIFY(reader_->book()->readEntry(reader_->book()->spine().at(chapter).href, &bytes));
+    const int expectedPairs = bytes.count("</sub><sup") + bytes.count("</sup><sub");
+    QVERIFY(expectedPairs > 5);
+    const QJsonObject o = evalJson(QStringLiteral(
+        "(function(){function R(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect();}"
+        "var ws=document.querySelectorAll('.zr-ss'),ok=0;for(var i=0;i<ws.length;i++){"
+        "var a=R(ws[i].querySelector('sup')),b=R(ws[i].querySelector('sub'));"
+        "if(Math.abs(a.left-b.left)<1.5&&b.top>a.top+1)ok++;}return {n:ws.length,ok:ok};})()"));
+    qInfo() << "EE-Book ch004: stacked pairs" << o.value(QStringLiteral("n")).toInt() << "of expected" << expectedPairs;
+    QVERIFY(qAbs(o.value(QStringLiteral("n")).toInt() - expectedPairs) <= 3);
+    QCOMPARE(o.value(QStringLiteral("ok")).toInt(), o.value(QStringLiteral("n")).toInt());
+    QVERIFY(eval(QStringLiteral("window.__zr.text()")).toString() == htmlToText(bytes));
+    st.publisherStyles = false;
+    reader_->setSettings(st);
+    QVERIFY(lib_->removeBook(id));
+  }
+
+  // ================= MathJax =================
+
+  void mathChapterIsTypesetByMathJax() {
+    QVERIFY2(!mathJaxScriptPath().isEmpty(), "bundled MathJax not found");
+    openAndWait(subsupId_);
+    gotoAndWait(1);
+    QVERIFY(reader_->schemeHandler()->chapterHasMath(QStringLiteral("OEBPS/ch2.xhtml")));
+    QVERIFY2(waitMath(), "MathJax finished");
+    const QJsonObject o = evalJson(QStringLiteral(
+        "(function(){return {math:document.querySelectorAll('math:not(mjx-container math)').length,mjx:document.querySelectorAll('mjx-container').length,"
+        "svg:document.querySelectorAll('mjx-container svg').length,hidden:document.querySelectorAll('math[data-zr-mj]').length,"
+        "blockDisplay:document.querySelectorAll('#blockmath mjx-container[display=\"true\"]').length,"
+        "inlineDisplay:document.querySelectorAll('#inlinemath mjx-container[display=\"true\"]').length,"
+        "inlineMjx:document.querySelectorAll('#inlinemath mjx-container').length,"
+        "blockRectW:document.querySelector('#blockmath mjx-container').getBoundingClientRect().width,"
+        "assistive:document.querySelectorAll('mjx-assistive-mml').length,blockCentred:getComputedStyle(document.querySelector('#blockmath mjx-container')).display,"
+        "globalPage:(typeof window.MathJax),state:window.__zr.mathState()};})()"));
+    qInfo() << "MathJax probe:" << o;
+    QVERIFY(o.value(QStringLiteral("math")).toInt() >= 8);
+    QCOMPARE(o.value(QStringLiteral("mjx")).toInt(), o.value(QStringLiteral("math")).toInt());
+    QVERIFY(o.value(QStringLiteral("svg")).toInt() >= o.value(QStringLiteral("math")).toInt());
+    QCOMPARE(o.value(QStringLiteral("hidden")).toInt(), o.value(QStringLiteral("math")).toInt());
+    QVERIFY(o.value(QStringLiteral("blockDisplay")).toInt() >= 1);  // display math stays display
+    QCOMPARE(o.value(QStringLiteral("inlineDisplay")).toInt(), 0);  // inline math stays inline
+    QVERIFY(o.value(QStringLiteral("inlineMjx")).toInt() >= 1);
+    QVERIFY(o.value(QStringLiteral("blockRectW")).toDouble() > 20);
+    QCOMPARE(eval(QStringLiteral("document.querySelectorAll('#pandocblock mjx-container[display=\"true\"] svg').length")).toInt(), 1);
+    QCOMPARE(eval(QStringLiteral("document.querySelectorAll('#pandoc mjx-container:not([display]) svg').length")).toInt(), 1);
+    QCOMPARE(o.value(QStringLiteral("assistive")).toInt(), 0);  // no duplicate MathML text next to the originals
+    // Book scripts stay off: the page world has no MathJax; ours has it.
+    QCOMPARE(reader_->page()->settings()->testAttribute(QWebEngineSettings::JavascriptEnabled), false);
+  }
+
+  void mathTextOffsetsAreStableWithMathJax() {
+    openAndWait(subsupId_);
+    // Before: with the CSS fallback only.
+    QString before;
+    {
+      NoMathJax off;
+      gotoAndWait(0);
+      gotoAndWait(1);
+      before = eval(QStringLiteral("window.__zr.text()")).toString();
+      QCOMPARE(eval(QStringLiteral("document.querySelectorAll('mjx-container').length")).toInt(), 0);
+    }
+    gotoAndWait(0);
+    gotoAndWait(1);
+    QVERIFY(waitMath());
+    const QString after = eval(QStringLiteral("window.__zr.text()")).toString();
+    QByteArray bytes;
+    QVERIFY(reader_->book()->readEntry(reader_->book()->spine().at(1).href, &bytes));
+    QVERIFY2(after == before, "text is identical with and without MathJax");
+    QVERIFY2(after == htmlToText(bytes), "and equals core's extraction");
+    QVERIFY(after.contains(QStringLiteral("After the equation.")));
+    // Offsets map to the same place: scrolling to the offset of a later paragraph and back.
+    const int idx = after.indexOf(QStringLiteral("After the equation."));
+    const QJsonObject r = evalJson(QStringLiteral("(function(){window.__zr.scrollToOffset(%1);return window.__zr.state();})()").arg(idx));
+    QVERIFY(r.value(QStringLiteral("offset")).toInt() <= idx);
+  }
+
+  void noMathChapterDoesNotLoadMathJax() {
+    openAndWait(subsupId_);
+    gotoAndWait(0);
+    QVERIFY(!reader_->schemeHandler()->chapterHasMath(QStringLiteral("OEBPS/ch1.xhtml")));
+    QCOMPARE(reader_->mathState(), QStringLiteral("none"));
+    QCOMPARE(eval(QStringLiteral("typeof window.MathJax")).toString(), QStringLiteral("undefined"));
+    QCOMPARE(eval(QStringLiteral("window.__zr.mathState()")).toString(), QStringLiteral("none"));
+    QCOMPARE(eval(QStringLiteral("document.getElementById('zr-mjx-style')===null")).toBool(), true);
+    // A long book chapter without math too.
+    openAndWait(longId_);
+    QCOMPARE(eval(QStringLiteral("typeof window.MathJax")).toString(), QStringLiteral("undefined"));
+  }
+
+  void mathJaxSvgFollowsTheThemeColour() {
+    openAndWait(subsupId_);
+    gotoAndWait(1);
+    QVERIFY(waitMath());
+    QString colours[2];
+    int i = 0;
+    for (const QString& theme : {QStringLiteral("light"), QStringLiteral("dark")}) {
+      ReaderSettings st = reader_->settings();
+      st.themeId = theme;
+      reader_->setSettings(st);
+      QTest::qWait(500);
+      const QJsonObject o = evalJson(QStringLiteral(
+          "(function(){var g=document.querySelector('#blockmath mjx-container svg g[fill=\"currentColor\"], #blockmath mjx-container svg [fill=\"currentColor\"]');"
+          "var p=document.querySelector('#blockmath mjx-container svg path');"
+          "return {fill:g?getComputedStyle(g).fill:'none',pathFill:p?getComputedStyle(p).fill:'none',body:getComputedStyle(document.body).color,"
+          "typeset:document.querySelectorAll('mjx-container svg').length};})()"));
+      QVERIFY(o.value(QStringLiteral("typeset")).toInt() >= 8);  // still typeset: no re-typeset needed
+      QCOMPARE(o.value(QStringLiteral("fill")).toString(), o.value(QStringLiteral("body")).toString());
+      colours[i++] = o.value(QStringLiteral("body")).toString();
+    }
+    QVERIFY(colours[0] != colours[1]);
+    ReaderSettings st = reader_->settings();
+    st.themeId = QStringLiteral("light");
+    reader_->setSettings(st);
+  }
+
+  void mathFallsBackToCssWhenTheAssetIsMissing() {
+    NoMathJax off;
+    openAndWait(subsupId_);
+    gotoAndWait(0);
+    gotoAndWait(1);
+    QCOMPARE(reader_->mathState(), QStringLiteral("unavailable"));
+    QTest::qWait(500);
+    const QJsonObject o = evalJson(QStringLiteral(
+        "(function(){var m=document.querySelector('#blockmath math'),f=m.querySelector('mfrac');"
+        "var a=f.children[0].getBoundingClientRect(),b=f.children[1].getBoundingClientRect();"
+        "return {mjx:document.querySelectorAll('mjx-container').length,w:m.getBoundingClientRect().width,stacked:b.top>=a.bottom-1,"
+        "marked:document.querySelectorAll('math[data-zr-mj]').length};})()"));
+    QCOMPARE(o.value(QStringLiteral("mjx")).toInt(), 0);
+    QCOMPARE(o.value(QStringLiteral("marked")).toInt(), 0);
+    QVERIFY(o.value(QStringLiteral("w")).toDouble() > 20);
+    QVERIFY(o.value(QStringLiteral("stacked")).toBool());
+  }
+
+  void mathFallsBackWhenMathJaxThrows() {
+    openAndWait(subsupId_);
+    gotoAndWait(1);
+    QVERIFY(waitMath());
+    // A pristine page where typesetting is asked for again after MathJax is broken: the originals stay visible.
+    const QJsonObject o = evalJson(QStringLiteral(
+        "(function(){var m=document.querySelector('#blockmath math');return {vis:m.hasAttribute('data-zr-mj'),state:window.__zr.mathState()};})()"));
+    QVERIFY(o.value(QStringLiteral("vis")).toBool());
+    // Break mathml2svg, reload the chapter without MathJax in the page, typeset: the state reports the failure and
+    // nothing is hidden.
+    gotoAndWait(0);
+    gotoAndWait(1);
+    QVERIFY(waitMath());
+    QCOMPARE(eval(QStringLiteral(
+                      "(function(){var ms=document.querySelectorAll('math');for(var i=0;i<ms.length;i++){ms[i].removeAttribute('data-zr-mj');}"
+                      "var cs=document.querySelectorAll('mjx-container');for(var j=0;j<cs.length;j++){cs[j].remove();}"
+                      "MathJax.mathml2svg=function(){throw new Error('boom');};window.__zr.typesetMath();return 1;})()")).toInt(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(eval(QStringLiteral("window.__zr.mathState()")).toString().startsWith(QStringLiteral("failed")), 10000);
+    QCOMPARE(eval(QStringLiteral("document.querySelectorAll('math[data-zr-mj]').length")).toInt(), 0);
+    QVERIFY(eval(QStringLiteral("document.querySelector('#blockmath math').getBoundingClientRect().width")).toDouble() > 20);
+  }
+
+  // ================= paged mode =================
+
+  void pagedModeTurnsPagesWithTheKeys() {
+    openAndWait(longId_);
+    setPaged(true, 1);
+    gotoAndWait(1);
+    QJsonObject s = pageState();
+    QVERIFY(s.value(QStringLiteral("paged")).toBool());
+    const int pages = s.value(QStringLiteral("pages")).toInt();
+    QVERIFY2(pages >= 3, qPrintable(QString::number(pages)));
+    QCOMPARE(s.value(QStringLiteral("page")).toInt(), 0);
+    QCOMPARE(reader_->pageCount(), pages);
+    QVERIFY2(reader_->positionText().contains(QStringLiteral("Page 1 of %1").arg(pages)), qPrintable(reader_->positionText()));
+    QCOMPARE(eval(QStringLiteral("getComputedStyle(document.documentElement).overflowY")).toString(), QStringLiteral("hidden"));
+    const qint64 o0 = reader_->currentOffset();
+    key(Qt::Key_Right);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), 1);
+    QVERIFY(reader_->currentOffset() > o0);
+    QVERIFY(reader_->positionText().contains(QStringLiteral("Page 2 of")));
+    key(Qt::Key_Space);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), 2);
+    key(Qt::Key_Space, Qt::ShiftModifier);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), 1);
+    key(Qt::Key_PageDown);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), 2);
+    key(Qt::Key_PageUp);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), 1);
+    key(Qt::Key_Left);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), 0);
+    key(Qt::Key_End);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), pages - 1);
+    key(Qt::Key_Home);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), 0);
+    // Exactly one page is on screen: the scroll position is a whole number of pages.
+    const QJsonObject g = evalJson(QStringLiteral(
+        "(function(){var se=document.scrollingElement;return {sx:window.scrollX,w:window.innerWidth,sw:se.scrollWidth,h:document.body.getBoundingClientRect().height,ih:window.innerHeight};})()"));
+    QCOMPARE(int(g.value(QStringLiteral("sx")).toDouble()) % int(g.value(QStringLiteral("w")).toDouble()), 0);
+    QVERIFY(g.value(QStringLiteral("h")).toDouble() <= g.value(QStringLiteral("ih")).toDouble() + 1);
+    setPaged(false);
+  }
+
+  void pagedModeCrossesChapterBoundaries() {
+    openAndWait(longId_);
+    setPaged(true, 1);
+    gotoAndWait(0);
+    key(Qt::Key_End);
+    QJsonObject s = pageState();
+    QVERIFY(s.value(QStringLiteral("atBottom")).toBool());
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    key(Qt::Key_Right);  // end of chapter 1 -> chapter 2, first page
+    QVERIFY(loaded.count() > 0 || loaded.wait(20000));
+    QTest::qWait(900);
+    QCOMPARE(reader_->spineIndex(), 1);
+    s = pageState();
+    QCOMPARE(s.value(QStringLiteral("page")).toInt(), 0);
+    loaded.clear();
+    key(Qt::Key_Left);  // start of chapter 2 -> last page of chapter 1
+    QVERIFY(loaded.count() > 0 || loaded.wait(20000));
+    QTest::qWait(1200);
+    QCOMPARE(reader_->spineIndex(), 0);
+    s = pageState();
+    QVERIFY2(s.value(QStringLiteral("page")).toInt() == s.value(QStringLiteral("pages")).toInt() - 1 &&
+                 s.value(QStringLiteral("pages")).toInt() > 1,
+             qPrintable(QStringLiteral("page %1 of %2").arg(s.value(QStringLiteral("page")).toInt()).arg(s.value(QStringLiteral("pages")).toInt())));
+    setPaged(false);
+  }
+
+  void pagedPositionRestoresIntoTheRightPage_data() {
+    QTest::addColumn<int>("columns");
+    QTest::newRow("one page") << 1;
+    QTest::newRow("two pages") << 2;
+  }
+  void pagedPositionRestoresIntoTheRightPage() {
+    QFETCH(int, columns);
+    openAndWait(longId_);
+    setPaged(true, columns);
+    gotoAndWait(2);
+    key(Qt::Key_PageDown);
+    key(Qt::Key_PageDown);
+    const QJsonObject before = pageState();
+    const int page = before.value(QStringLiteral("page")).toInt();
+    QVERIFY(page >= 2);
+    const qint64 offset = before.value(QStringLiteral("offset")).toVariant().toLongLong();
+    QTest::qWait(1800);
+    reader_->closeBook();
+    const auto saved = lib_->readingState(longId_);
+    QVERIFY(saved.has_value());
+    QCOMPARE(saved->spineHref, QStringLiteral("OEBPS/ch3.xhtml"));
+    QVERIFY2(qAbs(saved->charOffset - offset) < 400, qPrintable(QStringLiteral("saved %1 vs %2").arg(saved->charOffset).arg(offset)));
+    openAndWait(longId_);
+    QTest::qWait(900);
+    const QJsonObject after = pageState();
+    QVERIFY2(after.value(QStringLiteral("page")).toInt() == page,
+             qPrintable(QStringLiteral("page before %1 after %2; offset before %3 saved %4 after %5 pages %6")
+                            .arg(page).arg(after.value(QStringLiteral("page")).toInt()).arg(offset).arg(saved->charOffset)
+                            .arg(after.value(QStringLiteral("offset")).toVariant().toLongLong()).arg(after.value(QStringLiteral("pages")).toInt())));
+    // The same position works in continuous mode too (offset is mode independent).
+    setPaged(false);
+    QTest::qWait(500);
+    const qint64 cont = pageState().value(QStringLiteral("offset")).toVariant().toLongLong();
+    QVERIFY2(qAbs(cont - offset) < 600, qPrintable(QStringLiteral("continuous %1 vs paged %2").arg(cont).arg(offset)));
+    setPaged(true, columns);
+    QTest::qWait(500);
+    QCOMPARE(pageState().value(QStringLiteral("page")).toInt(), page);
+    setPaged(false);
+  }
+
+  void pagedModeRepaginatesOnResizeAndFontSizeKeepingPosition() {
+    openAndWait(longId_);
+    setPaged(true, 1);
+    gotoAndWait(1);
+    key(Qt::Key_PageDown);
+    key(Qt::Key_PageDown);
+    key(Qt::Key_PageDown);
+    const QJsonObject before = pageState();
+    const qint64 offset = before.value(QStringLiteral("offset")).toVariant().toLongLong();
+    const int pages = before.value(QStringLiteral("pages")).toInt();
+    QVERIFY(offset > 500);
+    auto holds = [&](const char* what) {
+      const QJsonObject s = pageState();
+      const qint64 now = s.value(QStringLiteral("offset")).toVariant().toLongLong();
+      QVERIFY2(now <= offset + 40 && offset - now < 3500,
+               qPrintable(QStringLiteral("%1: page top %2, wanted around %3").arg(QLatin1String(what)).arg(now).arg(offset)));
+    };
+    ReaderSettings st = reader_->settings();
+    st.fontSize = 30;
+    reader_->setSettings(st);
+    QTest::qWait(900);
+    QVERIFY2(pageState().value(QStringLiteral("pages")).toInt() > pages, "bigger text means more pages");
+    holds("font size 30");
+    st.fontSize = 14;
+    reader_->setSettings(st);
+    QTest::qWait(900);
+    QVERIFY2(pageState().value(QStringLiteral("pages")).toInt() < pages, "smaller text means fewer pages");
+    holds("font size 14");
+    st.fontSize = 19;
+    reader_->setSettings(st);
+    QTest::qWait(900);
+    const QSize old = reader_->size();
+    reader_->resize(760, 560);
+    QTest::qWait(1200);
+    holds("resize");
+    reader_->resize(old);
+    QTest::qWait(1200);
+    holds("resize back");
+    setPaged(false);
+  }
+
+  void twoPageSpreadHasTwoColumns() {
+    openAndWait(longId_);
+    setPaged(true, 1);
+    gotoAndWait(1);
+    const int onePages = pageState().value(QStringLiteral("pages")).toInt();
+    setPaged(true, 2);
+    const QJsonObject s = pageState();
+    qInfo() << "one-column pages" << onePages << "two-column state" << s << evalJson(QStringLiteral(
+        "(function(){var b=getComputedStyle(document.body);return {cc:b.columnCount,cw:b.columnWidth,gap:b.columnGap,sw:document.scrollingElement.scrollWidth,iw:window.innerWidth,bw:document.body.getBoundingClientRect().width};})()"));
+    QVERIFY2(s.value(QStringLiteral("pages")).toInt() < onePages, "two pages per spread halves the number of turns");
+    QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).columnCount")).toString(), QStringLiteral("2"));
+    setPaged(false);
+    QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).columnCount")).toString(), QStringLiteral("auto"));
+  }
+
+  // ================= font picker =================
+
+  void chosenFontFamilyHeadsTheFallbackStack() {
+    openAndWait(longId_);
+    gotoAndWait(0);
+    ReaderSettings st = reader_->settings();
+    for (const QString& fam : {QStringLiteral("DejaVu Sans"), QStringLiteral("Monospace"), QStringLiteral("Serif")}) {
+      st.fontFamily = fam;
+      reader_->setSettings(st);
+      QTest::qWait(300);
+      const QString ff = eval(QStringLiteral("getComputedStyle(document.body).fontFamily")).toString();
+      QVERIFY2(ff.startsWith(fam.contains(QLatin1Char(' ')) ? QLatin1Char('"') + fam : fam, Qt::CaseInsensitive),
+               qPrintable(fam + " -> " + ff));
+      QVERIFY2(ff.contains(QStringLiteral("Noto Sans Math")) || ff.contains(QStringLiteral("DejaVu")), qPrintable(ff));  // per-glyph fallbacks
+    }
+    st.fontFamily = QStringLiteral("Serif");
+    reader_->setSettings(st);
+  }
+
+  // ================= font picker dialog =================
+
+  void fontPickerListsGenericsFirstThenProportionalFamilies() {
+    const QStringList choices = AppearanceDialog::fontChoices();
+    QVERIFY(choices.size() > 4);
+    QCOMPARE(choices.mid(0, 3), (QStringList{QStringLiteral("Serif"), QStringLiteral("Sans-serif"), QStringLiteral("Monospace")}));
+    for (const QString& f : choices.mid(3)) {
+      QVERIFY2(!QFontDatabase::isFixedPitch(f), qPrintable(f + " is monospaced"));
+    }
+    QVERIFY(choices.contains(QStringLiteral("DejaVu Sans")) || choices.contains(QStringLiteral("Noto Serif")));
+    AppearanceDialog dlg(ReaderSettings{});
+    QCOMPARE(dlg.fontCombo()->itemText(0), QStringLiteral("Serif"));
+    QCOMPARE(dlg.fontCombo()->itemText(2), QStringLiteral("Monospace"));
+    QVERIFY(dlg.fontCombo()->count() >= choices.size());
+  }
+
+  void fontPickerAppliesAndRemembersFamilySizeAndPaging() {
+    QTemporaryDir d;
+    ReaderSettings start;
+    AppearanceDialog dlg(start);
+    QSignalSpy changed(&dlg, &AppearanceDialog::settingsChanged);
+    const QString fam = AppearanceDialog::fontChoices().contains(QStringLiteral("DejaVu Sans")) ? QStringLiteral("DejaVu Sans")
+                                                                                              : AppearanceDialog::fontChoices().at(3);
+    dlg.fontCombo()->setCurrentIndex(dlg.fontCombo()->findData(fam));
+    QVERIFY(changed.count() >= 1);
+    QCOMPARE(qvariant_cast<ReaderSettings>(changed.last().at(0)).fontFamily, fam);
+    dlg.sizeSpin()->setValue(27);
+    QCOMPARE(qvariant_cast<ReaderSettings>(changed.last().at(0)).fontSize, 27);
+    QVERIFY(!dlg.columnsCombo()->isEnabled());
+    dlg.pagedCheck()->setChecked(true);
+    QVERIFY(dlg.columnsCombo()->isEnabled());
+    dlg.columnsCombo()->setCurrentIndex(1);
+    const ReaderSettings s = qvariant_cast<ReaderSettings>(changed.last().at(0));
+    QVERIFY(s.paged);
+    QCOMPARE(s.columns, 2);
+    QCOMPARE(s.fontFamily, fam);
+    QCOMPARE(s.fontSize, 27);
+    // Remembered in QSettings.
+    QSettings ini(d.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    s.save(ini);
+    ini.sync();
+    QSettings again(d.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    const ReaderSettings r = ReaderSettings::load(again);
+    QCOMPARE(r.fontFamily, fam);
+    QCOMPARE(r.fontSize, 27);
+    QVERIFY(r.paged);
+    QCOMPARE(r.columns, 2);
+    // A new dialog shows the remembered choice.
+    AppearanceDialog dlg2(r);
+    QCOMPARE(dlg2.fontCombo()->currentData().toString(), fam);
+    QVERIFY(dlg2.pagedCheck()->isChecked());
+    QCOMPARE(dlg2.columnsCombo()->currentData().toInt(), 2);
+    QCOMPARE(dlg2.settings(), r);
+  }
+
+  // ================= in-book search rows =================
+
+  void searchRowsSizeToTheirWrappedText() {
+    openAndWait(longId_);
+    reader_->showPanel(2);
+    reader_->runSearch(QStringLiteral("zeitgeist"));
+    QListWidget* list = reader_->searchResults();
+    QCOMPARE(list->count(), 4);
+    QTest::qWait(300);
+    const QFontMetrics fm(list->font());
+    auto check = [&](const char* when) {
+      const int w = list->viewport()->width();
+      for (int i = 0; i < list->count(); ++i) {
+        QTextDocument doc;
+        doc.setDefaultFont(list->font());
+        doc.setHtml(list->item(i)->text());
+        doc.setDocumentMargin(4);
+        doc.setTextWidth(w);
+        const int need = int(std::ceil(doc.size().height()));
+        const int rowH = list->visualItemRect(list->item(i)).height();
+        QVERIFY2(rowH >= need + 4, qPrintable(QStringLiteral("%1: row %2 is %3 px, its wrapped text needs %4 (+padding), width %5")
+                                                   .arg(QLatin1String(when)).arg(i).arg(rowH).arg(need).arg(w)));
+        QVERIFY2(need >= 2 * fm.height(), "the row has a title and at least one snippet line");
+        if (i > 0) {  // rows do not overlap
+          QVERIFY(list->visualItemRect(list->item(i)).top() >= list->visualItemRect(list->item(i - 1)).bottom() - 1);
+        }
+      }
+    };
+    check("normal width");
+    // A narrower panel wraps more and the rows grow with it.
+    const int before = list->visualItemRect(list->item(0)).height();
+    QSplitter* sp = list->window()->findChild<QSplitter*>();
+    QVERIFY(sp);
+    const QList<int> sizes = sp->sizes();
+    sp->setSizes({sizes.at(0) + sizes.at(1) - 260, 260});
+    QTest::qWait(500);
+    check("narrow panel");
+    QVERIFY2(list->visualItemRect(list->item(0)).height() >= before, "narrower panel: row is not shorter");
+    sp->setSizes(sizes);
+    QTest::qWait(300);
   }
 };
 

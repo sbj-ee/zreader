@@ -2,11 +2,17 @@
 
 #include "EpubResources.hpp"
 #include "EpubSchemeHandler.hpp"
+#include "MathJaxAssets.hpp"
 #include "ReaderScript.hpp"
 #include "RichTextDelegate.hpp"
 
 #include <QAction>
+#include <QApplication>
 #include <QContextMenuEvent>
+#include <QDateTime>
+#include <QEvent>
+#include <QKeyEvent>
+#include <QWheelEvent>
 #include <QElapsedTimer>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -145,6 +151,10 @@ void ReaderWidget::buildUi() {
 
   view_ = new QWebEngineView(split_);
   view_->setPage(page_);
+  view_->installEventFilter(this);
+  if (view_->focusProxy()) {
+    view_->focusProxy()->installEventFilter(this);
+  }
   view_->setContextMenuPolicy(Qt::NoContextMenu);
   split_->addWidget(view_);
 
@@ -188,6 +198,8 @@ void ReaderWidget::buildUi() {
   results_ = new QListWidget(searchPage);
   results_->setItemDelegate(new RichTextDelegate(results_));
   results_->setUniformItemSizes(false);
+  results_->setResizeMode(QListView::Adjust);  // rows re-wrap (and re-size) when the panel changes width
+  results_->setWordWrap(true);
   results_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   results_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   sl->addWidget(results_, 1);
@@ -247,10 +259,11 @@ void ReaderWidget::buildActions() {
   connect(backAction_, &QAction::triggered, this, &ReaderWidget::backRequested);
 
   prevAction_ = new QAction(tr("Previous chapter"), this);
-  prevAction_->setShortcut(Qt::Key_Left);
+  prevAction_->setToolTip(tr("Previous chapter (Ctrl+Left)"));
+  prevAction_->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Left), QKeySequence(Qt::Key_BracketLeft)});
   connect(prevAction_, &QAction::triggered, this, &ReaderWidget::previousChapter);
   nextAction_ = new QAction(tr("Next chapter"), this);
-  nextAction_->setShortcut(Qt::Key_Right);
+  nextAction_->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Right), QKeySequence(Qt::Key_BracketRight)});
   connect(nextAction_, &QAction::triggered, this, &ReaderWidget::nextChapter);
 
   contentsAction_ = new QAction(tr("Contents"), this);
@@ -490,7 +503,8 @@ int ReaderWidget::nextLinear(int from, int step) const {
   return -1;
 }
 
-void ReaderWidget::navigateToSpine(int index, qint64 offset, const QString& findTerm, const QString& fragment) {
+void ReaderWidget::navigateToSpine(int index, qint64 offset, const QString& findTerm, const QString& fragment,
+                                   bool toEnd) {
   if (!book_ || index < 0 || index >= book_->spine().size()) {
     return;
   }
@@ -509,11 +523,16 @@ void ReaderWidget::navigateToSpine(int index, qint64 offset, const QString& find
   restoring_ = true;
   pending_.offset = offset;
   pending_.findTerm = findTerm;
+  pending_.toEnd = toEnd;
   lastOffset_ = std::max<qint64>(0, offset);
   lastFrac_ = 0.0;
   dirty_ = false;
   if (sameDoc && fragment.isEmpty()) {
-    jumpInPage(offset, findTerm);
+    if (toEnd) {
+      page_->runJavaScript(QStringLiteral("window.__zr && window.__zr.toEnd();"), QWebEngineScript::ApplicationWorld);
+    } else {
+      jumpInPage(offset, findTerm);
+    }
     pending_ = Pending{};
     QTimer::singleShot(450, this, [this] { restoring_ = false; });
     return;
@@ -566,18 +585,48 @@ void ReaderWidget::onLoadFinished(bool ok) {
           w->page_->triggerAction(QWebEnginePage::ReloadAndBypassCache);
           return;
         }
-        if (w->pending_.offset > 0 || !w->pending_.findTerm.isEmpty()) {
+        w->startMathJax(zipPath);
+        if (w->pending_.toEnd) {
+          const QString toEnd = QStringLiteral("window.__zr && window.__zr.toEnd();");
+          w->page_->runJavaScript(toEnd, QWebEngineScript::ApplicationWorld);
+          QTimer::singleShot(300, w, [self, toEnd] {
+            ReaderWidget* ww = self.data();
+            if (ww && ww->restoring_ && ww->page_) {
+              ww->page_->runJavaScript(toEnd, QWebEngineScript::ApplicationWorld);
+            }
+          });
+        } else if (w->pending_.offset > 0 || !w->pending_.findTerm.isEmpty()) {
           w->jumpInPage(w->pending_.offset, w->pending_.findTerm);
         }
         w->pending_ = Pending{};
         w->setLoading(false);
         emit w->chapterLoaded(w->spineIndex_);
+        if (QWidget* fw = QApplication::focusWidget(); !fw || !w->tabs_->isAncestorOf(fw)) {
+          w->view_->setFocus();
+        }
         QTimer::singleShot(450, w, [self] {
           if (ReaderWidget* ww = self.data()) {
             ww->restoring_ = false;
           }
         });
       });
+}
+
+// Chapters that contain <math> get MathJax (bundled, offline) typesetting their equations as SVG; a chapter
+// without math never loads it. It runs in our isolated world only, so book scripts stay off. If the asset
+// is missing or MathJax fails, the CSS MathML layout remains.
+void ReaderWidget::startMathJax(const QString& zipPath) {
+  mathState_ = QStringLiteral("none");
+  if (!handler_->chapterHasMath(zipPath)) {
+    return;
+  }
+  const QString js = readerMathJaxScript();
+  if (js.isEmpty()) {
+    mathState_ = QStringLiteral("unavailable");
+    return;
+  }
+  mathState_ = QStringLiteral("requested");
+  page_->runJavaScript(js, QWebEngineScript::ApplicationWorld);
 }
 
 void ReaderWidget::jumpInPage(qint64 offset, const QString& findTerm) {
@@ -644,12 +693,21 @@ void ReaderWidget::handleState(const QVariantMap& state) {
   const qint64 offset = state.value(QStringLiteral("offset")).toLongLong();
   const double frac = state.value(QStringLiteral("frac")).toDouble();
   lastAtBottom_ = state.value(QStringLiteral("atBottom")).toBool();
+  const bool paged = state.value(QStringLiteral("paged")).toBool();
+  const int page = paged ? state.value(QStringLiteral("page")).toInt() : 0;
+  const int pages = paged ? std::max(1, state.value(QStringLiteral("pages")).toInt()) : 1;
+  const bool pageChanged = page != lastPage_ || pages != lastPages_;
+  lastPage_ = page;
+  lastPages_ = pages;
   if (!savedOnce_ || offset != lastOffset_ || std::abs(frac - lastFrac_) > 1e-6) {
     lastOffset_ = offset;
     lastFrac_ = frac;
     dirty_ = true;
     saveTimer_.start(savedOnce_ ? 1200 : 200);
     emit positionChanged(currentProgress());
+  }
+  if (pageChanged) {
+    emit pageInfoChanged();
   }
 }
 
@@ -692,6 +750,150 @@ void ReaderWidget::previousChapter() {
   } else {
     emit statusMessage(tr("This is the first chapter."));
   }
+}
+
+QString ReaderWidget::positionText() const {
+  const int pct = int(currentProgress() * 100.0 + 0.5);
+  if (settings_.paged && book_) {
+    return tr("Page %1 of %2 · %3%").arg(lastPage_ + 1).arg(lastPages_).arg(pct);
+  }
+  return tr("%1%").arg(pct);
+}
+
+void ReaderWidget::turnPage(int direction) {
+  if (!book_ || loading_ || turnInFlight_) {
+    return;
+  }
+  if (!settings_.paged) {
+    page_->runJavaScript(QStringLiteral("window.scrollBy(0, %1 * window.innerHeight * 0.9);").arg(direction),
+                         QWebEngineScript::ApplicationWorld);
+    return;
+  }
+  turnInFlight_ = true;
+  const QPointer<ReaderWidget> self(this);
+  const quint64 gen = loadGeneration_;
+  page_->runJavaScript(QStringLiteral("JSON.stringify(window.__zr ? window.__zr.turn(%1) : {})").arg(direction),
+                       QWebEngineScript::ApplicationWorld, [self, direction, gen](const QVariant& v) {
+                         ReaderWidget* w = self.data();
+                         if (!w) {
+                           return;
+                         }
+                         w->turnInFlight_ = false;
+                         if (gen != w->loadGeneration_ || !w->book_) {
+                           return;
+                         }
+                         const QJsonObject o = QJsonDocument::fromJson(v.toString().toUtf8()).object();
+                         if (o.value(QStringLiteral("moved")).toBool()) {
+                           QVariantMap st = o.toVariantMap();
+                           st.insert(QStringLiteral("frac"), o.value(QStringLiteral("pages")).toInt() > 1
+                                                                 ? double(o.value(QStringLiteral("page")).toInt()) /
+                                                                       (o.value(QStringLiteral("pages")).toInt() - 1)
+                                                                 : 0.0);
+                           st.insert(QStringLiteral("atBottom"),
+                                     o.value(QStringLiteral("page")).toInt() >= o.value(QStringLiteral("pages")).toInt() - 1);
+                           w->handleState(st);
+                         } else if (o.value(QStringLiteral("paged")).toBool()) {
+                           // At the edge of the chapter: carry on into the neighbouring one.
+                           if (direction > 0) {
+                             w->nextChapter();
+                           } else {
+                             const int n = w->nextLinear(w->spineIndex_, -1);
+                             if (n >= 0) {
+                               w->navigateToSpine(n, 0, QString(), QString(), true);
+                             } else {
+                               emit w->statusMessage(tr("This is the start of the book."));
+                             }
+                           }
+                         }
+                       });
+}
+
+void ReaderWidget::goToPageEdge(bool end) {
+  if (!book_ || loading_) {
+    return;
+  }
+  if (!settings_.paged) {
+    page_->runJavaScript(end ? QStringLiteral("window.__zr && window.__zr.toEnd();") : QStringLiteral("window.scrollTo(0,0);"),
+                         QWebEngineScript::ApplicationWorld);
+    return;
+  }
+  page_->runJavaScript(QStringLiteral("window.__zr && window.__zr.gotoPage(%1);").arg(end ? 1000000 : 0),
+                       QWebEngineScript::ApplicationWorld);
+}
+
+bool ReaderWidget::handleReaderKey(QKeyEvent* e) {
+  if (!book_ || e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+    return false;
+  }
+  const bool shift = e->modifiers() & Qt::ShiftModifier;
+  if (!settings_.paged) {
+    // Continuous scroll: the arrows move between chapters, everything else is the browser's.
+    if (!shift && e->key() == Qt::Key_Right) {
+      nextChapter();
+      return true;
+    }
+    if (!shift && e->key() == Qt::Key_Left) {
+      previousChapter();
+      return true;
+    }
+    return false;
+  }
+  switch (e->key()) {
+    case Qt::Key_Right:
+    case Qt::Key_Down:
+    case Qt::Key_PageDown:
+      turnPage(+1);
+      return true;
+    case Qt::Key_Space:
+      turnPage(shift ? -1 : +1);
+      return true;
+    case Qt::Key_Left:
+    case Qt::Key_Up:
+    case Qt::Key_PageUp:
+      turnPage(-1);
+      return true;
+    case Qt::Key_Home:
+      goToPageEdge(false);
+      return true;
+    case Qt::Key_End:
+      goToPageEdge(true);
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool ReaderWidget::eventFilter(QObject* watched, QEvent* event) {
+  switch (event->type()) {
+    case QEvent::ChildAdded:
+      if (watched == view_) {
+        if (QObject* c = static_cast<QChildEvent*>(event)->child(); c && c->isWidgetType()) {
+          c->installEventFilter(this);
+        }
+      }
+      break;
+    case QEvent::KeyPress:
+      if (watched->isWidgetType() && (watched == view_ || view_->isAncestorOf(static_cast<QWidget*>(watched)))) {
+        if (handleReaderKey(static_cast<QKeyEvent*>(event))) {
+          return true;
+        }
+      }
+      break;
+    case QEvent::Wheel:
+      if (settings_.paged && book_ && watched->isWidgetType() && view_->isAncestorOf(static_cast<QWidget*>(watched))) {
+        auto* we = static_cast<QWheelEvent*>(event);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (we->angleDelta().y() != 0 && now - lastWheelMs_ > 220) {
+          lastWheelMs_ = now;
+          turnPage(we->angleDelta().y() < 0 ? +1 : -1);
+        }
+        return true;
+      }
+      break;
+    default:
+      break;
+  }
+  return QWidget::eventFilter(watched, event);
 }
 
 bool ReaderWidget::goToHref(const QString& zipHref) {

@@ -144,6 +144,11 @@ class Library {
   qint64 nowMs() const;
 
   // ---- import ----
+  // Progress of importBook(): "Importing" while the file is copied/parsed, then "Indexing" while the
+  // title/author and chapter text go into the search index. Called on the importing thread.
+  enum class ImportPhase { Importing, Indexing };
+  using ImportProgress = std::function<void(ImportPhase phase, const QString& title)>;
+  void setImportProgress(ImportProgress fn) { importProgress_ = std::move(fn); }
   // Copies the ePub into booksDir (read-only on the source), dedupes by sha256,
   // fills metadata (OPF, then the file name), stores a scaled cover or a
   // generated tile, and indexes title/author and chapter text.
@@ -216,6 +221,7 @@ class Library {
   QString connectionName_;
   mutable QString lastError_;
   std::function<qint64()> clock_;
+  ImportProgress importProgress_;
 };
 
 }  // namespace zreader
