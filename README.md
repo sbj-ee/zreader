@@ -21,3 +21,22 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+The WebEngine tests (`tst_reader`, `tst_app_window`) run under `xvfb-run` (about 6 minutes in total);
+the rest run on the offscreen platform.
+
+## Reading
+
+- Continuous scroll or **paged** reading (View ▸ Paged reading, Ctrl+P; one page or a two-page spread). In paged
+  mode: arrows, space / shift-space, PgUp / PgDn, Home / End and the mouse wheel turn pages. In continuous mode
+  Left / Right still go to the previous / next chapter. Ctrl+Left / Ctrl+Right and `[` / `]` always do.
+- Appearance (View ▸ Appearance…): theme, font family (Serif, Sans-serif, Monospace, then the installed
+  proportional fonts), size, line height, margins, publisher styles, paged mode. Remembered between runs.
+- Equations: MathML is typeset offline with the bundled MathJax (see `third_party/mathjax/README.md`).
+
+## Install layout (.deb)
+
+`cmake --install` puts `bin/zreader`, `share/zreader/mathjax/` (the bundled MathJax and its LICENSE) and
+`share/doc/zreader/THIRD_PARTY_NOTICES.md` under the prefix. In the build tree the MathJax files are copied next to
+the binary (`build/app/mathjax/`). A macOS bundle would keep them in `zreader.app/Contents/Resources/mathjax`
+(the app already looks there).

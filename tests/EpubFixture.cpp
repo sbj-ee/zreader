@@ -351,7 +351,8 @@ QString writeSubSupBook(const QString& dir, const QString& fileName) {
       "<p id=\"plain\">The quick brown fox jumps over the lazy dog, then rests.</p>\n"
       "<p id=\"chem\">Water is H<sub>2</sub>O and carbon dioxide is CO<sub>2</sub>; sulphuric acid is H<sub>2</sub>SO<sub>4</sub>.</p>\n"
       "<p id=\"nested\">The variable x<sub>i</sub><sup>2</sup> and x<sub>j<sup>k</sup></sub> and 2<sup>n<sup>2</sup></sup> and "
-      "e<sup>-x<sub>i</sub></sup>.</p>\n"
+      "e<sup>-x<sub>i</sub></sup> and y<sup>n</sup><sub>m</sub>.</p>\n"
+      "<p id=\"stackcmp\">Lone a<sup>2</sup> b<sub>i</sub> then paired c<sub>i</sub><sup>2</sup> and d<sup>2</sup><sub>i</sub>.</p>\n"
       "<p id=\"edges\"><sup>1</sup>Starts with a superscript and ends with a subscript<sub>end</sub></p>\n"
       "<p id=\"units\">Acceleration 9.8&#160;m/s<sup>2</sup>, wavelength 500&#215;10<sup>&#8722;9</sup>&#160;m, "
       "capacitance 10&#8315;&#8313; F, area 3&#160;cm<sup>2</sup>, gain 20&#160;log<sub>10</sub>(V<sub>out</sub>/V<sub>in</sub>).</p>\n"
@@ -370,6 +371,20 @@ QString writeSubSupBook(const QString& dir, const QString& fileName) {
                   "<p id=\"blockmath\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mrow><mi>x</mi><mo>=</mo>"
                   "<mfrac><mrow><mo>&#8722;</mo><mi>b</mi><mo>&#177;</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>&#8722;</mo>"
                   "<mn>4</mn><mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></mrow></math></p>\n"
+                  "<p id=\"msubsup\">Scripts: <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup></math> stacked.</p>\n"
+                  "<p id=\"sum\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mrow><munderover><mo>&#8721;</mo>"
+                  "<mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mi>n</mi></munderover><msup><mi>x</mi><mn>2</mn></msup></mrow></math></p>\n"
+                  "<p id=\"root\">Roots: <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mroot><mi>x</mi><mn>3</mn></mroot></math> and "
+                  "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt></math>.</p>\n"
+                  "<p id=\"over\">Limits: <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><munder><mi>lim</mi><mrow><mi>n</mi><mo>&#8594;</mo><mo>&#8734;</mo></mrow></munder>"
+                  "<mover><mi>x</mi><mo>&#175;</mo></mover></math></p>\n"
+                  "<p id=\"matrix\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><mrow><mo>(</mo><mtable>"
+                  "<mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable><mo>)</mo></mrow></math></p>\n"
+                  "<p id=\"pandoc\">As pandoc writes it: <math display=\"inline\" xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>Z</mi><mn>0</mn><mo>=</mo>"
+                  "<msqrt><mrow><mi>L</mi><mo>/</mo><mi>C</mi></mrow></msqrt></mrow><annotation encoding=\"application/x-tex\">Z0 = \\sqrt{L/C}</annotation></semantics></math> inline, and:</p>\n"
+                  "<p id=\"pandocblock\"><math display=\"block\" xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>F</mi><mo>=</mo><mfrac><mn>1</mn>"
+                  "<mrow><mn>4</mn><mi>&#960;</mi><msub><mi>&#949;</mi><mn>0</mn></msub></mrow></mfrac><mspace width=\"0.167em\"></mspace><mfrac><mrow><msub><mi>q</mi><mn>1</mn></msub>"
+                  "<msub><mi>q</mi><mn>2</mn></msub></mrow><msup><mi>r</mi><mn>2</mn></msup></mfrac></mrow><annotation encoding=\"application/x-tex\">F = \\frac{1}{4\\pi\\varepsilon_0}</annotation></semantics></math></p>\n"
                   "<p>After the equation.</p>")));
   z.add(QStringLiteral("OEBPS/css/book.css"),
         QByteArrayLiteral("sub { font-size: 0.6em; vertical-align: sub; line-height: 0; }\n"
@@ -378,7 +393,7 @@ QString writeSubSupBook(const QString& dir, const QString& fileName) {
         QStringLiteral("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n"
                        "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Styled</title>"
                        "<link rel=\"stylesheet\" type=\"text/css\" href=\"css/book.css\"/></head>\n"
-                       "<body><h1>Publisher styled</h1><p id=\"pub\">The book styles its own H<sub>2</sub>O and E=mc<sup>2</sup>.</p></body></html>\n")
+                       "<body><h1>Publisher styled</h1><p id=\"pub\">The book styles its own H<sub>2</sub>O and E=mc<sup>2</sup> and x<sub>i</sub><sup>2</sup>.</p></body></html>\n")
             .toUtf8());
   z.add(QStringLiteral("OEBPS/content.opf"),
         QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
