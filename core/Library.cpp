@@ -946,6 +946,15 @@ bool Library::setWatchFolderEnabled(qint64 id, bool enabled) {
   return (q.exec() && q.numRowsAffected() > 0) || fail(QStringLiteral("no such watch folder"));
 }
 
+bool Library::setWatchFolderOptions(qint64 id, bool recursive, bool requireMount) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE watch_folders SET recursive = ?, require_mount = ? WHERE id = ?"));
+  q.addBindValue(recursive ? 1 : 0);
+  q.addBindValue(requireMount ? 1 : 0);
+  q.addBindValue(id);
+  return (q.exec() && q.numRowsAffected() > 0) || fail(QStringLiteral("no such watch folder"));
+}
+
 bool Library::removeWatchFolder(qint64 id) {
   QSqlQuery q(db());
   q.prepare(QStringLiteral("DELETE FROM watch_folders WHERE id = ?"));

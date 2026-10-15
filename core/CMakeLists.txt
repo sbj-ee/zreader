@@ -10,6 +10,7 @@ add_library(zreader_core STATIC
   CoverImage.cpp CoverImage.hpp
   Library.cpp Library.hpp
   WatchScanner.cpp WatchScanner.hpp
+  EpubResources.cpp EpubResources.hpp
 )
 target_include_directories(zreader_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}

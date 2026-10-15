@@ -1,0 +1,41 @@
+#pragma once
+
+#include "InfinitySpinner.hpp"
+
+#include <QColor>
+#include <QList>
+#include <QPalette>
+#include <QString>
+
+namespace zreader {
+
+// A colour theme for the whole app (library, panels) and for the reading view.
+// Built in: light, sepia, dark, and "zterminal" (the zterminal/zwriter palette:
+// black background, the xterm light grey text and zterminal's green).
+struct ReaderTheme {
+  QString id;    // stable settings key
+  QString name;  // shown in menus
+  QColor background;  // reading page and list views
+  QColor surface;     // window, toolbars, panels
+  QColor text;
+  QColor muted;       // secondary text
+  QColor link;
+  QColor border;
+  QColor accent;      // selection / highlights
+  QColor accentText;  // text on the accent colour
+  SpinnerTheme spinner = SpinnerTheme::Light;
+};
+
+const QList<ReaderTheme>& readerThemes();
+// The theme with this id; the light theme when unknown.
+const ReaderTheme& readerThemeById(const QString& id);
+QString defaultThemeId();
+
+QPalette paletteForTheme(const ReaderTheme& theme);
+// A small stylesheet for the bits a palette does not cover (tool tips, panel borders).
+QString styleSheetForTheme(const ReaderTheme& theme);
+
+// "#rrggbb"
+QString cssColor(const QColor& color);
+
+}  // namespace zreader

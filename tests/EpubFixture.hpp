@@ -45,4 +45,21 @@ QString writeSimpleEpub(const QString& dir, const QString& fileName, const QStri
                         const QString& author, const QStringList& paragraphs,
                         bool withCover = false);
 
+// A longer pdf2epub-style, text-only book for the reader: `chapters` XHTML chapters
+// (each with a heading, `paragraphs` paragraphs of deterministic prose with
+// inline markup, entities, accents, a <pre> block and a <br/>), an EPUB 3 nav
+// with two levels, title and author. Chapter n contains the unique word "zeitgeist<n>".
+QString writeLongBook(const QString& dir, const QString& fileName = QStringLiteral("long-book.epub"),
+                      int chapters = 6, int paragraphs = 40,
+                      const QString& title = QStringLiteral("The Long Book"),
+                      const QString& author = QStringLiteral("Ada Writer"));
+
+// Subscript/superscript/MathML fixture (3 chapters, no nav, no cover):
+//  ch1.xhtml  #plain #chem #nested #edges #units #unicode #many #manyplain #tail paragraphs
+//  ch2.xhtml  inline and block MathML (xmlns on <math>)
+//  ch3.xhtml  links css/book.css which styles sub/sup itself (0.6em)
+QString writeSubSupBook(const QString& dir, const QString& fileName = QStringLiteral("subsup.epub"));
+// The Unicode super/subscript and math-symbol line used in ch1 #unicode.
+extern const QString kSubSupUnicode;
+
 }  // namespace zreader::testing

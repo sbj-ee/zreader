@@ -189,6 +189,7 @@ class Library {
   QList<WatchFolder> watchFolders() const;
   std::optional<WatchFolder> watchFolder(qint64 id) const;
   bool setWatchFolderEnabled(qint64 id, bool enabled);
+  bool setWatchFolderOptions(qint64 id, bool recursive, bool requireMount);
   bool removeWatchFolder(qint64 id);
   bool setWatchFolderLastScan(qint64 id, qint64 whenMs);
   std::optional<WatchFileRecord> watchFile(qint64 folderId, const QString& path) const;
