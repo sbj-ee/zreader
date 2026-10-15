@@ -15,6 +15,13 @@ Why not Rust: egui/iced cannot render HTML/CSS; Tauri would use two different sy
 - Safety: scripts are disabled for book content, network access is blocked, and only our injected script runs, in an isolated world.
 - v2 room: images, tables, headings and footnotes need no new renderer. The scheme handler already serves images and the CSS pipeline already handles formatting.
 
+## Busy indicator
+One spinner everywhere: an infinity symbol (lemniscate of Bernoulli) drawn as a faint outline, with a small glowing green segment that continuously cycles around it. No assets: a `QPainterPath` outline plus a few strokes per frame, painted by `InfinitySpinner`, a small `QWidget` in the Widgets-only `zreader_gui` library (so it builds and is tested without WebEngine).
+- Colours: the green is zterminal's ANSI green, `#00CD00` (colour 2 of its default xterm scheme), in every theme. The outline takes a muted colour from the active theme (light, sepia, dark; the zterminal/zwriter palette theme will map to one of these).
+- Motion: the segment moves at constant speed along the curve (arc-length parametrised), one lap in about 1.4 s, with a fading tail. A looping `QVariantAnimation` (about 60 fps) runs only between `start()` and `stop()` and is paused while the widget is hidden. A stopped spinner shows only the outline.
+- Size: size hint 48x24, scalable with `setScale()`; it paints correctly at any size a layout gives it. `InfinitySpinner::paintSpinner()` draws the same image onto any paint device.
+- v1 use: importing a book, indexing its text, and loading a book into the reader. Planned later: the About box and the splash screen.
+
 ## Reading position
 Stored as the spine item's href plus a character offset into that chapter's text, plus an overall progress percentage. This survives font-size changes, unlike page numbers. It is a simplified take on the ePub CFI. Bookmarks use the same anchor plus a text snippet.
 
@@ -34,7 +41,7 @@ Stored as the spine item's href plus a character offset into that chapter's text
 - Watch folders: QFileSystemWatcher is unreliable on NFS, so use a periodic scan (mtime and size) every few minutes, plus inotify for local paths, with an optional require-mount check. Read-only against the NAS: it never writes there.
 
 ## v1 scope
-In: import (drag and drop, file picker, watch folders); cover grid and list views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font, size and theme controls; in-book search; keyboard navigation.
+In: import (drag and drop, file picker, watch folders); cover grid and list views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font, size and theme controls; in-book search; keyboard navigation; the infinity-symbol busy indicator for import, indexing and loading a book.
 
 Out of v1: annotations and highlights, dictionary lookup, paginated two-page mode, cloud sync and telemetry (never), DRM (never), format conversion, an OPDS server.
 
