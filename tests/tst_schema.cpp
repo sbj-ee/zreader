@@ -56,7 +56,8 @@ class TstSchema : public QObject {
     QCOMPARE(currentSchemaVersion(c.db()), latestSchemaVersion());
     QVERIFY(latestSchemaVersion() >= 1);
     for (const char* t : {"books", "reading_state", "bookmarks", "collections", "book_collections",
-                          "watch_folders", "watch_files", "books_fts", "book_text_fts", "schema_version"}) {
+                          "watch_folders", "watch_files", "books_fts", "book_text_fts", "schema_version",
+                          "book_meta_original"}) {
       QVERIFY2(tableExists(c.db(), QLatin1String(t)), t);
     }
   }
@@ -119,6 +120,56 @@ class TstSchema : public QObject {
     QVERIFY(q.exec(QStringLiteral("UPDATE schema_version SET version = 999")));
     QVERIFY(!migrateSchema(c.db(), libraryMigrations(), &err));
     QVERIFY(err.contains(QStringLiteral("newer")));
+  }
+
+  void upgradeFromV1KeepsBooksAndGainsMetadataColumns() {
+    Conn c(dir_.filePath(QStringLiteral("v1.db")), QStringLiteral("v1"));
+    QVERIFY(c.db().open());
+    const QList<Migration> all = libraryMigrations();
+    QVERIFY(all.size() >= 2);
+    QString err;
+    QVERIFY2(migrateSchema(c.db(), {all.first()}, &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), 1);
+    QSqlQuery q(c.db());
+    QVERIFY2(q.exec(QStringLiteral(
+                 "INSERT INTO books (id, uuid, content_hash, file_path, title, sort_title, author, sort_author, "
+                 "added_at) VALUES (7, 'u-7', 'h-7', '/x/y.epub', 'Old Book', 'old book', 'Some Author', 'author, some', 1000)")),
+             qPrintable(q.lastError().text()));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO books_fts (rowid, title, author) VALUES (7, 'Old Book', 'Some Author')")));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO bookmarks (book_id, spine_href, char_offset, label, created_at) "
+                                  "VALUES (7, 'c1.xhtml', 5, 'mark', 2000)")));
+    // Upgrade to the latest schema.
+    QVERIFY2(migrateSchema(c.db(), all, &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), latestSchemaVersion());
+    QVERIFY(latestSchemaVersion() >= 2);
+    QVERIFY(q.exec(QStringLiteral("SELECT title, author, series, sort_series, series_index, edited, cover_custom FROM books WHERE id = 7")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toString(), QStringLiteral("Old Book"));   // data preserved
+    QCOMPARE(q.value(1).toString(), QStringLiteral("Some Author"));
+    QCOMPARE(q.value(2).toString(), QString());                    // new columns have neutral defaults
+    QCOMPARE(q.value(3).toString(), QString());
+    QVERIFY(q.value(4).isNull());
+    QCOMPARE(q.value(5).toInt(), 0);
+    QCOMPARE(q.value(6).toInt(), 0);
+    QVERIFY(tableExists(c.db(), QStringLiteral("book_meta_original")));
+    QVERIFY(q.exec(QStringLiteral("SELECT label FROM bookmarks WHERE book_id = 7")));  // other data survives
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toString(), QStringLiteral("mark"));
+    // The title index was rebuilt with the series column and still finds the old book.
+    QVERIFY(q.exec(QStringLiteral("SELECT rowid FROM books_fts WHERE books_fts MATCH 'Old'")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 7);
+    QVERIFY(q.exec(QStringLiteral("UPDATE books SET series = 'Zed Series' WHERE id = 7")));
+    QVERIFY(q.exec(QStringLiteral("DELETE FROM books_fts WHERE rowid = 7")));
+    QVERIFY2(q.exec(QStringLiteral("INSERT INTO books_fts (rowid, title, author, series) VALUES (7, 'Old Book', 'A', 'Zed Series')")),
+             qPrintable(q.lastError().text()));
+    // The original-metadata table follows its book when it is deleted.
+    QVERIFY(q.exec(QStringLiteral("PRAGMA foreign_keys = ON")));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO book_meta_original (book_id, title, author) VALUES (7, 'Old Book', 'Some Author')")));
+    QVERIFY(q.exec(QStringLiteral("DELETE FROM books WHERE id = 7")));
+    QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM book_meta_original")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 0);
   }
 
   void migrationVersionsAreContiguous() {

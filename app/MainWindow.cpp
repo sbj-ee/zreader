@@ -197,6 +197,24 @@ void MainWindow::buildMenus() {
 
   // ---- Library ----
   QMenu* lib = addMenu(tr("&Library"), QStringLiteral("libraryMenu"));
+  editMetadataAction_ = lib->addAction(tr("Edit &Metadata…"));
+  editMetadataAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+  editMetadataAction_->setStatusTip(tr("Edit the title, authors, series, tags and cover of the selected books"));
+  connect(editMetadataAction_, &QAction::triggered, this, &MainWindow::editSelectedMetadata);
+  resetMetadataAction_ = lib->addAction(tr("Reset to Book's &Own Metadata…"));
+  resetMetadataAction_->setStatusTip(tr("Put back what the selected books themselves say, undoing your edits"));
+  connect(resetMetadataAction_, &QAction::triggered, this, [this] {
+    libraryWidget_->resetMetadata(libraryWidget_->selectedBookIds(), true);
+  });
+  connect(lib, &QMenu::aboutToShow, this, [this] {
+    bool any = false;
+    for (qint64 id : libraryWidget_->selectedBookIds()) {
+      const auto b = library_.book(id);
+      any = any || (b && b->edited);
+    }
+    resetMetadataAction_->setEnabled(any && stack_->currentWidget() == libraryWidget_);
+  });
+  lib->addSeparator();
   rescanAction_ = lib->addAction(tr("&Rescan Watch Folders Now"));
   rescanAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
   connect(rescanAction_, &QAction::triggered, this, &MainWindow::rescanNow);
@@ -233,6 +251,7 @@ void MainWindow::buildMenus() {
   sortGroup_ = new QActionGroup(this);
   const std::pair<SortField, QString> fields[] = {{SortField::Title, tr("&Title")},
                                                   {SortField::Author, tr("&Author")},
+                                                  {SortField::Series, tr("&Series")},
                                                   {SortField::DateAdded, tr("Date A&dded")},
                                                   {SortField::LastOpened, tr("Last &Opened")}};
   for (const auto& f : fields) {
@@ -349,7 +368,7 @@ void MainWindow::buildToolbars() {
   libraryToolbar_->addAction(importAction_);
   libraryToolbar_->addSeparator();
   searchBox_ = new QLineEdit(libraryToolbar_);
-  searchBox_->setPlaceholderText(tr("Search title or author…"));
+  searchBox_->setPlaceholderText(tr("Search title, author or series…"));
   searchBox_->setClearButtonEnabled(true);
   searchBox_->setMinimumWidth(260);
   searchBox_->setMaximumWidth(420);
@@ -361,6 +380,7 @@ void MainWindow::buildToolbars() {
   sortCombo_ = new QComboBox(libraryToolbar_);
   sortCombo_->addItem(tr("Title"), int(SortField::Title));
   sortCombo_->addItem(tr("Author"), int(SortField::Author));
+  sortCombo_->addItem(tr("Series"), int(SortField::Series));
   sortCombo_->addItem(tr("Date added"), int(SortField::DateAdded));
   sortCombo_->addItem(tr("Last opened"), int(SortField::LastOpened));
   libraryToolbar_->addWidget(sortCombo_);
@@ -462,6 +482,7 @@ void MainWindow::showPage(bool readerPage) {
   gridAction_->setEnabled(!readerPage);
   listAction_->setEnabled(!readerPage);
   findLibraryAction_->setEnabled(!readerPage);
+  editMetadataAction_->setEnabled(!readerPage);
   sortGroup_->setEnabled(!readerPage);
   orderGroup_->setEnabled(!readerPage);
   for (QAction* a : std::as_const(readerActions_)) {
@@ -794,6 +815,15 @@ int MainWindow::removeMissingBooks(bool askConfirmation) {
 
 QString MainWindow::libraryFolderPath() const { return QFileInfo(library_.dbPath()).absolutePath(); }
 
+void MainWindow::editSelectedMetadata() {
+  const QList<qint64> ids = libraryWidget_->selectedBookIds();
+  if (ids.isEmpty()) {
+    showMessage(tr("Select one or more books first."));
+    return;
+  }
+  libraryWidget_->editMetadata(ids);
+}
+
 void MainWindow::showLibraryFolder() {
   const QString path = libraryFolderPath();
   if (!dialogsEnabled()) {
@@ -898,6 +928,7 @@ void MainWindow::registerShortcuts() {
   shortcuts_.add(removeMissingAction_, QStringLiteral("library.removeMissing"), G);
   shortcuts_.add(showFolderAction_, QStringLiteral("library.showFolder"), G);
   shortcuts_.add(statisticsAction_, QStringLiteral("library.statistics"), G);
+  shortcuts_.add(editMetadataAction_, QStringLiteral("library.editMetadata"), L);
   shortcuts_.add(findLibraryAction_, QStringLiteral("library.find"), L);
   shortcuts_.add(gridAction_, QStringLiteral("view.grid"), L);
   shortcuts_.add(listAction_, QStringLiteral("view.list"), L);

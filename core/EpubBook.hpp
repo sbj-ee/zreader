@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 namespace zreader {
 
@@ -19,6 +20,8 @@ struct EpubMetadata {
   QString description;  // plain text (markup stripped)
   QString identifier;   // the package's unique-identifier, else the first dc:identifier
   QString date;
+  QString series;                      // calibre:series, or an EPUB 3 belongs-to-collection of type series
+  std::optional<double> seriesIndex;   // calibre:series_index / group-position
 
   QString author() const { return authors.join(QStringLiteral(", ")); }
 };

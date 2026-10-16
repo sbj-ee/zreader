@@ -10,6 +10,7 @@ add_library(zreader_gui STATIC
   BookListModel.cpp BookListModel.hpp
   CoverDelegate.cpp CoverDelegate.hpp
   LibraryWidget.cpp LibraryWidget.hpp
+  MetadataDialog.cpp MetadataDialog.hpp
   WatchFoldersDialog.cpp WatchFoldersDialog.hpp
 )
 target_include_directories(zreader_gui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

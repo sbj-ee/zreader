@@ -785,6 +785,306 @@ class TstLibrary : public QObject {
     QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Quartz")))), QStringList{QStringLiteral("Quartz Notes")});
   }
 
+  // ---------- metadata editing ----------
+  qint64 addWithMeta(Env& e, const QString& title, const QString& author, const QString& extra, bool cover = false,
+                     const QStringList& paras = {QStringLiteral("Some body text with a marmot.")}) {
+    const QString path = writeSimpleEpub(e.srcDir, QStringLiteral("book-%1.epub").arg(++seq_), title, author, paras, cover, extra);
+    const ImportResult r = e.lib->importBook(path);
+    return r.ok() ? r.bookId : -1;
+  }
+
+  void seriesIsReadFromCalibreAndEpub3Metadata() {
+    Env e = makeLibrary();
+    const qint64 a = addWithMeta(e, QStringLiteral("Calibre Book"), QStringLiteral("Ann"),
+                                 QStringLiteral("<meta name=\"calibre:series\" content=\"The Saga\"/>"
+                                                "<meta name=\"calibre:series_index\" content=\"2.5\"/>"));
+    QVERIFY(a > 0);
+    QCOMPARE(e.lib->book(a)->series, QStringLiteral("The Saga"));
+    QCOMPARE(e.lib->book(a)->seriesIndex.value_or(-1), 2.5);
+    const qint64 b = addWithMeta(e, QStringLiteral("Epub3 Book"), QStringLiteral("Bob"),
+                                 QStringLiteral("<meta property=\"belongs-to-collection\" id=\"c1\">Epic Cycle</meta>"
+                                                "<meta refines=\"#c1\" property=\"collection-type\">series</meta>"
+                                                "<meta refines=\"#c1\" property=\"group-position\">3</meta>"));
+    QCOMPARE(e.lib->book(b)->series, QStringLiteral("Epic Cycle"));
+    QCOMPARE(e.lib->book(b)->seriesIndex.value_or(-1), 3.0);
+    const qint64 c = addSimple(e, QStringLiteral("Plain"), QStringLiteral("Cy"));
+    QVERIFY(e.lib->book(c)->series.isEmpty());
+    QVERIFY(!e.lib->book(c)->seriesIndex);
+    QVERIFY(!e.lib->book(a)->edited);  // what the book says is not an edit
+  }
+
+  void editingMetadataUpdatesSortSearchAndLeavesTheEpubAlone() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Apple Story"), QStringLiteral("Zed Zimmer"));
+    const qint64 b = addSimple(e, QStringLiteral("Banana Story"), QStringLiteral("Amy Adams"));
+    const QString file = e.lib->book(a)->filePath;
+    const QString hashBefore = sha256File(file);
+    const QByteArray bytesBefore = [&] { QFile f(file); f.open(QIODevice::ReadOnly); return f.readAll(); }();
+
+    BookMetadata m = Library::metadataOf(*e.lib->book(a));
+    m.title = QStringLiteral("Zucchini Chronicles");
+    m.author = QStringLiteral("Bea Brown; Carl Cole");
+    m.series = QStringLiteral("Veg Saga");
+    m.seriesIndex = 4.0;
+    m.language = QStringLiteral("de");
+    m.description = QStringLiteral("An edited description.");
+    QVERIFY(e.lib->updateMetadata(a, m));
+
+    const auto r = *e.lib->book(a);
+    QCOMPARE(r.title, QStringLiteral("Zucchini Chronicles"));
+    QCOMPARE(r.author, QStringLiteral("Bea Brown, Carl Cole"));  // ';' separated authors are stored like imported ones
+    QCOMPARE(r.series, QStringLiteral("Veg Saga"));
+    QCOMPARE(r.seriesIndex.value_or(-1), 4.0);
+    QCOMPARE(r.language, QStringLiteral("de"));
+    QCOMPARE(r.description, QStringLiteral("An edited description."));
+    QVERIFY(r.edited);
+
+    // The file in the library is byte for byte what was imported.
+    QCOMPARE(sha256File(file), hashBefore);
+    {
+      QFile f(file);
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      QCOMPARE(f.readAll(), bytesBefore);
+    }
+    QCOMPARE(r.contentHash, e.lib->book(a)->contentHash);
+
+    // Searching picks the edit up (title, author, series) and forgets the old values.
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Zucchini")))), QStringList{QStringLiteral("Zucchini Chronicles")});
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Carl")))), QStringList{QStringLiteral("Zucchini Chronicles")});
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Veg")))), QStringList{QStringLiteral("Zucchini Chronicles")});
+    QVERIFY(e.lib->listBooks(searchOpt(QStringLiteral("Apple"))).isEmpty());
+    QVERIFY(e.lib->listBooks(searchOpt(QStringLiteral("Zimmer"))).isEmpty());
+    // The book's text is still searchable.
+    QVERIFY(!e.lib->searchInBook(a, QStringLiteral("body")).isEmpty());
+
+    // Sorting by title / author follows the edit (the author sorts by the first author's surname).
+    ListOptions byTitle;
+    byTitle.sort = SortField::Title;
+    QCOMPARE(titles(e.lib->listBooks(byTitle)), (QStringList{"Banana Story", "Zucchini Chronicles"}));
+    ListOptions byAuthor;
+    byAuthor.sort = SortField::Author;
+    QCOMPARE(titles(e.lib->listBooks(byAuthor)), (QStringList{"Banana Story", "Zucchini Chronicles"}));  // Adams < Brown
+    byAuthor.order = Qt::DescendingOrder;
+    QCOMPARE(titles(e.lib->listBooks(byAuthor)), (QStringList{"Zucchini Chronicles", "Banana Story"}));
+
+    // The book's own values are kept alongside.
+    const auto own = e.lib->originalMetadata(a);
+    QVERIFY(own);
+    QCOMPARE(own->title, QStringLiteral("Apple Story"));
+    QCOMPARE(own->author, QStringLiteral("Zed Zimmer"));
+    QVERIFY(own->series.isEmpty());
+
+    // Reset puts everything back, in the index, sort order and record.
+    QVERIFY(e.lib->resetMetadata(a));
+    const auto back = *e.lib->book(a);
+    QCOMPARE(back.title, QStringLiteral("Apple Story"));
+    QCOMPARE(back.author, QStringLiteral("Zed Zimmer"));
+    QVERIFY(back.series.isEmpty() && !back.seriesIndex);
+    QVERIFY(!back.edited);
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Apple")))), QStringList{QStringLiteral("Apple Story")});
+    QVERIFY(e.lib->listBooks(searchOpt(QStringLiteral("Zucchini"))).isEmpty());
+    QCOMPARE(titles(e.lib->listBooks(byTitle)), (QStringList{"Apple Story", "Banana Story"}));
+    QCOMPARE(sha256File(file), hashBefore);
+
+    // Editing a value back to the book's own value is not an edit.
+    BookMetadata same = Library::metadataOf(*e.lib->book(b));
+    same.title = QStringLiteral("Other");
+    QVERIFY(e.lib->updateMetadata(b, same));
+    QVERIFY(e.lib->book(b)->edited);
+    same.title = QStringLiteral("Banana Story");
+    QVERIFY(e.lib->updateMetadata(b, same));
+    QVERIFY(!e.lib->book(b)->edited);
+  }
+
+  void aBlankTitleFallsBackToTheBooksOwn() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Keep Me"), QStringLiteral("Ann"));
+    BookMetadata m = Library::metadataOf(*e.lib->book(a));
+    m.title = QStringLiteral("   ");
+    QVERIFY(e.lib->updateMetadata(a, m));
+    QCOMPARE(e.lib->book(a)->title, QStringLiteral("Keep Me"));
+  }
+
+  void editsSurviveRebuildOfTheSearchIndexAndReopen() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Before Title"), QStringLiteral("Ann Author"));
+    BookMetadata m = Library::metadataOf(*e.lib->book(a));
+    m.title = QStringLiteral("After Title");
+    m.series = QStringLiteral("Long Series");
+    QVERIFY(e.lib->updateMetadata(a, m));
+    QCOMPARE(e.lib->rebuildSearchIndex(), 1);
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("After")))), QStringList{QStringLiteral("After Title")});
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Long")))), QStringList{QStringLiteral("After Title")});
+    QVERIFY(e.lib->listBooks(searchOpt(QStringLiteral("Before"))).isEmpty());
+    // Re-import of the same file is a duplicate of the edited book, not a second copy.
+    QCOMPARE(e.lib->importBook(e.lib->book(a)->filePath).status, ImportResult::Status::Duplicate);
+    Library::Options o;
+    o.dbPath = e.dir + QStringLiteral("/library.db");
+    o.booksDir = e.dir + QStringLiteral("/books");
+    e.lib.reset();
+    Library again(o);
+    QString err;
+    QVERIFY(again.open(&err));
+    QCOMPARE(again.book(a)->title, QStringLiteral("After Title"));
+    QVERIFY(again.book(a)->edited);
+    QCOMPARE(again.originalMetadata(a)->title, QStringLiteral("Before Title"));
+  }
+
+  void authorsAndSeriesGroupAndFilter() {
+    Env e = makeLibrary();
+    const qint64 a = addWithMeta(e, QStringLiteral("S One"), QStringLiteral("Ann Author"),
+                                 QStringLiteral("<meta name=\"calibre:series\" content=\"Alpha\"/><meta name=\"calibre:series_index\" content=\"2\"/>"));
+    const qint64 b = addWithMeta(e, QStringLiteral("S Two"), QStringLiteral("Ann Author"),
+                                 QStringLiteral("<meta name=\"calibre:series\" content=\"Alpha\"/><meta name=\"calibre:series_index\" content=\"1\"/>"));
+    const qint64 c = addSimple(e, QStringLiteral("Solo"), QStringLiteral("Bob Builder"));
+    Q_UNUSED(c)
+    const auto authors = e.lib->authors();
+    QCOMPARE(authors.size(), 2);
+    QCOMPARE(authors.at(0).name, QStringLiteral("Ann Author"));
+    QCOMPARE(authors.at(0).count, 2);
+    QCOMPARE(e.lib->seriesList().size(), 1);
+    QCOMPARE(e.lib->seriesList().first().count, 2);
+    ListOptions o;
+    o.author = QStringLiteral("Ann Author");
+    QCOMPARE(e.lib->listBooks(o).size(), 2);
+    ListOptions s;
+    s.series = QStringLiteral("Alpha");
+    s.sort = SortField::Series;
+    QCOMPARE(titles(e.lib->listBooks(s)), (QStringList{"S Two", "S One"}));  // by number within the series
+    ListOptions all;
+    all.sort = SortField::Series;
+    QCOMPARE(e.lib->listBooks(all).last().title, QStringLiteral("Solo"));  // no series: last
+    // Editing moves a book between groups.
+    BookMetadata m = Library::metadataOf(*e.lib->book(a));
+    m.author = QStringLiteral("Bob Builder");
+    m.series.clear();
+    QVERIFY(e.lib->updateMetadata(a, m));
+    QVERIFY(!e.lib->book(a)->seriesIndex);
+    QCOMPARE(e.lib->authors().size(), 2);
+    QCOMPARE(e.lib->seriesList().first().count, 1);
+    o.author = QStringLiteral("Bob Builder");
+    QCOMPARE(e.lib->listBooks(o).size(), 2);
+    Q_UNUSED(b)
+  }
+
+  void bulkEditChangesSeveralBooksAtOnce() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Bulk A"), QStringLiteral("Old One"));
+    const qint64 b = addSimple(e, QStringLiteral("Bulk B"), QStringLiteral("Old Two"));
+    const qint64 c = addSimple(e, QStringLiteral("Bulk C"), QStringLiteral("Old Three"));
+    QVERIFY(e.lib->setBookTags(a, {QStringLiteral("keep"), QStringLiteral("drop")}));
+    BulkEdit ed;
+    ed.author = QStringLiteral("New Author");
+    ed.series = QStringLiteral("Bulk Series");
+    ed.addTags = {QStringLiteral("added"), QStringLiteral("keep")};
+    ed.removeTags = {QStringLiteral("drop")};
+    QCOMPARE(e.lib->bulkEdit({a, b}, ed), 2);
+    for (qint64 id : {a, b}) {
+      QCOMPARE(e.lib->book(id)->author, QStringLiteral("New Author"));
+      QCOMPARE(e.lib->book(id)->series, QStringLiteral("Bulk Series"));
+      QVERIFY(e.lib->book(id)->edited);
+      QStringList tags;
+      for (const Collection& col : e.lib->collectionsForBook(id)) {
+        tags << col.name;
+      }
+      tags.sort();
+      QCOMPARE(tags, (QStringList{"added", "keep"}));
+    }
+    // The third book is untouched.
+    QCOMPARE(e.lib->book(c)->author, QStringLiteral("Old Three"));
+    QVERIFY(!e.lib->book(c)->edited);
+    QVERIFY(e.lib->collectionsForBook(c).isEmpty());
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Bulk Series")))).size(), 2);
+    // Each book can still be reset on its own.
+    QVERIFY(e.lib->resetMetadata(b));
+    QCOMPARE(e.lib->book(b)->author, QStringLiteral("Old Two"));
+    QCOMPARE(e.lib->book(a)->author, QStringLiteral("New Author"));
+    // Only some fields: the rest stay.
+    BulkEdit onlyLang;
+    onlyLang.language = QStringLiteral("fr");
+    QCOMPARE(e.lib->bulkEdit({a, b}, onlyLang), 2);
+    QCOMPARE(e.lib->book(a)->author, QStringLiteral("New Author"));
+    QCOMPARE(e.lib->book(a)->language, QStringLiteral("fr"));
+  }
+
+  void setBookTagsIsExactAndKeepsShelves() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Tagged"), QStringLiteral("Ann"));
+    const qint64 shelf = e.lib->createCollection(QStringLiteral("Favourites"), CollectionKind::Shelf);
+    QVERIFY(e.lib->addToCollection(a, shelf));
+    QVERIFY(e.lib->setBookTags(a, {QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("One")}));
+    auto names = [&] {
+      QStringList n;
+      for (const Collection& c : e.lib->collectionsForBook(a)) {
+        n << c.name;
+      }
+      n.sort();
+      return n;
+    };
+    QCOMPARE(names(), (QStringList{"Favourites", "one", "two"}));
+    QVERIFY(e.lib->setBookTags(a, {QStringLiteral("two")}));
+    QCOMPARE(names(), (QStringList{"Favourites", "two"}));
+    QVERIFY(e.lib->setBookTags(a, {}));
+    QCOMPARE(names(), (QStringList{"Favourites"}));
+    // Tags and shelves are not part of the book's metadata: reset keeps them.
+    QVERIFY(e.lib->setBookTags(a, {QStringLiteral("keepme")}));
+    BookMetadata m = Library::metadataOf(*e.lib->book(a));
+    m.title = QStringLiteral("Tagged Again");
+    QVERIFY(e.lib->updateMetadata(a, m));
+    QVERIFY(e.lib->resetMetadata(a));
+    QCOMPARE(names(), (QStringList{"Favourites", "keepme"}));
+  }
+
+  void coverCanBeChosenAndResetToTheEmbeddedOne() {
+    Env e = makeLibrary();
+    const qint64 a = addWithMeta(e, QStringLiteral("Covered"), QStringLiteral("Ann"), QString(), true);
+    const QByteArray own = e.lib->cover(a);
+    QVERIFY(!own.isEmpty());
+    QVERIFY(!e.lib->book(a)->coverGenerated);
+    QVERIFY(!e.lib->setCover(a, QByteArray("definitely not an image")));
+    QCOMPARE(e.lib->cover(a), own);
+    QVERIFY(e.lib->setCover(a, pngBytes(300, 450, QColor(200, 30, 30))));
+    QVERIFY(e.lib->cover(a) != own);
+    QVERIFY(e.lib->book(a)->coverCustom);
+    QVERIFY(e.lib->book(a)->edited);
+    QImage img = QImage::fromData(e.lib->cover(a));
+    QVERIFY(!img.isNull());
+    QVERIFY(qRed(img.pixel(img.width() / 2, img.height() / 2)) > 150);
+    QCOMPARE(e.lib->originalCover(a), own);
+    QVERIFY(e.lib->resetCover(a));
+    QCOMPARE(e.lib->cover(a), own);
+    QVERIFY(!e.lib->book(a)->coverCustom);
+    QVERIFY(!e.lib->book(a)->edited);
+    // A chosen cover goes away with a full reset, too.
+    QVERIFY(e.lib->setCover(a, pngBytes(100, 150, QColor(10, 10, 200))));
+    QVERIFY(e.lib->resetMetadata(a));
+    QCOMPARE(e.lib->cover(a), own);
+    // A book without an embedded cover gets the generated tile back, and the tile follows title edits.
+    const qint64 b = addSimple(e, QStringLiteral("Bare Book"), QStringLiteral("Ann"));
+    QVERIFY(e.lib->book(b)->coverGenerated);
+    const QByteArray tile = e.lib->cover(b);
+    BookMetadata m = Library::metadataOf(*e.lib->book(b));
+    m.title = QStringLiteral("Renamed Bare Book");
+    QVERIFY(e.lib->updateMetadata(b, m));
+    QVERIFY(e.lib->cover(b) != tile);
+    QVERIFY(e.lib->setCover(b, pngBytes(100, 150, QColor(10, 200, 10))));
+    QVERIFY(!e.lib->book(b)->coverGenerated);
+    QVERIFY(e.lib->resetMetadata(b));
+    QVERIFY(e.lib->book(b)->coverGenerated);
+    QCOMPARE(e.lib->cover(b), tile);
+  }
+
+  void removingABookDropsItsOriginalMetadata() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Gone"), QStringLiteral("Ann"));
+    BookMetadata m = Library::metadataOf(*e.lib->book(a));
+    m.title = QStringLiteral("Gone Edited");
+    QVERIFY(e.lib->updateMetadata(a, m));
+    QVERIFY(e.lib->removeBook(a));
+    QVERIFY(!e.lib->originalMetadata(a));
+    QVERIFY(e.lib->listBooks(searchOpt(QStringLiteral("Gone"))).isEmpty());
+  }
+
   void statisticsCountsEverything() {
     Env e = makeLibrary();
     const qint64 a = addSimple(e, QStringLiteral("Stat A"), QStringLiteral("Ann Author"));

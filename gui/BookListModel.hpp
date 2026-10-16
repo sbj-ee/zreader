@@ -17,7 +17,7 @@ namespace zreader {
 class BookListModel : public QAbstractTableModel {
   Q_OBJECT
  public:
-  enum Column { TitleColumn, AuthorColumn, AddedColumn, LastOpenedColumn, ProgressColumn, ColumnCount };
+  enum Column { TitleColumn, AuthorColumn, SeriesColumn, AddedColumn, LastOpenedColumn, ProgressColumn, ColumnCount };
   enum Role {
     BookIdRole = Qt::UserRole + 1,
     CoverRole,      // QPixmap, scaled to fit kThumbWidth x kThumbHeight
@@ -26,6 +26,8 @@ class BookListModel : public QAbstractTableModel {
     AuthorRole,
     TitleRole,
     GeneratedCoverRole,  // bool: the cover is a generated tile
+    SeriesRole,
+    EditedRole,          // bool: the metadata was edited by the user
   };
   static constexpr int kThumbWidth = 200;
   static constexpr int kThumbHeight = 300;
@@ -41,6 +43,14 @@ class BookListModel : public QAbstractTableModel {
   Qt::SortOrder sortOrder() const { return options_.order; }
   void setCollection(std::optional<qint64> collectionId);
   std::optional<qint64> collection() const { return options_.collectionId; }
+  // Restrict to one author / series (exact name; empty = no restriction). The two and a collection exclude each other.
+  void setAuthorFilter(const QString& author);
+  void setSeriesFilter(const QString& series);
+  QString authorFilter() const { return options_.author; }
+  QString seriesFilter() const { return options_.series; }
+  // Inline editing of title, author and series in the list view (writes through Library::updateMetadata).
+  void setEditable(bool on) { editable_ = on; }
+  bool isEditable() const { return editable_; }
   // "Continue reading" mode: the unfinished books with a saved position, most recent first.
   void setContinueReadingMode(bool on);
   bool continueReadingMode() const { return continueMode_; }
@@ -58,6 +68,7 @@ class BookListModel : public QAbstractTableModel {
   QVariant data(const QModelIndex& index, int role) const override;
   QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
   Qt::ItemFlags flags(const QModelIndex& index) const override;
+  bool setData(const QModelIndex& index, const QVariant& value, int role = Qt::EditRole) override;
   void sort(int column, Qt::SortOrder order) override;
   QStringList mimeTypes() const override;
   QMimeData* mimeData(const QModelIndexList& indexes) const override;
@@ -66,7 +77,15 @@ class BookListModel : public QAbstractTableModel {
   // The column's sort field, or nullopt when it is not a database sort (progress).
   static std::optional<SortField> sortFieldForColumn(int column);
 
+  // The cover of this book is cached: call after a cover changed.
+  void forgetCover(qint64 bookId) { covers_.remove(bookId); }
+
+ signals:
+  // A cell was edited in place (the row already shows the new value; the order may need a reload).
+  void bookEdited(qint64 bookId);
+
  private:
+  bool editable_ = false;
   QPixmap thumbnail(qint64 bookId, bool* generated) const;
 
   Library* library_;

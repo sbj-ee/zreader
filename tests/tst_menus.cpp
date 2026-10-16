@@ -5,6 +5,7 @@
 #include "EpubFixture.hpp"
 #include "EpubSchemeHandler.hpp"
 #include "LibraryWidget.hpp"
+#include "MetadataDialog.hpp"
 #include "MainWindow.hpp"
 #include "PreferencesDialog.hpp"
 #include "ReaderWidget.hpp"
@@ -22,10 +23,14 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QSettings>
+#include <QTimer>
+#include <QLineEdit>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QStatusBar>
+#include <QHeaderView>
+#include <QTableView>
 #include <QTreeWidget>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -105,13 +110,13 @@ class TstMenus : public QObject {
     QCOMPARE(texts(win.menu("fileMenu")),
              (QStringList{"Import ePubs…", "Import Folder…", "Add Watch Folder…", "Open Watch Folders…", "Preferences…", "Quit"}));
     QCOMPARE(texts(win.menu("libraryMenu")),
-             (QStringList{"Rescan Watch Folders Now", "Rebuild Search Index", "Remove Missing Books…", "Show Library Folder",
-                          "Library Statistics…"}));
+             (QStringList{"Edit Metadata…", "Reset to Book's Own Metadata…", "Rescan Watch Folders Now",
+                          "Rebuild Search Index", "Remove Missing Books…", "Show Library Folder", "Library Statistics…"}));
     const QStringList view = texts(win.menu("viewMenu"));
     QVERIFY(view.contains("Cover Grid") && view.contains("List") && view.contains("Sort By") &&
             view.contains("Reading Mode") && view.contains("Theme") && view.contains("Zoom") && view.contains("Appearance…"));
     QCOMPARE(texts(win.menu("sortMenu")),
-             (QStringList{"Title", "Author", "Date Added", "Last Opened", "Ascending", "Descending"}));
+             (QStringList{"Title", "Author", "Series", "Date Added", "Last Opened", "Ascending", "Descending"}));
     QCOMPARE(texts(win.menu("readingModeMenu")), (QStringList{"Continuous Scrolling", "Paged", "Two Pages Side by Side"}));
     QCOMPARE(texts(win.menu("themeMenu")), (QStringList{"Light", "Sepia", "Dark", "zterminal"}));
     QCOMPARE(texts(win.menu("zoomMenu")), (QStringList{"Bigger text", "Smaller text", "Actual size"}));
@@ -408,6 +413,87 @@ class TstMenus : public QObject {
     QCOMPARE(win.preferencesDialog()->currentTab(), PreferencesDialog::Shortcuts);
   }
 
+  // ---- metadata editing entries ----
+
+  void editMetadataMenuShortcutAndContextMenuAgree() {
+    const QString d = useData(QStringLiteral("editmeta"));
+    MainWindow win(optionsFor(d));
+    const qint64 a = importOne(win, QStringLiteral("Meta Alpha"));
+    const qint64 b = importOne(win, QStringLiteral("Meta Bravo"));
+    QVERIFY(a > 0 && b > 0);
+
+    // One entry in the Library menu, with a shortcut registered in (and rebindable through) the registry.
+    QAction* edit = win.editMetadataAction();
+    QVERIFY(edit);
+    QVERIFY(win.menu("libraryMenu")->actions().contains(edit));
+    QCOMPARE(plain(edit->text()), QStringLiteral("Edit Metadata…"));
+    QCOMPARE(edit->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_E));
+    QVERIFY(win.shortcuts()->action("library.editMetadata") == edit);
+    QCOMPARE(win.shortcuts()->conflictFor("library.editMetadata", QKeySequence(Qt::CTRL | Qt::Key_E)), QString());
+    // The right-click menu offers the same thing.
+    auto ctx = win.libraryWidget()->bookContextMenu({a});
+    QCOMPARE(plain(ctx->findChild<QAction*>("editMetadataAction")->text()), plain(edit->text()));
+
+    // Nothing selected: a hint, no dialog.
+    win.editMetadataAction()->trigger();
+    QVERIFY(win.statusBar()->currentMessage().contains("Select"));
+
+    // Select a book and use the menu action: the dialog opens on it.
+    win.libraryWidget()->setViewMode(LibraryWidget::ViewMode::List);
+    auto* table = win.libraryWidget()->tableView();
+    for (int r = 0; r < win.libraryWidget()->model()->rowCount(); ++r) {
+      if (win.libraryWidget()->model()->bookIdAt(win.libraryWidget()->model()->index(r, 0)) == b) {
+        table->selectRow(r);
+      }
+    }
+    QCOMPARE(win.libraryWidget()->selectedBookIds(), QList<qint64>{b});
+    QTimer::singleShot(80, [] {
+      for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* dlg = qobject_cast<MetadataDialog*>(w); dlg && dlg->isVisible()) {
+          dlg->titleEdit()->setText(QStringLiteral("Meta Bravo Edited"));
+          dlg->seriesEdit()->setText(QStringLiteral("Meta Series"));
+          dlg->accept();
+        }
+      }
+    });
+    win.editMetadataAction()->trigger();
+    QCOMPARE(win.library()->book(b)->title, QStringLiteral("Meta Bravo Edited"));
+    QCOMPARE(win.library()->book(b)->series, QStringLiteral("Meta Series"));
+    // The list and the sidebar follow.
+    QCOMPARE(win.libraryWidget()->model()->bookCount(), 2);
+    bool seriesGroup = false;
+    QTreeWidgetItemIterator it(win.libraryWidget()->sidebar());
+    while (*it) {
+      seriesGroup = seriesGroup || (*it)->text(0).startsWith("Meta Series");
+      ++it;
+    }
+    QVERIFY(seriesGroup);
+
+    // "Reset to Book's Own Metadata…" is only enabled when a selected book has been edited.
+    emit win.menu("libraryMenu")->aboutToShow();
+    QVERIFY(win.resetMetadataAction()->isEnabled());
+    win.libraryWidget()->resetMetadata({b}, false);
+    emit win.menu("libraryMenu")->aboutToShow();
+    QVERIFY(!win.resetMetadataAction()->isEnabled());
+    QCOMPARE(win.library()->book(b)->title, QStringLiteral("Meta Bravo"));
+
+    // Not available while reading.
+    win.openBook(a);
+    QVERIFY(!win.editMetadataAction()->isEnabled());
+    win.showLibrary();
+    QVERIFY(win.editMetadataAction()->isEnabled());
+  }
+
+  void sortBySeriesFromTheMenu() {
+    const QString d = useData(QStringLiteral("sortseries"));
+    MainWindow win(optionsFor(d));
+    QVERIFY(win.sortAction(SortField::Series));
+    win.sortAction(SortField::Series)->trigger();
+    QCOMPARE(win.libraryWidget()->sortField(), SortField::Series);
+    QVERIFY(win.sortAction(SortField::Series)->isChecked());
+    QVERIFY(win.libraryWidget()->tableView()->horizontalHeader()->sortIndicatorSection() == int(BookListModel::SeriesColumn));
+  }
+
   // ---- right-click menus ----
 
   void bookAndSidebarContextMenus() {
@@ -420,7 +506,7 @@ class TstMenus : public QObject {
 
     auto one = win.libraryWidget()->bookContextMenu({a});
     QStringList t = texts(one.get());
-    QCOMPARE(t, (QStringList{"Open", "Show File in Folder", "Add to collection", "Remove from library…"}));
+    QCOMPARE(t, (QStringList{"Open", "Show File in Folder", "Edit Metadata…", "Add to collection", "Remove from library…"}));
     for (QAction* act : one->actions()) {
       if (plain(act->text()) == "Open" || plain(act->text()) == "Show File in Folder") {
         QVERIFY(act->isEnabled());

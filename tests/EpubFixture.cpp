@@ -236,7 +236,8 @@ QString writePdf2EpubStyle(const QString& dir, const QString& fileName, int page
 }
 
 QString writeSimpleEpub(const QString& dir, const QString& fileName, const QString& title,
-                        const QString& author, const QStringList& paragraphs, bool withCover) {
+                        const QString& author, const QStringList& paragraphs, bool withCover,
+                        const QString& extraMetadata) {
   ZipBuilder z;
   z.add(QStringLiteral("META-INF/container.xml"), container(QStringLiteral("content.opf")));
   QString body;
@@ -251,6 +252,7 @@ QString writeSimpleEpub(const QString& dir, const QString& fileName, const QStri
   if (!author.isEmpty()) {
     meta += QStringLiteral("<dc:creator>%1</dc:creator>\n").arg(xmlEscape(author));
   }
+  meta += extraMetadata;
   QString extra;
   if (withCover) {
     extra = QStringLiteral("<item id=\"cover\" href=\"cover.png\" media-type=\"image/png\" properties=\"cover-image\"/>\n");

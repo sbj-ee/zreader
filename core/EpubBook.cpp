@@ -218,6 +218,17 @@ bool EpubBook::parseOpf(const QByteArray& data, QString* error) {
 
   QString uniqueId;
   QString coverMetaId;
+  QString calibreSeries;
+  std::optional<double> calibreIndex;
+  struct Collection {
+    QString id, name, type;
+    std::optional<double> position;
+  };
+  struct Refinement {
+    QString target, property, value;
+  };
+  QList<Collection> collections;
+  QList<Refinement> refinements;
   QString firstIdentifier;
   QString matchedIdentifier;
   QStringList guideCoverHrefs;
@@ -246,8 +257,33 @@ bool EpubBook::parseOpf(const QByteArray& data, QString* error) {
         const QStringView mn = xml.name();
         if (mn == QLatin1String("meta")) {
           const auto a = xml.attributes();
-          if (a.value(QLatin1String("name")) == QLatin1String("cover")) {
+          const QString metaName = a.value(QLatin1String("name")).toString();
+          const QString property = a.value(QLatin1String("property")).toString();
+          if (metaName == QLatin1String("cover")) {
             coverMetaId = a.value(QLatin1String("content")).toString();
+          } else if (metaName == QLatin1String("calibre:series")) {
+            calibreSeries = cleanText(a.value(QLatin1String("content")).toString());
+          } else if (metaName == QLatin1String("calibre:series_index")) {
+            bool ok = false;
+            const double v = a.value(QLatin1String("content")).toString().toDouble(&ok);
+            if (ok) {
+              calibreIndex = v;
+            }
+          } else if (!property.isEmpty()) {
+            // EPUB 3: <meta property="belongs-to-collection" id="c1">Name</meta>, refined by
+            // <meta refines="#c1" property="collection-type">series</meta> and "group-position".
+            const QString id = a.value(QLatin1String("id")).toString();
+            QString refines = a.value(QLatin1String("refines")).toString();
+            if (refines.startsWith(QLatin1Char('#'))) {
+              refines.remove(0, 1);
+            }
+            const QString value = cleanText(xml.readElementText(QXmlStreamReader::IncludeChildElements));
+            if (property == QLatin1String("belongs-to-collection") && !value.isEmpty()) {
+              collections.append({id, value, QString(), std::nullopt});
+            } else if (property == QLatin1String("collection-type") || property == QLatin1String("group-position")) {
+              refinements.append({refines, property, value});
+            }
+            continue;  // readElementText consumed the end tag
           }
           xml.skipCurrentElement();
           continue;
@@ -346,6 +382,34 @@ bool EpubBook::parseOpf(const QByteArray& data, QString* error) {
     return false;
   }
   metadata_.identifier = matchedIdentifier.isEmpty() ? firstIdentifier : matchedIdentifier;
+  // Series: calibre's meta first, else the first EPUB 3 collection that is a series (or has no type).
+  if (!calibreSeries.isEmpty()) {
+    metadata_.series = calibreSeries;
+    metadata_.seriesIndex = calibreIndex;
+  } else {
+    for (Collection& c : collections) {
+      for (const Refinement& r : std::as_const(refinements)) {
+        if (!c.id.isEmpty() && r.target == c.id) {
+          if (r.property == QLatin1String("collection-type")) {
+            c.type = r.value;
+          } else {
+            bool ok = false;
+            const double v = r.value.toDouble(&ok);
+            if (ok) {
+              c.position = v;
+            }
+          }
+        }
+      }
+    }
+    for (const Collection& c : std::as_const(collections)) {
+      if (c.type.isEmpty() || c.type == QLatin1String("series")) {
+        metadata_.series = c.name;
+        metadata_.seriesIndex = c.position;
+        break;
+      }
+    }
+  }
 
   // Resolve spine idrefs against the manifest; drop dangling ones.
   QList<SpineItem> resolved;

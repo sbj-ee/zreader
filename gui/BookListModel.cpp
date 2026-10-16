@@ -7,6 +7,20 @@
 
 namespace zreader {
 
+namespace {
+QString seriesText(const BookRecord& b) {
+  if (b.series.isEmpty()) {
+    return {};
+  }
+  if (!b.seriesIndex) {
+    return b.series;
+  }
+  const double v = *b.seriesIndex;
+  const QString n = v == double(qint64(v)) ? QString::number(qint64(v)) : QString::number(v, 'g', 4);
+  return QStringLiteral("%1 #%2").arg(b.series, n);
+}
+}  // namespace
+
 BookListModel::BookListModel(Library* library, QObject* parent)
     : QAbstractTableModel(parent), library_(library) {
   options_.sort = SortField::Title;
@@ -31,10 +45,38 @@ void BookListModel::setSort(SortField field, Qt::SortOrder order) {
 }
 
 void BookListModel::setCollection(std::optional<qint64> collectionId) {
-  if (options_.collectionId == collectionId) {
+  if (options_.collectionId == collectionId && (!collectionId || (options_.author.isEmpty() && options_.series.isEmpty()))) {
     return;
   }
   options_.collectionId = collectionId;
+  if (collectionId) {
+    options_.author.clear();
+    options_.series.clear();
+  }
+  reload();
+}
+
+void BookListModel::setAuthorFilter(const QString& author) {
+  if (options_.author == author && options_.series.isEmpty() && !options_.collectionId) {
+    return;
+  }
+  options_.author = author;
+  if (!author.isEmpty()) {
+    options_.series.clear();
+    options_.collectionId.reset();
+  }
+  reload();
+}
+
+void BookListModel::setSeriesFilter(const QString& series) {
+  if (options_.series == series && options_.author.isEmpty() && !options_.collectionId) {
+    return;
+  }
+  options_.series = series;
+  if (!series.isEmpty()) {
+    options_.author.clear();
+    options_.collectionId.reset();
+  }
   reload();
 }
 
@@ -145,6 +187,21 @@ QVariant BookListModel::data(const QModelIndex& index, int role) const {
       return b.title;
     case AuthorRole:
       return b.author;
+    case SeriesRole:
+      return b.series;
+    case EditedRole:
+      return b.edited;
+    case Qt::EditRole:
+      switch (index.column()) {
+        case TitleColumn:
+          return b.title;
+        case AuthorColumn:
+          return b.author;
+        case SeriesColumn:
+          return b.series;
+        default:
+          return {};
+      }
     case MissingRole:
       return b.missing;
     case GeneratedCoverRole:
@@ -158,6 +215,12 @@ QVariant BookListModel::data(const QModelIndex& index, int role) const {
       if (!b.author.isEmpty()) {
         tip += QStringLiteral("\n") + b.author;
       }
+      if (!b.series.isEmpty()) {
+        tip += QStringLiteral("\n") + seriesText(b);
+      }
+      if (b.edited) {
+        tip += QStringLiteral("\n(metadata edited)");
+      }
       if (b.missing) {
         tip += QStringLiteral("\n(file missing)");
       }
@@ -169,6 +232,8 @@ QVariant BookListModel::data(const QModelIndex& index, int role) const {
           return b.title;
         case AuthorColumn:
           return b.author;
+        case SeriesColumn:
+          return seriesText(b);
         case AddedColumn:
           return formatTimestamp(b.addedAt);
         case LastOpenedColumn:
@@ -201,6 +266,8 @@ QVariant BookListModel::headerData(int section, Qt::Orientation orientation, int
       return tr("Title");
     case AuthorColumn:
       return tr("Author");
+    case SeriesColumn:
+      return tr("Series");
     case AddedColumn:
       return tr("Added");
     case LastOpenedColumn:
@@ -216,8 +283,50 @@ Qt::ItemFlags BookListModel::flags(const QModelIndex& index) const {
   Qt::ItemFlags f = QAbstractTableModel::flags(index);
   if (index.isValid()) {
     f |= Qt::ItemIsDragEnabled;
+    if (editable_ && (index.column() == TitleColumn || index.column() == AuthorColumn || index.column() == SeriesColumn)) {
+      f |= Qt::ItemIsEditable;
+    }
   }
   return f;
+}
+
+bool BookListModel::setData(const QModelIndex& index, const QVariant& value, int role) {
+  if (role != Qt::EditRole || !editable_ || !index.isValid() || index.row() < 0 || index.row() >= books_.size()) {
+    return false;
+  }
+  BookRecord& b = books_[index.row()];
+  BookMetadata m = Library::metadataOf(b);
+  const BookMetadata before = m;
+  const QString text = value.toString();
+  switch (index.column()) {
+    case TitleColumn:
+      if (text.simplified().isEmpty()) {
+        return false;  // a title cannot be blank; use Reset to go back to the book's own
+      }
+      m.title = text;
+      break;
+    case AuthorColumn:
+      m.author = text;
+      break;
+    case SeriesColumn:
+      m.series = text;
+      break;
+    default:
+      return false;
+  }
+  if (m == before || (m.title.simplified() == before.title && m.author.simplified() == before.author &&
+                      m.series.simplified() == before.series)) {
+    return true;  // nothing changed (an editor closed without changes)
+  }
+  if (!library_->updateMetadata(b.id, m)) {
+    return false;
+  }
+  if (const auto fresh = library_->book(b.id)) {
+    b = *fresh;
+  }
+  emit dataChanged(this->index(index.row(), 0), this->index(index.row(), ColumnCount - 1));
+  emit bookEdited(b.id);
+  return true;
 }
 
 std::optional<SortField> BookListModel::sortFieldForColumn(int column) {
@@ -226,6 +335,8 @@ std::optional<SortField> BookListModel::sortFieldForColumn(int column) {
       return SortField::Title;
     case AuthorColumn:
       return SortField::Author;
+    case SeriesColumn:
+      return SortField::Series;
     case AddedColumn:
       return SortField::DateAdded;
     case LastOpenedColumn:
