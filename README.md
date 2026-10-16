@@ -38,17 +38,37 @@ the rest run on the offscreen platform.
 
 - **File**: Import ePubs… (Ctrl+O), Import Folder… (Ctrl+Shift+O), Add / Open Watch Folders…, Preferences… (Ctrl+,),
   Quit (Ctrl+Q).
-- **Library**: Rescan Watch Folders Now (Ctrl+R), Rebuild Search Index, Remove Missing Books…, Show Library Folder,
-  Library Statistics….
+- **Library**: Edit Metadata… (Ctrl+E), Reset to Book's Own Metadata…, Rescan Watch Folders Now (Ctrl+R), Rebuild Search
+  Index, Remove Missing Books…, Show Library Folder, Library Statistics….
 - **View**: Cover Grid / List (Ctrl+1 / Ctrl+2), Sort By, Reading Mode (continuous, paged, two pages), Theme, Zoom
   (Ctrl+= / Ctrl+- / Ctrl+0), Appearance…. **Reader**: the reading actions. **Help**: About, Keyboard Shortcuts…,
   About Qt. There is no "Check for Updates": zreader never touches the network.
-- Right-click a book (Open, Show File in Folder, Add to collection, Remove…) or a tag / shelf in the sidebar.
+- Right-click a book (Open, Show File in Folder, Edit Metadata…, Add to collection, Remove…) or a tag / shelf in the sidebar.
 - **Preferences** (File ▸ Preferences…): General (library location, import behaviour, watch-folder interval),
   Reading (the appearance controls) and Shortcuts (every menu action can be re-keyed; conflicts are refused). Changes
   apply at once and are kept in the settings file (`~/.config/sbj-ee/` on Linux). The library location is shown but
   fixed for now (start with `--data-dir` to use another), and books are always copied into the library on import.
 - On macOS the menu bar is the native one and About / Preferences / Quit sit in the application menu.
+
+## Editing metadata
+
+Select a book (or several) and use **Library ▸ Edit Metadata…** (Ctrl+E) or right-click ▸ **Edit Metadata…**.
+
+- One book: title, author(s) (separate several with `;`), series and number, language, description, tags (comma
+  separated), shelves and cover (**Choose Image…**, or **Use Book's Cover** for the one inside the ePub). Nothing is written
+  until OK. Fields that differ from what the book itself says are shown in bold, with the book's own value in a tooltip.
+- Several books: **Set author**, **Set series**, **Set language**, **Add tags** and **Remove tags** change only what you
+  tick or fill in.
+- In the list view, select a title, author or series cell and press F2 (or click it again) to edit it in place. A double
+  click still opens the book.
+- **Reset to Book's Own Metadata** (the dialog button, the Library menu entry or right-click) puts back the title,
+  authors, series, language, description and cover the ePub itself has. Tags and shelves are not part of that and are kept.
+- Edits live in the library database only. The ePub copy in the library is never modified, and the book's own values
+  are recorded next to the edits (schema version 2, `book_meta_original`) so a reset always works. Search (title, author
+  and series), sorting (now including **Series**) and the new **Authors** and **Series** groups in the sidebar all use the
+  edited values. Authors are grouped by their exact author string, so a book with two authors forms its own group.
+- Series are read from calibre (`calibre:series`, `calibre:series_index`) and EPUB 3 (`belongs-to-collection`) metadata
+  on import.
 
 ## Install layout (.deb)
 

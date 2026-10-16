@@ -21,9 +21,10 @@ namespace zreader {
 class SidebarTree : public QTreeWidget {
   Q_OBJECT
  public:
-  enum ItemKind { AllBooks = 1, ContinueReading, CollectionsHeader, CollectionItem };
+  enum ItemKind { AllBooks = 1, ContinueReading, CollectionsHeader, CollectionItem, AuthorsHeader, AuthorItem, SeriesHeader, SeriesItem };
   static constexpr int KindRole = Qt::UserRole;
   static constexpr int CollectionIdRole = Qt::UserRole + 1;
+  static constexpr int NameRole = Qt::UserRole + 2;  // author / series name of AuthorItem / SeriesItem
   explicit SidebarTree(QWidget* parent = nullptr);
  signals:
   void booksDropped(qint64 collectionId, const QList<qint64>& bookIds);
@@ -79,6 +80,15 @@ class LibraryWidget : public QWidget {
   void showAllBooks();
   void showContinueReading();
   void showCollection(qint64 collectionId);
+  void showAuthor(const QString& author);
+  void showSeries(const QString& series);
+
+  // Metadata editing (the context-menu entries and the Library ▸ Edit Metadata… action run these). editMetadata
+  // opens the dialog (one book: all fields; several: bulk edit) and returns true when changes were saved.
+  bool editMetadata(const QList<qint64>& bookIds);
+  bool resetMetadata(const QList<qint64>& bookIds, bool askConfirmation = true);
+  // Starts inline editing of a cell in the list view (switches to it). Title, Author and Series cells are editable.
+  bool editCell(qint64 bookId, int column);
 
  signals:
   void openBookRequested(qint64 bookId);
@@ -94,6 +104,8 @@ class LibraryWidget : public QWidget {
   void showSidebarContextMenu(const QPoint& pos);
   void promptNewCollection(CollectionKind kind);
   void selectionSync(const QModelIndex& index);
+  void afterMetadataEdited();
+  void selectSidebarItem(int kind, const QString& name);
 
   Library* library_;
   BookListModel* model_;

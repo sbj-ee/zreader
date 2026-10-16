@@ -43,7 +43,8 @@ QString writePdf2EpubStyle(const QString& dir, const QString& fileName = QString
 // is no dc:creator); `title` may be empty (then there is no dc:title).
 QString writeSimpleEpub(const QString& dir, const QString& fileName, const QString& title,
                         const QString& author, const QStringList& paragraphs,
-                        bool withCover = false);
+                        bool withCover = false, const QString& extraMetadata = QString());
+// `extraMetadata` is raw OPF <metadata> markup added as is (series meta, a description, more creators ...).
 
 // A longer pdf2epub-style, text-only book for the reader: `chapters` XHTML chapters
 // (each with a heading, `paragraphs` paragraphs of deterministic prose with

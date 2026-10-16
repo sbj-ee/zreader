@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -25,7 +26,7 @@ namespace {
 const char kBookCols[] =
     "b.id, b.uuid, b.content_hash, b.file_path, b.title, b.sort_title, b.author, b.sort_author, "
     "b.language, b.publisher, b.description, b.identifier, b.cover_generated, b.size, b.added_at, "
-    "b.last_opened_at, b.source_id, b.missing";
+    "b.last_opened_at, b.source_id, b.missing, b.series, b.sort_series, b.series_index, b.edited, b.cover_custom";
 
 BookRecord rowToBook(const QSqlQuery& q) {
   BookRecord b;
@@ -54,30 +55,57 @@ BookRecord rowToBook(const QSqlQuery& q) {
     b.sourceId = src.toLongLong();
   }
   b.missing = q.value(i++).toInt() != 0;
+  b.series = q.value(i++).toString();
+  b.sortSeries = q.value(i++).toString();
+  const QVariant si = q.value(i++);
+  if (!si.isNull()) {
+    b.seriesIndex = si.toDouble();
+  }
+  b.edited = q.value(i++).toInt() != 0;
+  b.coverCustom = q.value(i++).toInt() != 0;
   return b;
 }
 
-// RAII transaction: rolls back unless commit() succeeded.
+// RAII transaction: rolls back unless commit() succeeded. Transactions nest: an inner one (a Tx created while
+// another is open on the same connection) joins the outer one, and only the outermost commit() writes.
+int& txDepth(const QString& connection) {
+  static thread_local QHash<QString, int> depth;
+  return depth[connection];
+}
+
 class Tx {
  public:
-  explicit Tx(QSqlDatabase db) : db_(db), active_(db.transaction()) {}
+  explicit Tx(QSqlDatabase db) : db_(db), nested_(txDepth(db.connectionName()) > 0) {
+    if (!nested_) {
+      active_ = db.transaction();
+      if (active_) {
+        ++txDepth(db_.connectionName());
+      }
+    }
+  }
   ~Tx() {
     if (active_) {
       db_.rollback();
+      --txDepth(db_.connectionName());
     }
   }
-  bool started() const { return active_; }
+  bool started() const { return nested_ || active_; }
   bool commit() {
+    if (nested_) {
+      return true;
+    }
     if (!active_) {
       return false;
     }
     active_ = false;
+    --txDepth(db_.connectionName());
     return db_.commit();
   }
 
  private:
   QSqlDatabase db_;
-  bool active_;
+  bool nested_;
+  bool active_ = false;
 };
 
 struct ChunkRow {
@@ -304,12 +332,13 @@ QString Library::ftsQueryFromText(const QString& text) {
 
 // ---------------------------------------------------------------- import
 
-bool Library::indexBook(qint64 bookId, const QString& title, const QString& author) {
+bool Library::indexBook(qint64 bookId, const QString& title, const QString& author, const QString& series) {
   QSqlQuery q(db());
-  q.prepare(QStringLiteral("INSERT INTO books_fts (rowid, title, author) VALUES (?, ?, ?)"));
+  q.prepare(QStringLiteral("INSERT INTO books_fts (rowid, title, author, series) VALUES (?, ?, ?, ?)"));
   q.addBindValue(bookId);
   q.addBindValue(txt(title));
   q.addBindValue(txt(author));
+  q.addBindValue(txt(series));
   return q.exec() || fail(q.lastError().text());
 }
 
@@ -441,7 +470,7 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   q.prepare(QStringLiteral(
       "INSERT INTO books (uuid, content_hash, file_path, title, sort_title, author, sort_author, "
       " language, publisher, description, identifier, cover_blob, cover_generated, size, added_at, "
-      " source_id, missing) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)"));
+      " source_id, missing, series, sort_series, series_index) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)"));
   q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
   q.addBindValue(hex);
   q.addBindValue(dest);
@@ -458,6 +487,9 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   q.addBindValue(total);
   q.addBindValue(nowMs());
   q.addBindValue(sourceId ? QVariant(*sourceId) : QVariant(QMetaType(QMetaType::LongLong)));
+  q.addBindValue(txt(meta.series));
+  q.addBindValue(txt(meta.series.isEmpty() ? QString() : sortKeyForTitle(meta.series)));
+  q.addBindValue(meta.seriesIndex ? QVariant(*meta.seriesIndex) : QVariant(QMetaType(QMetaType::Double)));
   if (!q.exec()) {
     const QString why = q.lastError().text();
     QFile::remove(dest);
@@ -469,7 +501,7 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   if (importProgress_) {
     importProgress_(ImportPhase::Indexing, title);
   }
-  bool ok = indexBook(bookId, title, author);
+  bool ok = indexBook(bookId, title, author, meta.series);
   if (ok) {
     QString err;
     if (!insertChunkRows(db(), bookId, rows, &err)) {
@@ -595,7 +627,7 @@ int Library::rebuildSearchIndex(const IndexProgress& progress) {
       d.exec();
     }
     QString err;
-    if (!indexBook(b.id, b.title, b.author) || ((haveFile && !rows.isEmpty()) && !insertChunkRows(db(), b.id, rows, &err))) {
+    if (!indexBook(b.id, b.title, b.author, b.series) || ((haveFile && !rows.isEmpty()) && !insertChunkRows(db(), b.id, rows, &err))) {
       if (!err.isEmpty()) {
         fail(err);
       }
@@ -633,6 +665,438 @@ LibraryStats Library::statistics() const {
   s.databaseBytes = QFileInfo(options_.dbPath).size();
   s.schemaVersion = schemaVersion();
   return s;
+}
+
+// ---------------------------------------------------------------- metadata editing
+
+BookMetadata Library::metadataOf(const BookRecord& b) {
+  BookMetadata m;
+  m.title = b.title;
+  m.author = b.author;
+  m.series = b.series;
+  m.seriesIndex = b.seriesIndex;
+  m.language = b.language;
+  m.description = b.description;
+  return m;
+}
+
+namespace {
+
+struct OriginalRow {
+  BookMetadata meta;
+  QString sortTitle, sortAuthor, sortSeries;  // what a fresh import would have computed
+  QByteArray cover;
+  bool coverGenerated = false;
+};
+
+std::optional<OriginalRow> readOriginalRow(QSqlDatabase db, qint64 id) {
+  QSqlQuery q(db);
+  q.prepare(QStringLiteral(
+      "SELECT title, author, language, description, series, series_index, cover_blob, cover_generated, "
+      "sort_title, sort_author, sort_series FROM book_meta_original WHERE book_id = ?"));
+  q.addBindValue(id);
+  if (!q.exec() || !q.next()) {
+    return std::nullopt;
+  }
+  OriginalRow r;
+  r.meta.title = q.value(0).toString();
+  r.meta.author = q.value(1).toString();
+  r.meta.language = q.value(2).toString();
+  r.meta.description = q.value(3).toString();
+  r.meta.series = q.value(4).toString();
+  if (!q.value(5).isNull()) {
+    r.meta.seriesIndex = q.value(5).toDouble();
+  }
+  r.cover = q.value(6).toByteArray();
+  r.coverGenerated = q.value(7).toInt() != 0;
+  r.sortTitle = q.value(8).toString();
+  r.sortAuthor = q.value(9).toString();
+  r.sortSeries = q.value(10).toString();
+  return r;
+}
+
+}  // namespace
+
+bool Library::ensureOriginal(qint64 bookId) {
+  if (readOriginalRow(db(), bookId)) {
+    return true;
+  }
+  const auto b = book(bookId);
+  if (!b) {
+    return fail(QStringLiteral("no such book"));
+  }
+  OriginalRow row;
+  row.meta = metadataOf(*b);
+  row.sortTitle = b->sortTitle;
+  row.sortAuthor = b->sortAuthor;
+  row.sortSeries = b->sortSeries;
+  row.cover = cover(bookId);
+  row.coverGenerated = b->coverGenerated;
+  // The ePub is the authority for what the book itself says (the library may predate series support).
+  if (QFileInfo::exists(b->filePath)) {
+    if (auto epub = EpubBook::open(b->filePath)) {
+      const EpubMetadata& m = epub->metadata();
+      row.meta.title = m.title.isEmpty() ? b->title : m.title;  // no dc:title: the title chosen at import
+      row.meta.author = m.author();
+      row.meta.language = m.language;
+      row.meta.description = m.description;
+      row.meta.series = m.series;
+      row.meta.seriesIndex = m.seriesIndex;
+      row.sortTitle = sortKeyForTitle(row.meta.title);
+      row.sortAuthor = sortKeyForAuthor(m.authors.isEmpty() ? QString() : m.authors.first());
+      row.sortSeries = row.meta.series.isEmpty() ? QString() : sortKeyForTitle(row.meta.series);
+      QByteArray c = scaledCoverFromImageData(epub->coverData());
+      if (!c.isEmpty()) {
+        row.cover = c;
+        row.coverGenerated = false;
+      } else {
+        row.cover = generatedCoverTile(row.meta.title, row.meta.author);
+        row.coverGenerated = true;
+      }
+    }
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "INSERT INTO book_meta_original (book_id, title, author, language, description, series, series_index, "
+      "sort_title, sort_author, sort_series, cover_blob, cover_generated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"));
+  q.addBindValue(bookId);
+  q.addBindValue(txt(row.meta.title));
+  q.addBindValue(txt(row.meta.author));
+  q.addBindValue(txt(row.meta.language));
+  q.addBindValue(txt(row.meta.description));
+  q.addBindValue(txt(row.meta.series));
+  q.addBindValue(row.meta.seriesIndex ? QVariant(*row.meta.seriesIndex) : QVariant(QMetaType(QMetaType::Double)));
+  q.addBindValue(txt(row.sortTitle));
+  q.addBindValue(txt(row.sortAuthor));
+  q.addBindValue(txt(row.sortSeries));
+  q.addBindValue(row.cover);
+  q.addBindValue(row.coverGenerated ? 1 : 0);
+  return q.exec() || fail(q.lastError().text());
+}
+
+std::optional<BookMetadata> Library::originalMetadata(qint64 bookId) const {
+  if (const auto r = readOriginalRow(db(), bookId)) {
+    return r->meta;
+  }
+  const auto b = book(bookId);
+  if (!b) {
+    return std::nullopt;
+  }
+  BookMetadata m = metadataOf(*b);
+  if (QFileInfo::exists(b->filePath)) {
+    if (auto epub = EpubBook::open(b->filePath)) {
+      const EpubMetadata& em = epub->metadata();
+      m.title = em.title.isEmpty() ? b->title : em.title;
+      m.author = em.author();
+      m.language = em.language;
+      m.description = em.description;
+      m.series = em.series;
+      m.seriesIndex = em.seriesIndex;
+    }
+  }
+  return m;
+}
+
+QByteArray Library::originalCover(qint64 bookId) const {
+  if (const auto r = readOriginalRow(db(), bookId)) {
+    return r->cover;
+  }
+  return cover(bookId);  // never edited: the current cover is the book's own
+}
+
+void Library::refreshEditedFlag(qint64 bookId) {
+  const auto b = book(bookId);
+  const auto orig = readOriginalRow(db(), bookId);
+  if (!b || !orig) {
+    return;
+  }
+  const bool edited = !(metadataOf(*b) == orig->meta) || b->coverCustom;
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE books SET edited = ? WHERE id = ?"));
+  q.addBindValue(edited ? 1 : 0);
+  q.addBindValue(bookId);
+  q.exec();
+}
+
+bool Library::updateMetadata(qint64 bookId, const BookMetadata& in) {
+  const auto b = book(bookId);
+  if (!b) {
+    return fail(QStringLiteral("no such book"));
+  }
+  BookMetadata m = in;
+  m.title = m.title.simplified();
+  if (m.title.isEmpty()) {  // a book always has a title: the book's own
+    const auto own = originalMetadata(bookId);
+    m.title = own && !own->title.isEmpty() ? own->title : titleFromFileName(b->filePath);
+  }
+  // Authors may be typed one per line or separated by ';'. They are stored joined with ", ", like imported ones.
+  QString firstAuthor;
+  {
+    const QStringList parts = m.author.split(QRegularExpression(QStringLiteral("[;\\n]")), Qt::SkipEmptyParts);
+    if (parts.size() > 1 || m.author.contains(QLatin1Char(';')) || m.author.contains(QLatin1Char('\n'))) {
+      QStringList trimmed;
+      for (const QString& p : parts) {
+        if (!p.trimmed().isEmpty()) {
+          trimmed << p.simplified();
+        }
+      }
+      m.author = trimmed.join(QStringLiteral(", "));
+      firstAuthor = trimmed.isEmpty() ? QString() : trimmed.first();
+    } else {
+      m.author = m.author.simplified();
+      firstAuthor = m.author;
+    }
+  }
+  m.series = m.series.simplified();
+  if (m.series.isEmpty()) {
+    m.seriesIndex.reset();
+  }
+  m.language = m.language.trimmed();
+  m.description = m.description.trimmed();
+  if (metadataOf(*b) == m) {
+    return true;
+  }
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  if (!ensureOriginal(bookId)) {
+    return false;
+  }
+  const BookRecord& old = *b;
+  const QString sortTitle = m.title == old.title ? old.sortTitle : sortKeyForTitle(m.title);
+  const QString sortAuthor = m.author == old.author ? old.sortAuthor : sortKeyForAuthor(firstAuthor);
+  const QString sortSeries = m.series.isEmpty() ? QString() : (m.series == old.series ? old.sortSeries : sortKeyForTitle(m.series));
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "UPDATE books SET title = ?, sort_title = ?, author = ?, sort_author = ?, series = ?, sort_series = ?, "
+      "series_index = ?, language = ?, description = ? WHERE id = ?"));
+  q.addBindValue(txt(m.title));
+  q.addBindValue(txt(sortTitle));
+  q.addBindValue(txt(m.author));
+  q.addBindValue(txt(sortAuthor));
+  q.addBindValue(txt(m.series));
+  q.addBindValue(txt(sortSeries));
+  q.addBindValue(m.seriesIndex ? QVariant(*m.seriesIndex) : QVariant(QMetaType(QMetaType::Double)));
+  q.addBindValue(txt(m.language));
+  q.addBindValue(txt(m.description));
+  q.addBindValue(bookId);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  q.finish();
+  // A generated cover tile shows the title and author: keep it in step (a chosen or embedded cover is left alone).
+  if (old.coverGenerated && !old.coverCustom && (m.title != old.title || m.author != old.author)) {
+    QSqlQuery c(db());
+    c.prepare(QStringLiteral("UPDATE books SET cover_blob = ? WHERE id = ?"));
+    c.addBindValue(generatedCoverTile(m.title, m.author));
+    c.addBindValue(bookId);
+    c.exec();
+  }
+  // Search index: library search (title, author, series).
+  {
+    QSqlQuery d(db());
+    d.prepare(QStringLiteral("DELETE FROM books_fts WHERE rowid = ?"));
+    d.addBindValue(bookId);
+    d.exec();
+  }
+  if (!indexBook(bookId, m.title, m.author, m.series)) {
+    return false;
+  }
+  refreshEditedFlag(bookId);
+  return tx.commit() || fail(db().lastError().text());
+}
+
+bool Library::setBookTags(qint64 bookId, const QStringList& tagNames) {
+  QStringList wanted;
+  for (const QString& n : tagNames) {
+    const QString name = n.simplified();
+    if (!name.isEmpty() && !wanted.contains(name, Qt::CaseInsensitive)) {
+      wanted << name;
+    }
+  }
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  const QList<Collection> all = collections();
+  QList<qint64> keep;
+  for (const QString& name : std::as_const(wanted)) {
+    qint64 id = -1;
+    for (const Collection& c : all) {
+      if (c.kind == CollectionKind::Tag && c.name.compare(name, Qt::CaseInsensitive) == 0) {
+        id = c.id;
+      }
+    }
+    if (id < 0) {
+      id = createCollection(name, CollectionKind::Tag);
+    }
+    if (id < 0 || !addToCollection(bookId, id)) {
+      return false;
+    }
+    keep << id;
+  }
+  for (const Collection& c : collectionsForBook(bookId)) {
+    if (c.kind == CollectionKind::Tag && !keep.contains(c.id)) {
+      removeFromCollection(bookId, c.id);
+    }
+  }
+  return tx.commit() || fail(db().lastError().text());
+}
+
+int Library::bulkEdit(const QList<qint64>& bookIds, const BulkEdit& edit) {
+  Tx tx(db());
+  if (!tx.started()) {
+    fail(db().lastError().text());
+    return 0;
+  }
+  int changed = 0;
+  for (qint64 id : bookIds) {
+    const auto b = book(id);
+    if (!b) {
+      continue;
+    }
+    BookMetadata m = metadataOf(*b);
+    bool touched = false;
+    if (edit.author) {
+      m.author = *edit.author;
+      touched = true;
+    }
+    if (edit.series) {
+      m.series = *edit.series;
+      touched = true;
+    }
+    if (edit.language) {
+      m.language = *edit.language;
+      touched = true;
+    }
+    bool ok = !touched || updateMetadata(id, m);
+    if (!edit.addTags.isEmpty() || !edit.removeTags.isEmpty()) {
+      QStringList names;
+      for (const Collection& c : collectionsForBook(id)) {
+        if (c.kind == CollectionKind::Tag) {
+          names << c.name;
+        }
+      }
+      for (const QString& r : edit.removeTags) {
+        names.removeAll(r.simplified());
+      }
+      for (const QString& n : edit.addTags) {
+        if (!names.contains(n.simplified(), Qt::CaseInsensitive)) {
+          names << n;
+        }
+      }
+      ok = setBookTags(id, names) && ok;
+      touched = true;
+    }
+    if (ok && touched) {
+      ++changed;
+    }
+  }
+  if (!tx.commit()) {
+    fail(db().lastError().text());
+    return 0;
+  }
+  return changed;
+}
+
+bool Library::setCover(qint64 bookId, const QByteArray& imageData) {
+  const QByteArray scaled = scaledCoverFromImageData(imageData);
+  if (scaled.isEmpty()) {
+    return fail(QStringLiteral("not an image Qt can read"));
+  }
+  Tx tx(db());
+  if (!tx.started() || !ensureOriginal(bookId)) {
+    return false;
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE books SET cover_blob = ?, cover_generated = 0, cover_custom = 1, edited = 1 WHERE id = ?"));
+  q.addBindValue(scaled);
+  q.addBindValue(bookId);
+  if (!q.exec() || q.numRowsAffected() == 0) {
+    return fail(q.lastError().text().isEmpty() ? QStringLiteral("no such book") : q.lastError().text());
+  }
+  return tx.commit() || fail(db().lastError().text());
+}
+
+bool Library::resetCover(qint64 bookId) {
+  const auto orig = readOriginalRow(db(), bookId);
+  if (!orig) {
+    return book(bookId).has_value();  // never edited: still the book's own cover
+  }
+  Tx tx(db());
+  if (!tx.started()) {
+    return false;
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE books SET cover_blob = ?, cover_generated = ?, cover_custom = 0 WHERE id = ?"));
+  q.addBindValue(orig->cover);
+  q.addBindValue(orig->coverGenerated ? 1 : 0);
+  q.addBindValue(bookId);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  q.finish();
+  refreshEditedFlag(bookId);
+  return tx.commit() || fail(db().lastError().text());
+}
+
+bool Library::resetMetadata(qint64 bookId) {
+  const auto orig = readOriginalRow(db(), bookId);
+  if (!orig) {
+    return book(bookId).has_value();  // never edited
+  }
+  if (!resetCover(bookId)) {
+    return false;
+  }
+  // Writing the original values back through updateMetadata keeps sort keys and the index consistent;
+  // the original row stays (it is the book's own data and costs nothing), and the edited flag clears.
+  BookMetadata m = orig->meta;
+  const auto b = book(bookId);
+  if (!b) {
+    return false;
+  }
+  if (!updateMetadata(bookId, m)) {
+    return false;
+  }
+  // updateMetadata() may have recomputed sort keys from the (possibly multi-author) string: that is the
+  // same rule the importer uses, so the book is back to exactly what a fresh import would give.
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "UPDATE books SET edited = 0, cover_custom = 0, sort_title = ?, sort_author = ?, sort_series = ? WHERE id = ?"));
+  q.addBindValue(txt(orig->sortTitle));
+  q.addBindValue(txt(orig->sortAuthor));
+  q.addBindValue(txt(orig->sortSeries));
+  q.addBindValue(bookId);
+  return q.exec() || fail(q.lastError().text());
+}
+
+QList<NameCount> Library::authors() const {
+  QList<NameCount> out;
+  QSqlQuery q(db());
+  if (!q.exec(QStringLiteral("SELECT author, COUNT(*), MIN(sort_author) FROM books WHERE author <> '' "
+                             "GROUP BY author ORDER BY MIN(sort_author) COLLATE NOCASE, author COLLATE NOCASE"))) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    out.append({q.value(0).toString(), q.value(1).toInt()});
+  }
+  return out;
+}
+
+QList<NameCount> Library::seriesList() const {
+  QList<NameCount> out;
+  QSqlQuery q(db());
+  if (!q.exec(QStringLiteral("SELECT series, COUNT(*) FROM books WHERE series <> '' "
+                             "GROUP BY series ORDER BY MIN(sort_series) COLLATE NOCASE, series COLLATE NOCASE"))) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    out.append({q.value(0).toString(), q.value(1).toInt()});
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- listing / search
@@ -694,8 +1158,18 @@ QList<BookRecord> Library::listBooks(const ListOptions& o) const {
   if (o.collectionId) {
     sql += QStringLiteral(" JOIN book_collections bc ON bc.book_id = b.id AND bc.collection_id = :cid");
   }
+  QStringList where;
   if (!o.includeMissing) {
-    sql += QStringLiteral(" WHERE b.missing = 0");
+    where << QStringLiteral("b.missing = 0");
+  }
+  if (!o.author.isEmpty()) {
+    where << QStringLiteral("b.author = :author");
+  }
+  if (!o.series.isEmpty()) {
+    where << QStringLiteral("b.series = :series");
+  }
+  if (!where.isEmpty()) {
+    sql += QStringLiteral(" WHERE ") + where.join(QStringLiteral(" AND "));
   }
   SortField sort = o.sort;
   if (sort == SortField::Relevance && !searching) {
@@ -709,6 +1183,11 @@ QList<BookRecord> Library::listBooks(const ListOptions& o) const {
       // Books without an author always sort last.
       sql += QStringLiteral(" ORDER BY (b.sort_author = '') ASC, b.sort_author COLLATE NOCASE %1, "
                             "b.sort_title COLLATE NOCASE ASC, b.id ASC").arg(dir);
+      break;
+    case SortField::Series:
+      // Books without a series sort last; within a series by its number, then title.
+      sql += QStringLiteral(" ORDER BY (b.series = '') ASC, b.sort_series COLLATE NOCASE %1, "
+                            "IFNULL(b.series_index, 1e9) %1, b.sort_title COLLATE NOCASE ASC, b.id ASC").arg(dir);
       break;
     case SortField::DateAdded:
       sql += QStringLiteral(" ORDER BY b.added_at %1, b.id %1").arg(dir);
@@ -728,6 +1207,12 @@ QList<BookRecord> Library::listBooks(const ListOptions& o) const {
   }
   if (o.collectionId) {
     q.bindValue(QStringLiteral(":cid"), *o.collectionId);
+  }
+  if (!o.author.isEmpty()) {
+    q.bindValue(QStringLiteral(":author"), o.author);
+  }
+  if (!o.series.isEmpty()) {
+    q.bindValue(QStringLiteral(":series"), o.series);
   }
   q.bindValue(QStringLiteral(":limit"), o.limit);
   q.bindValue(QStringLiteral(":offset"), o.offset);

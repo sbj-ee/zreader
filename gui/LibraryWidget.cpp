@@ -1,6 +1,7 @@
 #include "LibraryWidget.hpp"
 
 #include "CoverDelegate.hpp"
+#include "MetadataDialog.hpp"
 
 #include <QAction>
 #include <QDesktopServices>
@@ -9,14 +10,17 @@
 #include <QDropEvent>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QItemSelection>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListView>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QTableView>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -186,6 +190,7 @@ void LibraryWidget::buildUi() {
   table_->horizontalHeader()->setStretchLastSection(false);
   table_->horizontalHeader()->setSectionResizeMode(BookListModel::TitleColumn, QHeaderView::Stretch);
   table_->horizontalHeader()->setSectionResizeMode(BookListModel::AuthorColumn, QHeaderView::ResizeToContents);
+  table_->horizontalHeader()->setSectionResizeMode(BookListModel::SeriesColumn, QHeaderView::ResizeToContents);
   table_->horizontalHeader()->setSectionResizeMode(BookListModel::AddedColumn, QHeaderView::ResizeToContents);
   table_->horizontalHeader()->setSectionResizeMode(BookListModel::LastOpenedColumn, QHeaderView::ResizeToContents);
   table_->horizontalHeader()->setSectionResizeMode(BookListModel::ProgressColumn, QHeaderView::ResizeToContents);
@@ -193,7 +198,10 @@ void LibraryWidget::buildUi() {
   table_->setDragEnabled(true);
   table_->setDragDropMode(QAbstractItemView::DragOnly);
   table_->setContextMenuPolicy(Qt::CustomContextMenu);
-  table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  // Inline editing of title / author / series in the list: F2, or click an already selected cell (a double click
+  // still opens the book).
+  model_->setEditable(true);
+  table_->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
   viewStack_->addWidget(table_);
 
   emptyLabel_ = new QLabel(contentStack_);
@@ -240,6 +248,11 @@ void LibraryWidget::buildUi() {
   });
 
   connect(model_, &QAbstractItemModel::modelReset, this, [this] { updateShelfAndEmptyState(); });
+  // An inline edit: the order, sidebar groups and Continue Reading shelf may change, so refresh once the
+  // editor has closed.
+  connect(model_, &BookListModel::bookEdited, this, [this](qint64) {
+    QTimer::singleShot(0, this, [this] { afterMetadataEdited(); });
+  });
   // Keep the sort indicator in step when the sort is changed from the toolbar.
   connect(table_->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this, [this](int, Qt::SortOrder) {});
   setViewMode(ViewMode::Grid);
@@ -264,6 +277,8 @@ void LibraryWidget::setSort(SortField field, Qt::SortOrder order) {
         return BookListModel::TitleColumn;
       case SortField::Author:
         return BookListModel::AuthorColumn;
+      case SortField::Series:
+        return BookListModel::SeriesColumn;
       case SortField::DateAdded:
         return BookListModel::AddedColumn;
       case SortField::LastOpened:
@@ -279,10 +294,24 @@ void LibraryWidget::setSort(SortField field, Qt::SortOrder order) {
 }
 
 void LibraryWidget::reload() {
+  // A reload resets the model, which drops the selection: keep the same books selected (an edit should not
+  // make you pick them again).
+  const QList<qint64> keep = selectedBookIds();
   model_->reload();
   shelfModel_->reload();
   rebuildSidebar();
   updateShelfAndEmptyState();
+  if (!keep.isEmpty()) {
+    QAbstractItemView* view = mode_ == ViewMode::Grid ? static_cast<QAbstractItemView*>(grid_)
+                                                      : static_cast<QAbstractItemView*>(table_);
+    QItemSelection sel;
+    for (int r = 0; r < model_->rowCount(); ++r) {
+      if (keep.contains(model_->bookIdAt(model_->index(r, 0)))) {
+        sel.select(model_->index(r, 0), model_->index(r, model_->columnCount() - 1));
+      }
+    }
+    view->selectionModel()->select(sel, QItemSelectionModel::ClearAndSelect);
+  }
 }
 
 bool LibraryWidget::shelfVisible() const { return !shelfBox_->isHidden(); }
@@ -316,9 +345,19 @@ void LibraryWidget::rebuildSidebar() {
   // Remember the selection.
   int keepKind = SidebarTree::AllBooks;
   qint64 keepId = -1;
+  QString keepName;
   if (auto* cur = sidebar_->currentItem()) {
     keepKind = cur->data(0, SidebarTree::KindRole).toInt();
     keepId = cur->data(0, SidebarTree::CollectionIdRole).toLongLong();
+    keepName = cur->data(0, SidebarTree::NameRole).toString();
+  }
+  bool authorsOpen = false;
+  bool seriesOpen = false;
+  for (int i = 0; i < sidebar_->topLevelItemCount(); ++i) {
+    const auto* top = sidebar_->topLevelItem(i);
+    const int k = top->data(0, SidebarTree::KindRole).toInt();
+    authorsOpen = authorsOpen || (k == SidebarTree::AuthorsHeader && top->isExpanded());
+    seriesOpen = seriesOpen || (k == SidebarTree::SeriesHeader && top->isExpanded());
   }
   sidebar_->clear();
   QTreeWidgetItem* selectItem = nullptr;
@@ -351,6 +390,40 @@ void LibraryWidget::rebuildSidebar() {
     }
   }
   header->setExpanded(true);
+
+  // Authors and Series: groups of the books' own (possibly edited) metadata. Collapsed until opened.
+  auto groupHeader = [&](const QString& title, int headerKind, const QString& key) {
+    auto* h = new QTreeWidgetItem(sidebar_, QStringList{title});
+    h->setData(0, SidebarTree::KindRole, headerKind);
+    QFont f = h->font(0);
+    f.setBold(true);
+    h->setFont(0, f);
+    h->setFlags(Qt::ItemIsEnabled);
+    h->setData(0, SidebarTree::NameRole, key);
+    return h;
+  };
+  auto* authorsHeader = groupHeader(tr("Authors"), SidebarTree::AuthorsHeader, QStringLiteral("authors"));
+  for (const NameCount& a : library_->authors()) {
+    auto* item = new QTreeWidgetItem(authorsHeader, QStringList{QStringLiteral("%1  (%2)").arg(a.name).arg(a.count)});
+    item->setData(0, SidebarTree::KindRole, SidebarTree::AuthorItem);
+    item->setData(0, SidebarTree::NameRole, a.name);
+    item->setToolTip(0, tr("Books by %1").arg(a.name));
+    if (keepKind == SidebarTree::AuthorItem && keepName == a.name) {
+      selectItem = item;
+    }
+  }
+  auto* seriesHeader = groupHeader(tr("Series"), SidebarTree::SeriesHeader, QStringLiteral("series"));
+  for (const NameCount& a : library_->seriesList()) {
+    auto* item = new QTreeWidgetItem(seriesHeader, QStringList{QStringLiteral("%1  (%2)").arg(a.name).arg(a.count)});
+    item->setData(0, SidebarTree::KindRole, SidebarTree::SeriesItem);
+    item->setData(0, SidebarTree::NameRole, a.name);
+    item->setToolTip(0, tr("Series: %1").arg(a.name));
+    if (keepKind == SidebarTree::SeriesItem && keepName == a.name) {
+      selectItem = item;
+    }
+  }
+  authorsHeader->setExpanded(authorsOpen || keepKind == SidebarTree::AuthorItem);
+  seriesHeader->setExpanded(seriesOpen || keepKind == SidebarTree::SeriesItem);
   if (!selectItem) {
     selectItem = all;  // the selected collection was deleted
   }
@@ -366,15 +439,27 @@ void LibraryWidget::applySidebarSelection() {
   switch (kind) {
     case SidebarTree::ContinueReading:
       model_->setCollection(std::nullopt);
+      model_->setAuthorFilter(QString());
+      model_->setSeriesFilter(QString());
       model_->setContinueReadingMode(true);
       break;
     case SidebarTree::CollectionItem:
       model_->setContinueReadingMode(false);
       model_->setCollection(cur->data(0, SidebarTree::CollectionIdRole).toLongLong());
       break;
+    case SidebarTree::AuthorItem:
+      model_->setContinueReadingMode(false);
+      model_->setAuthorFilter(cur->data(0, SidebarTree::NameRole).toString());
+      break;
+    case SidebarTree::SeriesItem:
+      model_->setContinueReadingMode(false);
+      model_->setSeriesFilter(cur->data(0, SidebarTree::NameRole).toString());
+      break;
     default:
       model_->setContinueReadingMode(false);
       model_->setCollection(std::nullopt);
+      model_->setAuthorFilter(QString());
+      model_->setSeriesFilter(QString());
       break;
   }
   updateShelfAndEmptyState();
@@ -408,6 +493,84 @@ void LibraryWidget::showCollection(qint64 collectionId) {
     }
     ++it;
   }
+}
+
+void LibraryWidget::selectSidebarItem(int kind, const QString& name) {
+  QTreeWidgetItemIterator it(sidebar_);
+  while (*it) {
+    if ((*it)->data(0, SidebarTree::KindRole).toInt() == kind &&
+        (*it)->data(0, SidebarTree::NameRole).toString() == name) {
+      if ((*it)->parent()) {
+        (*it)->parent()->setExpanded(true);
+      }
+      sidebar_->setCurrentItem(*it);
+      return;
+    }
+    ++it;
+  }
+}
+
+void LibraryWidget::showAuthor(const QString& author) { selectSidebarItem(SidebarTree::AuthorItem, author); }
+void LibraryWidget::showSeries(const QString& series) { selectSidebarItem(SidebarTree::SeriesItem, series); }
+
+void LibraryWidget::afterMetadataEdited() {
+  reload();
+  emit libraryEdited();
+}
+
+bool LibraryWidget::editMetadata(const QList<qint64>& bookIds) {
+  if (bookIds.isEmpty()) {
+    return false;
+  }
+  MetadataDialog dlg(library_, bookIds, this);
+  if (dlg.exec() != QDialog::Accepted) {
+    return false;
+  }
+  afterMetadataEdited();
+  emit statusMessage(bookIds.size() == 1 ? tr("Metadata saved.") : tr("Metadata changed for %n books.", nullptr, int(dlg.changedCount())));
+  return true;
+}
+
+bool LibraryWidget::resetMetadata(const QList<qint64>& bookIds, bool askConfirmation) {
+  QList<qint64> edited;
+  for (qint64 id : bookIds) {
+    const auto b = library_->book(id);
+    if (b && b->edited) {
+      edited << id;
+    }
+  }
+  if (edited.isEmpty()) {
+    return false;
+  }
+  if (askConfirmation && !qEnvironmentVariableIsSet("ZREADER_NO_DIALOGS")) {
+    const auto a = QMessageBox::question(
+        this, tr("Reset metadata"),
+        tr("Put back the title, authors, series, language, description and cover the book itself has for %n book(s)? "
+           "Tags and shelves are kept.", nullptr, int(edited.size())),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (a != QMessageBox::Yes) {
+      return false;
+    }
+  }
+  bool ok = true;
+  for (qint64 id : std::as_const(edited)) {
+    ok = library_->resetMetadata(id) && ok;
+  }
+  afterMetadataEdited();
+  return ok;
+}
+
+bool LibraryWidget::editCell(qint64 bookId, int column) {
+  setViewMode(ViewMode::List);
+  for (int r = 0; r < model_->rowCount(); ++r) {
+    const QModelIndex idx = model_->index(r, column);
+    if (model_->bookIdAt(idx) == bookId) {
+      table_->setCurrentIndex(idx);
+      table_->edit(idx);
+      return table_->indexWidget(idx) != nullptr;
+    }
+  }
+  return false;
 }
 
 QList<qint64> LibraryWidget::selectedBookIds() const {
@@ -530,6 +693,21 @@ std::unique_ptr<QMenu> LibraryWidget::bookContextMenu(const QList<qint64>& ids, 
   QAction* showFile = menu->addAction(tr("Show File in Folder"));
   showFile->setEnabled(ids.size() == 1);
   connect(showFile, &QAction::triggered, this, [this, ids] { showFileInFolder(ids.first()); });
+  menu->addSeparator();
+  QAction* editMeta = menu->addAction(ids.size() == 1 ? tr("Edit Metadata…")
+                                                      : tr("Edit Metadata for %n Books…", nullptr, int(ids.size())));
+  editMeta->setObjectName(QStringLiteral("editMetadataAction"));
+  connect(editMeta, &QAction::triggered, this, [this, ids] { editMetadata(ids); });
+  bool anyEdited = false;
+  for (qint64 id : ids) {
+    const auto b = library_->book(id);
+    anyEdited = anyEdited || (b && b->edited);
+  }
+  if (anyEdited) {
+    QAction* resetMeta = menu->addAction(tr("Reset to Book's Own Metadata…"));
+    resetMeta->setObjectName(QStringLiteral("resetMetadataAction"));
+    connect(resetMeta, &QAction::triggered, this, [this, ids] { resetMetadata(ids, true); });
+  }
   menu->addSeparator();
 
   QMenu* addMenu = menu->addMenu(tr("Add to collection"));

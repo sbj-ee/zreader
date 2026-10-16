@@ -97,6 +97,36 @@ const QList<Migration>& libraryMigrations() {
                   " body, scope, spine_href UNINDEXED, spine_index UNINDEXED, char_offset UNINDEXED,"
                   " tokenize = 'unicode61 remove_diacritics 2')"),
           }},
+      // Version 2: series, edited metadata. `edited` marks a book whose metadata differs from what its ePub
+      // says; book_meta_original holds the ePub's own values (taken from the file when the first edit is made),
+      // so "reset to the book's metadata" always works. books_fts gains the series column (rebuilt in place).
+      {2, {
+              QStringLiteral("ALTER TABLE books ADD COLUMN series TEXT NOT NULL DEFAULT ''"),
+              QStringLiteral("ALTER TABLE books ADD COLUMN sort_series TEXT NOT NULL DEFAULT ''"),
+              QStringLiteral("ALTER TABLE books ADD COLUMN series_index REAL"),
+              QStringLiteral("ALTER TABLE books ADD COLUMN edited INTEGER NOT NULL DEFAULT 0"),
+              QStringLiteral("ALTER TABLE books ADD COLUMN cover_custom INTEGER NOT NULL DEFAULT 0"),
+              QStringLiteral("CREATE INDEX idx_books_sort_series ON books(sort_series)"),
+              QStringLiteral(
+                  "CREATE TABLE book_meta_original ("
+                  " book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,"
+                  " title TEXT NOT NULL,"
+                  " author TEXT NOT NULL,"
+                  " language TEXT NOT NULL DEFAULT '',"
+                  " description TEXT NOT NULL DEFAULT '',"
+                  " series TEXT NOT NULL DEFAULT '',"
+                  " series_index REAL,"
+                  " sort_title TEXT NOT NULL DEFAULT '',"
+                  " sort_author TEXT NOT NULL DEFAULT '',"
+                  " sort_series TEXT NOT NULL DEFAULT '',"
+                  " cover_blob BLOB,"
+                  " cover_generated INTEGER NOT NULL DEFAULT 0)"),
+              QStringLiteral("DROP TABLE books_fts"),
+              QStringLiteral(
+                  "CREATE VIRTUAL TABLE books_fts USING fts5("
+                  " title, author, series, tokenize = 'unicode61 remove_diacritics 2')"),
+              QStringLiteral("INSERT INTO books_fts (rowid, title, author, series) SELECT id, title, author, series FROM books"),
+          }},
   };
   return migrations;
 }

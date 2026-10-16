@@ -2,9 +2,21 @@
 #include "EpubFixture.hpp"
 #include "LibraryService.hpp"
 #include "LibraryWidget.hpp"
+#include "MetadataDialog.hpp"
 #include "WatchFoldersDialog.hpp"
 
 #include <QApplication>
+#include <QBuffer>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QPlainTextEdit>
+#include <QTableView>
+#include <QTimer>
 #include <QListView>
 #include <QMimeData>
 #include <QPushButton>
@@ -269,6 +281,369 @@ class TstGuiLibrary : public QObject {
     QTest::mouseClick(dlg.findChildren<QPushButton*>().at(1), Qt::LeftButton);  // Remove
     QCOMPARE(dlg.table()->rowCount(), before);
   }
+
+  // ---- metadata editing ----
+ private:
+  struct EditFx {
+    QString dir;
+    std::unique_ptr<Library> lib;
+    QList<qint64> ids;  // Delta (Dan Dull, series Dawn #2), Echo (Dan Dull, series Dawn #1), Foxtrot (Eve Even, none)
+  };
+  int editSeq_ = 0;
+  EditFx makeEditFx() {
+    EditFx f;
+    f.dir = dir_.filePath(QStringLiteral("edit-%1").arg(++editSeq_));
+    const QString srcDir = f.dir + QStringLiteral("/src");
+    QDir().mkpath(srcDir);
+    Library::Options o;
+    o.dbPath = f.dir + QStringLiteral("/library.db");
+    o.booksDir = f.dir + QStringLiteral("/books");
+    f.lib = std::make_unique<Library>(o);
+    if (!f.lib->open()) {
+      qFatal("cannot open the edit library");
+    }
+    struct Row { const char* title; const char* author; const char* series; const char* index; };
+    const Row rows[] = {{"Delta Dawn", "Dan Dull", "Dawn", "2"}, {"Echo Dawn", "Dan Dull", "Dawn", "1"}, {"Foxtrot Night", "Eve Even", "", ""}};
+    for (const Row& r : rows) {
+      QString meta;
+      if (*r.series) {
+        meta = QStringLiteral("<meta name=\"calibre:series\" content=\"%1\"/><meta name=\"calibre:series_index\" content=\"%2\"/>")
+                   .arg(QString::fromLatin1(r.series), QString::fromLatin1(r.index));
+      }
+      const QString p = writeSimpleEpub(srcDir, QStringLiteral("e%1.epub").arg(f.ids.size()), QString::fromLatin1(r.title),
+                                        QString::fromLatin1(r.author), {QStringLiteral("Body of %1.").arg(QString::fromLatin1(r.title))},
+                                        false, meta);
+      const ImportResult res = f.lib->importBook(p);
+      if (!res.ok()) {
+        qFatal("cannot import");
+      }
+      f.ids << res.bookId;
+    }
+    return f;
+  }
+  static int rowOf(const BookListModel& m, qint64 id) {
+    for (int r = 0; r < m.rowCount(); ++r) {
+      if (m.bookIdAt(m.index(r, 0)) == id) {
+        return r;
+      }
+    }
+    return -1;
+  }
+  static void closeDialogSoon(const std::function<void(MetadataDialog*)>& act) {
+    QTimer::singleShot(50, [act] {
+      for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* d = qobject_cast<MetadataDialog*>(w); d && d->isVisible()) {
+          act(d);
+          return;
+        }
+      }
+      qWarning("no metadata dialog was shown");
+    });
+  }
+
+ private slots:
+  void modelEditsTitleAuthorSeriesInline() {
+    EditFx f = makeEditFx();
+    BookListModel m(f.lib.get());
+    m.reload();
+    QCOMPARE(m.columnCount(), int(BookListModel::ColumnCount));
+    QVERIFY(BookListModel::SeriesColumn < BookListModel::ColumnCount);
+    const int row = rowOf(m, f.ids[0]);
+    QVERIFY(row >= 0);
+    // Not editable until asked to (the grid, the Continue Reading shelf).
+    QVERIFY(!(m.flags(m.index(row, BookListModel::TitleColumn)) & Qt::ItemIsEditable));
+    m.setEditable(true);
+    QVERIFY(m.flags(m.index(row, BookListModel::TitleColumn)) & Qt::ItemIsEditable);
+    QVERIFY(m.flags(m.index(row, BookListModel::AuthorColumn)) & Qt::ItemIsEditable);
+    QVERIFY(m.flags(m.index(row, BookListModel::SeriesColumn)) & Qt::ItemIsEditable);
+    QVERIFY(!(m.flags(m.index(row, BookListModel::ProgressColumn)) & Qt::ItemIsEditable));
+    QVERIFY(!(m.flags(m.index(row, BookListModel::AddedColumn)) & Qt::ItemIsEditable));
+    // The series cell reads "Dawn #2" but edits as "Dawn".
+    QCOMPARE(m.data(m.index(row, BookListModel::SeriesColumn), Qt::DisplayRole).toString(), QStringLiteral("Dawn #2"));
+    QCOMPARE(m.data(m.index(row, BookListModel::SeriesColumn), Qt::EditRole).toString(), QStringLiteral("Dawn"));
+    QCOMPARE(m.data(m.index(row, BookListModel::TitleColumn), Qt::EditRole).toString(), QStringLiteral("Delta Dawn"));
+
+    QSignalSpy edited(&m, &BookListModel::bookEdited);
+    QVERIFY(m.setData(m.index(row, BookListModel::TitleColumn), QStringLiteral("Delta Dusk")));
+    QCOMPARE(edited.size(), 1);
+    QCOMPARE(edited.first().first().toLongLong(), f.ids[0]);
+    QCOMPARE(f.lib->book(f.ids[0])->title, QStringLiteral("Delta Dusk"));
+    QVERIFY(f.lib->book(f.ids[0])->edited);
+    QVERIFY(m.data(m.index(row, BookListModel::TitleColumn), Qt::ToolTipRole).toString().contains(QStringLiteral("edited")));
+    QVERIFY(m.data(m.index(row, 0), BookListModel::EditedRole).toBool());
+    QVERIFY(m.setData(m.index(row, BookListModel::AuthorColumn), QStringLiteral("Dina Dune")));
+    QCOMPARE(f.lib->book(f.ids[0])->author, QStringLiteral("Dina Dune"));
+    QVERIFY(m.setData(m.index(row, BookListModel::SeriesColumn), QStringLiteral("Dusk")));
+    QCOMPARE(f.lib->book(f.ids[0])->series, QStringLiteral("Dusk"));
+    QCOMPARE(f.lib->book(f.ids[0])->seriesIndex.value_or(-1), 2.0);  // the number stays
+    // A blank title is refused; a blank series clears it.
+    QVERIFY(!m.setData(m.index(row, BookListModel::TitleColumn), QStringLiteral("   ")));
+    QCOMPARE(f.lib->book(f.ids[0])->title, QStringLiteral("Delta Dusk"));
+    QVERIFY(m.setData(m.index(row, BookListModel::SeriesColumn), QString()));
+    QVERIFY(f.lib->book(f.ids[0])->series.isEmpty());
+    // Unchanged text is not an edit.
+    edited.clear();
+    QVERIFY(m.setData(m.index(row, BookListModel::TitleColumn), QStringLiteral("Delta Dusk")));
+    QCOMPARE(edited.size(), 0);
+    // Fields other than title/author/series are not writable.
+    QVERIFY(!m.setData(m.index(row, BookListModel::ProgressColumn), QStringLiteral("50")));
+  }
+
+  void modelFiltersByAuthorAndSeriesAndSortsBySeries() {
+    EditFx f = makeEditFx();
+    BookListModel m(f.lib.get());
+    m.reload();
+    QCOMPARE(m.rowCount(), 3);
+    m.setSeriesFilter(QStringLiteral("Dawn"));
+    QCOMPARE(m.rowCount(), 2);
+    m.setAuthorFilter(QStringLiteral("Eve Even"));  // replaces the series filter
+    QCOMPARE(m.rowCount(), 1);
+    QCOMPARE(m.data(m.index(0, BookListModel::TitleColumn), Qt::DisplayRole).toString(), QStringLiteral("Foxtrot Night"));
+    QVERIFY(m.seriesFilter().isEmpty());
+    m.setAuthorFilter(QString());
+    QCOMPARE(m.rowCount(), 3);
+    m.setCollection(std::nullopt);
+    m.sort(BookListModel::SeriesColumn, Qt::AscendingOrder);
+    QCOMPARE(m.sortField(), SortField::Series);
+    QCOMPARE(m.data(m.index(0, BookListModel::TitleColumn), Qt::DisplayRole).toString(), QStringLiteral("Echo Dawn"));  // #1
+    QCOMPARE(m.data(m.index(1, BookListModel::TitleColumn), Qt::DisplayRole).toString(), QStringLiteral("Delta Dawn"));  // #2
+    QCOMPARE(m.data(m.index(2, BookListModel::TitleColumn), Qt::DisplayRole).toString(), QStringLiteral("Foxtrot Night"));
+    // A search by the series name finds its books.
+    m.setSearch(QStringLiteral("Dawn"));
+    QCOMPARE(m.rowCount(), 2);
+  }
+
+  void metadataDialogEditsOneBook() {
+    EditFx f = makeEditFx();
+    const qint64 id = f.ids[2];
+    const qint64 shelf = f.lib->createCollection(QStringLiteral("Winter"), CollectionKind::Shelf);
+    QVERIFY(f.lib->setBookTags(id, {QStringLiteral("old-tag")}));
+    MetadataDialog dlg(f.lib.get(), {id});
+    QVERIFY(!dlg.isBulk());
+    QCOMPARE(dlg.titleEdit()->text(), QStringLiteral("Foxtrot Night"));
+    QCOMPARE(dlg.authorEdit()->text(), QStringLiteral("Eve Even"));
+    QVERIFY(dlg.seriesEdit()->text().isEmpty());
+    QCOMPARE(dlg.seriesIndexSpin()->value(), 0.0);
+    QCOMPARE(dlg.tagsEdit()->text(), QStringLiteral("old-tag"));
+    QCOMPARE(dlg.shelfList()->count(), 1);
+    QCOMPARE(dlg.shelfList()->item(0)->checkState(), Qt::Unchecked);
+    QVERIFY(dlg.editedNote()->text().contains(QStringLiteral("matches")));
+    QVERIFY(!dlg.coverLabel()->pixmap(Qt::ReturnByValue).isNull());  // the generated tile
+
+    dlg.titleEdit()->setText(QStringLiteral("Foxtrot Dawn"));
+    QVERIFY(dlg.findChildren<QLabel*>().at(0)->font().bold());  // the Title label is marked as edited
+    dlg.authorEdit()->setText(QStringLiteral("Eve Even; Fay Fine"));
+    dlg.seriesEdit()->setText(QStringLiteral("Night Cycle"));
+    dlg.seriesIndexSpin()->setValue(3.5);
+    dlg.languageEdit()->setText(QStringLiteral("fr"));
+    dlg.descriptionEdit()->setPlainText(QStringLiteral("Hand-written blurb."));
+    dlg.tagsEdit()->setText(QStringLiteral(" fresh,  to-read , fresh"));
+    dlg.shelfList()->item(0)->setCheckState(Qt::Checked);
+    QVERIFY(dlg.editedNote()->text().contains(QStringLiteral("bold")));
+    // The cover: choose a file.
+    const QString png = dir_.filePath(QStringLiteral("cover.png"));
+    QVERIFY(QImage(200, 300, QImage::Format_RGB32).save(png));
+    QVERIFY(dlg.chooseCoverFile(png));
+    QVERIFY(!dlg.chooseCoverFile(dir_.filePath(QStringLiteral("missing.png"))));
+    QByteArray before = f.lib->cover(id);
+    dlg.accept();
+    QCOMPARE(dlg.result(), int(QDialog::Accepted));
+
+    const auto b = *f.lib->book(id);
+    QCOMPARE(b.title, QStringLiteral("Foxtrot Dawn"));
+    QCOMPARE(b.author, QStringLiteral("Eve Even, Fay Fine"));
+    QCOMPARE(b.series, QStringLiteral("Night Cycle"));
+    QCOMPARE(b.seriesIndex.value_or(-1), 3.5);
+    QCOMPARE(b.language, QStringLiteral("fr"));
+    QCOMPARE(b.description, QStringLiteral("Hand-written blurb."));
+    QVERIFY(b.coverCustom);
+    QVERIFY(f.lib->cover(id) != before);
+    QStringList names;
+    for (const Collection& c : f.lib->collectionsForBook(id)) {
+      names << c.name;
+    }
+    names.sort();
+    QCOMPARE(names, (QStringList{"Winter", "fresh", "to-read"}));  // old-tag removed, no duplicate "fresh"
+    Q_UNUSED(shelf)
+
+    // Re-open: the edited fields are marked, the book's own value is in the tooltip; reset brings it back.
+    MetadataDialog again(f.lib.get(), {id});
+    QCOMPARE(again.titleEdit()->text(), QStringLiteral("Foxtrot Dawn"));
+    const auto labels = again.findChildren<QLabel*>();
+    QVERIFY(labels.at(0)->font().bold());
+    QVERIFY(labels.at(0)->toolTip().contains(QStringLiteral("Foxtrot Night")));
+    QVERIFY(again.useBookCoverButton()->isEnabled());
+    again.resetToBooksOwnMetadata();
+    QCOMPARE(again.titleEdit()->text(), QStringLiteral("Foxtrot Night"));
+    QCOMPARE(again.authorEdit()->text(), QStringLiteral("Eve Even"));
+    QVERIFY(again.seriesEdit()->text().isEmpty());
+    QVERIFY(!labels.at(0)->font().bold());
+    // Nothing is written before OK.
+    QCOMPARE(f.lib->book(id)->title, QStringLiteral("Foxtrot Dawn"));
+    again.accept();
+    QCOMPARE(f.lib->book(id)->title, QStringLiteral("Foxtrot Night"));
+    QVERIFY(!f.lib->book(id)->edited);
+    QVERIFY(!f.lib->book(id)->coverCustom);
+    QCOMPARE(f.lib->cover(id), before.isEmpty() ? QByteArray() : f.lib->originalCover(id));
+    QCOMPARE(f.lib->collectionsForBook(id).size(), 3);  // tags and shelves are not reset
+  }
+
+  void metadataDialogCancelWritesNothing() {
+    EditFx f = makeEditFx();
+    MetadataDialog dlg(f.lib.get(), {f.ids[0]});
+    dlg.titleEdit()->setText(QStringLiteral("Should Not Stick"));
+    dlg.reject();
+    QCOMPARE(f.lib->book(f.ids[0])->title, QStringLiteral("Delta Dawn"));
+    QVERIFY(!f.lib->book(f.ids[0])->edited);
+  }
+
+  void metadataDialogUseBooksOwnCoverOnly() {
+    EditFx f = makeEditFx();
+    const qint64 id = f.ids[0];
+    const QByteArray own = f.lib->cover(id);
+    QVERIFY(f.lib->setCover(id, QByteArray()) == false);
+    QImage img(120, 180, QImage::Format_RGB32);
+    img.fill(Qt::red);
+    QByteArray png;
+    QBuffer buf(&png);
+    buf.open(QIODevice::WriteOnly);
+    img.save(&buf, "PNG");
+    QVERIFY(f.lib->setCover(id, png));
+    QVERIFY(f.lib->cover(id) != own);
+    MetadataDialog dlg(f.lib.get(), {id});
+    QVERIFY(dlg.useBookCoverButton()->isEnabled());
+    dlg.useBooksOwnCover();
+    dlg.accept();
+    QCOMPARE(f.lib->cover(id), own);
+    QVERIFY(!f.lib->book(id)->edited);
+  }
+
+  void metadataDialogBulkEdit() {
+    EditFx f = makeEditFx();
+    MetadataDialog dlg(f.lib.get(), {f.ids[0], f.ids[2]});
+    QVERIFY(dlg.isBulk());
+    QVERIFY(!dlg.bulkAuthorEdit()->isEnabled());  // untouched fields stay off
+    dlg.setAuthorCheck()->setChecked(true);
+    QVERIFY(dlg.bulkAuthorEdit()->isEnabled());
+    dlg.bulkAuthorEdit()->setText(QStringLiteral("Group Author"));
+    dlg.addTagsEdit()->setText(QStringLiteral("batch, reviewed"));
+    dlg.accept();
+    QCOMPARE(dlg.changedCount(), 2);
+    for (qint64 id : {f.ids[0], f.ids[2]}) {
+      QCOMPARE(f.lib->book(id)->author, QStringLiteral("Group Author"));
+      QCOMPARE(f.lib->collectionsForBook(id).size(), 2);
+    }
+    QCOMPARE(f.lib->book(f.ids[0])->series, QStringLiteral("Dawn"));  // series box was not ticked
+    QCOMPARE(f.lib->book(f.ids[1])->author, QStringLiteral("Dan Dull"));  // not selected
+    MetadataDialog second(f.lib.get(), {f.ids[0], f.ids[2]});
+    second.setSeriesCheck()->setChecked(true);
+    second.bulkSeriesEdit()->setText(QStringLiteral("Anthology"));
+    second.removeTagsEdit()->setText(QStringLiteral("batch"));
+    second.accept();
+    QCOMPARE(f.lib->book(f.ids[2])->series, QStringLiteral("Anthology"));
+    QCOMPARE(f.lib->collectionsForBook(f.ids[2]).size(), 1);
+  }
+
+  void libraryWidgetEditsGroupsAndContextMenu() {
+    EditFx f = makeEditFx();
+    LibraryWidget w(f.lib.get());
+    w.resize(900, 600);
+    w.show();
+    // Sidebar groups for authors and series.
+    auto groupNames = [&](int headerKind) {
+      QStringList out;
+      for (int i = 0; i < w.sidebar()->topLevelItemCount(); ++i) {
+        auto* top = w.sidebar()->topLevelItem(i);
+        if (top->data(0, SidebarTree::KindRole).toInt() == headerKind) {
+          for (int c = 0; c < top->childCount(); ++c) {
+            out << top->child(c)->text(0);
+          }
+        }
+      }
+      return out;
+    };
+    QCOMPARE(groupNames(SidebarTree::AuthorsHeader), (QStringList{"Dan Dull  (2)", "Eve Even  (1)"}));
+    QCOMPARE(groupNames(SidebarTree::SeriesHeader), (QStringList{"Dawn  (2)"}));
+    w.showAuthor(QStringLiteral("Eve Even"));
+    QCOMPARE(w.model()->rowCount(), 1);
+    w.showSeries(QStringLiteral("Dawn"));
+    QCOMPARE(w.model()->rowCount(), 2);
+    w.showAllBooks();
+    QCOMPARE(w.model()->rowCount(), 3);
+
+    // The context menu.
+    auto menu = w.bookContextMenu({f.ids[0]});
+    QAction* edit = menu->findChild<QAction*>(QStringLiteral("editMetadataAction"));
+    QVERIFY(edit);
+    QCOMPARE(edit->text(), QStringLiteral("Edit Metadata…"));
+    QVERIFY(!menu->findChild<QAction*>(QStringLiteral("resetMetadataAction")));  // nothing to reset yet
+    auto multi = w.bookContextMenu({f.ids[0], f.ids[1]});
+    QVERIFY(multi->findChild<QAction*>(QStringLiteral("editMetadataAction"))->text().contains(QStringLiteral("2 Books")));
+
+    // Triggering it opens the dialog; accept after editing.
+    closeDialogSoon([](MetadataDialog* d) {
+      d->titleEdit()->setText(QStringLiteral("Delta Renamed"));
+      d->authorEdit()->setText(QStringLiteral("Eve Even"));
+      d->accept();
+    });
+    edit->trigger();
+    QCOMPARE(f.lib->book(f.ids[0])->title, QStringLiteral("Delta Renamed"));
+    QVERIFY(w.model()->rowCount() == 3);
+    QCOMPARE(groupNames(SidebarTree::AuthorsHeader), (QStringList{"Dan Dull  (1)", "Eve Even  (2)"}));  // regrouped
+    auto menu2 = w.bookContextMenu({f.ids[0]});
+    QVERIFY(menu2->findChild<QAction*>(QStringLiteral("resetMetadataAction")));
+    QVERIFY(w.resetMetadata({f.ids[0]}, false));
+    QCOMPARE(f.lib->book(f.ids[0])->title, QStringLiteral("Delta Dawn"));
+    QCOMPARE(groupNames(SidebarTree::AuthorsHeader), (QStringList{"Dan Dull  (2)", "Eve Even  (1)"}));
+    QVERIFY(!w.resetMetadata({f.ids[0]}, false));  // nothing to reset any more
+
+    // Bulk edit through the widget.
+    closeDialogSoon([](MetadataDialog* d) {
+      d->setSeriesCheck()->setChecked(true);
+      d->bulkSeriesEdit()->setText(QStringLiteral("Everything"));
+      d->accept();
+    });
+    QVERIFY(w.editMetadata({f.ids[0], f.ids[1], f.ids[2]}));
+    QCOMPARE(groupNames(SidebarTree::SeriesHeader), (QStringList{"Everything  (3)"}));
+    // Cancel changes nothing.
+    closeDialogSoon([](MetadataDialog* d) { d->reject(); });
+    QVERIFY(!w.editMetadata({f.ids[0]}));
+  }
+
+  void listViewInlineEditAndSelectionStaysUsable() {
+    EditFx f = makeEditFx();
+    LibraryWidget w(f.lib.get());
+    w.resize(1000, 600);
+    w.show();
+    w.setViewMode(LibraryWidget::ViewMode::List);
+    QVERIFY(w.tableView()->editTriggers() & QAbstractItemView::EditKeyPressed);
+    QVERIFY(w.editCell(f.ids[2], BookListModel::TitleColumn));
+    auto* editor = qobject_cast<QLineEdit*>(w.tableView()->indexWidget(w.tableView()->currentIndex()));
+    QVERIFY(editor);
+    QCOMPARE(editor->text(), QStringLiteral("Foxtrot Night"));
+    editor->setText(QStringLiteral("Foxtrot Inline"));
+    QTest::keyClick(editor, Qt::Key_Return);
+    QTRY_COMPARE(f.lib->book(f.ids[2])->title, QStringLiteral("Foxtrot Inline"));
+    QVERIFY(f.lib->book(f.ids[2])->edited);
+    // The view reloads afterwards (sorted by title: Delta, Echo, Foxtrot).
+    QTRY_COMPARE(w.model()->data(w.model()->index(2, BookListModel::TitleColumn), Qt::DisplayRole).toString(),
+                 QStringLiteral("Foxtrot Inline"));
+    QTest::qWait(30);  // the view reloads once the editor has closed
+    // Series cell too.
+    QVERIFY(w.editCell(f.ids[2], BookListModel::SeriesColumn));
+    editor = qobject_cast<QLineEdit*>(w.tableView()->indexWidget(w.tableView()->currentIndex()));
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("Inline Series"));
+    QTest::keyClick(editor, Qt::Key_Return);
+    QTRY_COMPARE(f.lib->book(f.ids[2])->series, QStringLiteral("Inline Series"));
+    // Columns that are not editable do not open an editor.
+    QTest::ignoreMessage(QtWarningMsg, "edit: editing failed");
+    QVERIFY(!w.editCell(f.ids[2], BookListModel::ProgressColumn));
+    // Sorting by the Series header works.
+    w.setSort(SortField::Series, Qt::AscendingOrder);
+    QCOMPARE(w.tableView()->horizontalHeader()->sortIndicatorSection(), int(BookListModel::SeriesColumn));
+  }
+
 };
 
 int main(int argc, char** argv) {

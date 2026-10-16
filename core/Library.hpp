@@ -36,15 +36,47 @@ struct BookRecord {
   std::optional<qint64> lastOpenedAt;  // ms since epoch
   std::optional<qint64> sourceId;      // watch folder it came from; none for a manual import
   bool missing = false;                // the managed file has disappeared
+  QString series;                      // empty when none
+  QString sortSeries;
+  std::optional<double> seriesIndex;   // position in the series (2, 2.5 ...)
+  bool edited = false;                 // metadata or cover differs from the ePub's own (see resetMetadata)
+  bool coverCustom = false;            // the cover was chosen by the user
 };
 
-enum class SortField { Title, Author, DateAdded, LastOpened, Relevance };
+// The metadata a user can edit. Stored in the library database only; the ePub copy is never modified.
+struct BookMetadata {
+  QString title;
+  QString author;       // authors joined with ", "
+  QString series;
+  std::optional<double> seriesIndex;
+  QString language;
+  QString description;
+  bool operator==(const BookMetadata& o) const = default;
+};
+
+// One change applied to several books at once (set fields are written, unset ones left alone).
+struct BulkEdit {
+  std::optional<QString> author;
+  std::optional<QString> series;
+  std::optional<QString> language;
+  QStringList addTags;     // tag names; a missing tag is created
+  QStringList removeTags;
+};
+
+struct NameCount {
+  QString name;
+  int count = 0;
+};
+
+enum class SortField { Title, Author, DateAdded, LastOpened, Series, Relevance };
 
 struct ListOptions {
   SortField sort = SortField::Title;
   Qt::SortOrder order = Qt::AscendingOrder;
   QString search;                          // title/author search; empty = everything
   std::optional<qint64> collectionId;      // restrict to a tag/shelf
+  QString author;                          // restrict to this exact author string (empty = any)
+  QString series;                          // restrict to this series (empty = any)
   bool includeMissing = true;
   int limit = -1;
   int offset = 0;
@@ -184,6 +216,29 @@ class Library {
   int rebuildSearchIndex(const IndexProgress& progress = {});
   LibraryStats statistics() const;
 
+  // ---- metadata editing (database only; the ePub copy is never touched) ----
+  // Replaces the editable fields. The first edit of a book records the ePub's own values (read from the file)
+  // so resetMetadata() can restore them; sort keys and the search index follow. False when nothing could be written.
+  bool updateMetadata(qint64 bookId, const BookMetadata& metadata);
+  // Applies the same change to several books in one transaction. Returns how many books were changed.
+  int bulkEdit(const QList<qint64>& bookIds, const BulkEdit& edit);
+  // Sets exactly these tags (names) on the book: missing tags are created, other tags are removed. Shelves are untouched.
+  bool setBookTags(qint64 bookId, const QStringList& tagNames);
+  // Gives the book a cover from image data (any format Qt decodes, scaled like imported covers). False if undecodable.
+  bool setCover(qint64 bookId, const QByteArray& imageData);
+  // Back to the ePub's own cover (its embedded image, else the generated tile).
+  bool resetCover(qint64 bookId);
+  // Back to the ePub's own title, authors, series, language, description and cover. Tags and shelves are kept.
+  bool resetMetadata(qint64 bookId);
+  // What the ePub itself says (from the recorded original, else read from the file, else the current values).
+  std::optional<BookMetadata> originalMetadata(qint64 bookId) const;
+  // The cover the ePub itself provides (embedded image, else the generated tile).
+  QByteArray originalCover(qint64 bookId) const;
+  static BookMetadata metadataOf(const BookRecord& book);
+  // Distinct authors / series with their book counts (A-Z, books without one left out).
+  QList<NameCount> authors() const;
+  QList<NameCount> seriesList() const;
+
   // ---- listing / search ----
   std::optional<BookRecord> book(qint64 id) const;
   std::optional<BookRecord> bookByHash(const QString& contentHash) const;
@@ -240,7 +295,9 @@ class Library {
  private:
   bool fail(const QString& message) const;
   QSqlDatabase db() const;
-  bool indexBook(qint64 bookId, const QString& title, const QString& author);
+  bool indexBook(qint64 bookId, const QString& title, const QString& author, const QString& series);
+  bool ensureOriginal(qint64 bookId);
+  void refreshEditedFlag(qint64 bookId);
   void unindexBook(qint64 bookId);
 
   Options options_;

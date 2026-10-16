@@ -70,6 +70,8 @@ class MainWindow : public QMainWindow {
   QAction* removeMissingAction() { return removeMissingAction_; }
   QAction* showFolderAction() { return showFolderAction_; }
   QAction* statisticsAction() { return statisticsAction_; }
+  QAction* editMetadataAction() { return editMetadataAction_; }
+  QAction* resetMetadataAction() { return resetMetadataAction_; }
   QAction* aboutAction() { return aboutAction_; }
   QAction* gridAction() { return gridAction_; }
   QAction* listAction() { return listAction_; }
@@ -104,6 +106,7 @@ class MainWindow : public QMainWindow {
 
   // Library menu operations (public so tests can drive them).
   void rescanNow();
+  void editSelectedMetadata();
   void rebuildIndex();
   // Drops the books whose file has disappeared. With askConfirmation a question is shown first (skipped when
   // dialogs are disabled). Returns how many were removed.
@@ -177,6 +180,8 @@ class MainWindow : public QMainWindow {
   QAction* removeMissingAction_ = nullptr;
   QAction* showFolderAction_ = nullptr;
   QAction* statisticsAction_ = nullptr;
+  QAction* editMetadataAction_ = nullptr;
+  QAction* resetMetadataAction_ = nullptr;
   QAction* aboutAction_ = nullptr;
   QAction* shortcutsHelpAction_ = nullptr;
   QAction* continuousAction_ = nullptr;
