@@ -94,4 +94,45 @@ const ShelfTokens& shelfTokens(const QString& themeId);
 // The same for a literal id (also keeps GCC 13's -Wdangling-reference quiet: no temporary QString is involved).
 const ShelfTokens& shelfTokens(const char* themeId);
 
+// Every colour, size and timing of the page turn lives here, per theme (see PageTurn.cpp, which uses nothing
+// else). Values follow the page-turn section of the style spec; lengths are 1x pixels. Matte paper, no ornament.
+struct PageTurnTokens {
+  QString themeId;
+
+  // ---- timing ----
+  int durationMs = 450;         // the curl and the slide (before the speed setting)
+  int fadeStyleMs = 300;        // the Fade style (before the speed setting)
+  int reducedMotionMs = 150;    // reduced motion: a plain cross-fade, no curl
+  int snapBackMs = 200;         // a drag released before the threshold goes back
+  int minSettleMs = 120;        // the shortest finish of a drag released past the threshold
+  double commitThreshold = 0.35;  // released past this fraction of the turn: it completes
+  // cubic-bezier(.45, .05, .25, 1)
+  double bezierX1 = 0.45, bezierY1 = 0.05, bezierX2 = 0.25, bezierY2 = 1.0;
+
+  // ---- geometry ----
+  double curlRadiusFrac = 0.12;  // curl radius as a fraction of the page width (sets the lit crest)
+  int bandPx = 40;               // shaded band across the curl
+  int edgeShadowPx = 60;         // shadow cast onto the page beneath, shrinks as the turn completes
+  int gutterPx = 30;             // shadow either side of the centre gutter (two-page mode only)
+  int stackLines = 4;            // 3-4 px of page-stack lines on the outer edges
+  double lift = 0.45;            // how far the held corner rises while it travels (fraction of the page height)
+
+  // ---- colours ----
+  QColor front;          // paper of the turning page
+  QColor text;           // text colour on it
+  QColor back;           // the back of the curling page
+  double ghostOpacity = 0.12;  // the page text showing through the back, mirrored
+  QColor crestHighlight; // the lit crest of the curl
+  QColor curlShadow;     // the trailing side of the curl band
+  QColor edgeShadow;     // cast onto the page beneath
+  QColor hairline;       // 1 px line at the turning edge
+  QColor stackLineA;     // page-stack lines, alternating
+  QColor stackLineB;
+  QColor gutterShadow;   // at the gutter, fading to nothing over gutterPx
+};
+
+// The page-turn tokens of a theme id ("light", "sepia", "dark", "zterminal"); light when unknown.
+const PageTurnTokens& pageTurnTokens(const QString& themeId);
+const PageTurnTokens& pageTurnTokens(const char* themeId);
+
 }  // namespace zreader

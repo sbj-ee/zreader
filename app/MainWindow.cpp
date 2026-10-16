@@ -308,6 +308,30 @@ void MainWindow::buildMenus() {
   pagedAction_->setToolTip(tr("Turn pages instead of scrolling"));
   twoPageAction_ = modeMenu->addAction(tr("&Two Pages Side by Side"));
   twoPageAction_->setCheckable(true);
+  modeMenu->addSeparator();
+  nextPageAction_ = modeMenu->addAction(tr("&Next Page"));
+  nextPageAction_->setToolTip(tr("Turn to the next page (also Right, Down, Page Down, Space, a click in the right margin)"));
+  previousPageAction_ = modeMenu->addAction(tr("Pre&vious Page"));
+  previousPageAction_->setToolTip(tr("Turn back a page (also Left, Up, Page Up, Shift+Space, a click in the left margin)"));
+  connect(nextPageAction_, &QAction::triggered, this, [this] { reader_->turnPage(+1); });
+  connect(previousPageAction_, &QAction::triggered, this, [this] { reader_->turnPage(-1); });
+  QMenu* turnMenu = modeMenu->addMenu(tr("Page T&urn"));
+  turnMenu->setObjectName(QStringLiteral("pageTurnMenu"));
+  auto* turnGroup = new QActionGroup(this);
+  const std::pair<const char*, QString> turnStyles[] = {{"curl", tr("&Curl")}, {"slide", tr("&Slide")},
+                                                        {"fade", tr("&Fade")}, {"none", tr("&None")}};
+  for (const auto& st : turnStyles) {
+    QAction* a = turnMenu->addAction(st.second);
+    a->setCheckable(true);
+    a->setData(QString::fromLatin1(st.first));
+    turnGroup->addAction(a);
+    turnStyleActions_.insert(QString::fromLatin1(st.first), a);
+    connect(a, &QAction::triggered, this, [this, a] {
+      ReaderSettings s = readerSettings_;
+      s.turnStyle = a->data().toString();
+      applyReaderSettings(s);
+    });
+  }
   connect(continuousAction_, &QAction::triggered, this, [this] {
     ReaderSettings s = readerSettings_;
     s.paged = false;
@@ -626,6 +650,13 @@ void MainWindow::syncPagedActions() {
   pagedAction_->setChecked(readerSettings_.paged);
   twoPageAction_->setChecked(readerSettings_.columns == 2);
   twoPageAction_->setEnabled(readerSettings_.paged);
+  nextPageAction_->setEnabled(readerSettings_.paged);
+  previousPageAction_->setEnabled(readerSettings_.paged);
+  for (auto it = turnStyleActions_.constBegin(); it != turnStyleActions_.constEnd(); ++it) {
+    QSignalBlocker b(it.value());
+    it.value()->setChecked(it.key() == readerSettings_.turnStyle);
+    it.value()->setEnabled(readerSettings_.paged);
+  }
   progressLabel_->setText(reader_->positionText());
 }
 
@@ -1000,6 +1031,8 @@ void MainWindow::registerShortcuts() {
   shortcuts_.add(continuousAction_, QStringLiteral("view.continuous"), G);
   shortcuts_.add(pagedAction_, QStringLiteral("view.paged"), G);
   shortcuts_.add(twoPageAction_, QStringLiteral("view.twoPages"), G);
+  shortcuts_.add(nextPageAction_, QStringLiteral("reader.nextPage"), R);
+  shortcuts_.add(previousPageAction_, QStringLiteral("reader.previousPage"), R);
   shortcuts_.add(reader_->backAction(), QStringLiteral("reader.back"), R);
   shortcuts_.add(reader_->previousAction(), QStringLiteral("reader.previousChapter"), R);
   shortcuts_.add(reader_->nextAction(), QStringLiteral("reader.nextChapter"), R);

@@ -59,6 +59,10 @@ class MainWindow : public QMainWindow {
   QSettings* settings() { return settings_.get(); }
   QAction* pagedAction() { return pagedAction_; }
   QAction* twoPageAction() { return twoPageAction_; }
+  QAction* nextPageAction() { return nextPageAction_; }
+  QAction* previousPageAction() { return previousPageAction_; }
+  // View > Reading Mode > Page Turn: Curl, Slide, Fade, None (by style id).
+  QAction* turnStyleAction(const QString& styleId) const { return turnStyleActions_.value(styleId); }
   QAction* continuousAction() { return continuousAction_; }
   QAction* importAction() { return importAction_; }
   QAction* importFolderAction() { return importFolderAction_; }
@@ -209,6 +213,9 @@ class MainWindow : public QMainWindow {
   QAction* shelfAction_ = nullptr;
   QAction* pagedAction_ = nullptr;
   QAction* twoPageAction_ = nullptr;
+  QAction* nextPageAction_ = nullptr;
+  QAction* previousPageAction_ = nullptr;
+  QHash<QString, QAction*> turnStyleActions_;
   QActionGroup* viewGroup_ = nullptr;
   QActionGroup* themeGroup_ = nullptr;
   QList<QAction*> readerActions_;

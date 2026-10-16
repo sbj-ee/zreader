@@ -123,6 +123,76 @@ ShelfTokens makeZterminal() {
   return t;
 }
 
+// ---- page turn ----
+
+PageTurnTokens turnBase() {
+  PageTurnTokens t;
+  t.crestHighlight = rgba(255, 255, 255, 0.55);
+  t.edgeShadow = rgba(0, 0, 0, 0.28);
+  t.gutterShadow = rgba(0, 0, 0, 0.18);
+  return t;
+}
+
+PageTurnTokens turnLight() {
+  PageTurnTokens t = turnBase();
+  t.themeId = QStringLiteral("light");
+  t.front = c("#FBF8F0");
+  t.text = c("#2B2118");
+  t.back = c("#E9DFC4");
+  t.ghostOpacity = 0.12;
+  t.curlShadow = rgba(60, 35, 15, 0.26);
+  t.hairline = c("#D8C79A");
+  t.stackLineA = c("#D8C79A");
+  t.stackLineB = c("#CBB88A");
+  return t;
+}
+
+PageTurnTokens turnSepia() {
+  PageTurnTokens t = turnBase();
+  t.themeId = QStringLiteral("sepia");
+  t.front = c("#F1E4C3");
+  t.text = c("#3B2A18");
+  t.back = c("#DECCA0");
+  t.ghostOpacity = 0.12;
+  t.curlShadow = rgba(70, 40, 15, 0.30);
+  t.hairline = c("#D8C79A");
+  t.stackLineA = c("#D8C79A");
+  t.stackLineB = c("#CBB88A");
+  return t;
+}
+
+PageTurnTokens turnDark() {
+  PageTurnTokens t = turnBase();
+  t.themeId = QStringLiteral("dark");
+  t.front = c("#221C16");
+  t.text = c("#E8DCC0");
+  t.back = c("#2C241C");
+  t.ghostOpacity = 0.10;
+  t.crestHighlight = rgba(255, 240, 200, 0.18);
+  t.edgeShadow = rgba(0, 0, 0, 0.55);
+  t.curlShadow = rgba(0, 0, 0, 0.45);  // not in the spec: between the light themes and the edge shadow
+  t.hairline = c("#3A3026");           // not in the spec
+  t.stackLineA = c("#3A3026");
+  t.stackLineB = c("#2C241C");
+  return t;
+}
+
+PageTurnTokens turnZterminal() {
+  PageTurnTokens t = turnBase();
+  t.themeId = QStringLiteral("zterminal");
+  t.front = c("#0D1117");
+  t.text = c("#CDEBCD");
+  t.back = c("#101820");
+  t.ghostOpacity = 0.10;
+  t.crestHighlight = rgba(0, 205, 0, 0.25);
+  t.edgeShadow = rgba(0, 0, 0, 0.55);
+  t.curlShadow = rgba(0, 0, 0, 0.45);  // not in the spec
+  t.hairline = rgba(0, 205, 0, 0.35);
+  t.stackLineA = rgba(0, 205, 0, 0.35);
+  t.stackLineB = rgba(0, 205, 0, 0.18);  // not in the spec
+  return t;
+}
+
 }  // namespace
 
 const ShelfTokens& shelfTokens(const QString& themeId) {
@@ -143,5 +213,24 @@ const ShelfTokens& shelfTokens(const QString& themeId) {
 }
 
 const ShelfTokens& shelfTokens(const char* themeId) { return shelfTokens(QString::fromLatin1(themeId)); }
+
+const PageTurnTokens& pageTurnTokens(const QString& themeId) {
+  static const PageTurnTokens light = turnLight();
+  static const PageTurnTokens sepia = turnSepia();
+  static const PageTurnTokens dark = turnDark();
+  static const PageTurnTokens zterm = turnZterminal();
+  if (themeId == QLatin1String("sepia")) {
+    return sepia;
+  }
+  if (themeId == QLatin1String("dark")) {
+    return dark;
+  }
+  if (themeId == QLatin1String("zterminal")) {
+    return zterm;
+  }
+  return light;
+}
+
+const PageTurnTokens& pageTurnTokens(const char* themeId) { return pageTurnTokens(QString::fromLatin1(themeId)); }
 
 }  // namespace zreader
