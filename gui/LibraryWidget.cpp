@@ -19,6 +19,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTimer>
@@ -144,6 +145,7 @@ void LibraryWidget::buildUi() {
   shelf_->setMovement(QListView::Static);
   shelf_->setResizeMode(QListView::Adjust);
   shelf_->setSelectionMode(QAbstractItemView::SingleSelection);
+  shelf_->setEditTriggers(QAbstractItemView::NoEditTriggers);
   shelf_->setSpacing(0);
   shelf_->setUniformItemSizes(true);
   shelf_->setFrameShape(QFrame::NoFrame);
@@ -177,6 +179,9 @@ void LibraryWidget::buildUi() {
   grid_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   grid_->setContextMenuPolicy(Qt::CustomContextMenu);
   grid_->setModelColumn(BookListModel::TitleColumn);
+  // No inline editing in the cover grid (metadata is edited in the list or the dialog). The default DoubleClicked edit
+  // trigger would open a title editor on the editable title column and swallow the double-click, so books never opened.
+  grid_->setEditTriggers(QAbstractItemView::NoEditTriggers);
   viewStack_->addWidget(grid_);
 
   table_ = new QTableView(viewStack_);
@@ -199,10 +204,21 @@ void LibraryWidget::buildUi() {
   table_->setDragEnabled(true);
   table_->setDragDropMode(QAbstractItemView::DragOnly);
   table_->setContextMenuPolicy(Qt::CustomContextMenu);
-  // Inline editing of title / author / series in the list: F2, or click an already selected cell (a double click
-  // still opens the book).
+  // Inline editing of title / author / series in the list: F2, or click an already selected cell. A double click and
+  // Return/Enter must open the book. Do NOT use EditKeyPressed here: on macOS Qt maps it to Return, so Return would start
+  // an editor instead of emitting activated(). F2 is an explicit shortcut so it behaves the same on every platform.
   model_->setEditable(true);
-  table_->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
+  table_->setEditTriggers(QAbstractItemView::SelectedClicked);
+  {
+    auto* f2 = new QShortcut(QKeySequence(Qt::Key_F2), table_);
+    f2->setContext(Qt::WidgetShortcut);
+    connect(f2, &QShortcut::activated, this, [this] {
+      const QModelIndex cur = table_->currentIndex();
+      if (cur.isValid() && (model_->flags(cur) & Qt::ItemIsEditable)) {
+        table_->edit(cur);
+      }
+    });
+  }
   viewStack_->addWidget(table_);
 
   spines_ = new SpineShelfView(viewStack_);

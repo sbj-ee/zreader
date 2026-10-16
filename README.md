@@ -186,3 +186,27 @@ and the icon at launcher sizes.
 
 Details, dependencies, the Qt WebEngine situation on the Mac and the Gatekeeper behaviour are in
 [docs/PACKAGING.md](docs/PACKAGING.md).
+
+## Version, commit and Help > About
+
+The main window title shows the version and the short git commit the build was made from, for example
+`zreader 0.1.0 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
+known); while a book is open it is `<book> — zreader 0.1.0 (abc1234)`. `zreader --version` and Help > About show the
+same `0.1.0 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
+rewrites `generated/zreader_build_info.hpp` only when the value changed, so incremental builds never show a stale
+commit. Where the commit comes from, first match wins:
+
+1. `-DZREADER_GIT_COMMIT=<sha>` or the environment variable `ZREADER_GIT_COMMIT` (7 to 40 hex digits, optionally with
+   `-dirty`, or `tarball`). For a tarball build on the Mac:
+   `ZREADER_GIT_COMMIT=abc1234 scripts/package-macos.sh --qt-prefix <Qt>` (the script needs no change; CMake reads the
+   variable).
+2. git, when the source directory is itself a clone or worktree: `git rev-parse --short=7 HEAD`, plus `-dirty`.
+3. `core/git_archive_commit.txt`, which `git archive` fills in (`.gitattributes` `export-subst`), so
+   `git archive --format=tar.gz -o zreader.tar.gz HEAD` already carries its commit.
+4. `tarball`.
+
+Help > About (`app/AboutDialog.cpp`) shows the name, version and commit, copyright, the repository (a private Gitea on
+the home LAN), and two scrollable tabs: **License** and **Third-party notices**. Both are compiled in from
+`LICENSE` (MIT) and
+`THIRD_PARTY_NOTICES.md`. Tests: `tst_buildinfo`, `buildinfo_script`, `tst_about`; screenshots:
+`zreader_about_shots OUTDIR [theme ...]` (run under `~/bin/zr-headless`).
