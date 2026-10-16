@@ -138,4 +138,6 @@ const ShelfTokens& shelfTokens(const QString& themeId) {
   return light;
 }
 
+const ShelfTokens& shelfTokens(const char* themeId) { return shelfTokens(QString::fromLatin1(themeId)); }
+
 }  // namespace zreader

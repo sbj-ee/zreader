@@ -40,7 +40,15 @@ Stored as the spine item's href plus a character offset into that chapter's text
 - watch_folders: id, path, recursive, enabled, last_scan, require_mount.
 - books_fts: FTS5 over title and author for the library search box.
 - book_text_fts: FTS5 of chapter text per book (book_id, spine_href, text), built at import. It powers in-book search, which lists hits with snippets across chapters; jumping to a hit highlights it with the web view's findText.
+- books.word_count (schema 4): words in the book, counted from the chapter text at import (and by a one-off background backfill for older books); 0 = not measured. It only sets a spine's thickness in the Shelf view.
 - schema_version table; later changes go through migrations.
+
+## Shelf view
+A third library view beside the cover grid and the list (`gui/ShelfView.*`). It is a `QAbstractItemView` over the same `BookListModel`, so selection, current item, keyboard navigation, activation, drag and the context menu are the shared ones. It draws, never creates widgets: the visible shelf rows come from one cached backdrop pixmap per width (wall, top surface, lip) and a bounded `QCache` (900) of per-book spine pixmaps that include their shadows; the hover pull-out is the only per-frame work.
+- `gui/ShelfLayout.*` is the widget-free arithmetic (spine width and height, palette index, series grouping, wrapping, keyboard movement), unit-tested without a display.
+- `gui/StyleTokens.*` holds every colour and dimension per theme, from the Designer's style spec. Nothing in the painting code is a literal.
+- Spine width = 22 + pages / 20 (clamped to 22–44), pages = words / 300; height = 150–190 from a hash of the book id; colour = one of eight from a hash of the id. Series stay together at the place the series first appears, in number order.
+- Spec notes: the row pitch is 28 px gap + tallest book + the visible 6 px of top surface + 16 px lip (the spec's "tallest + 44" conflicts with its 28 px minimum gap and 24 px board); shadows are layered translucent shapes, not true blurs.
 
 ## Import
 - Importing copies the ePub into the managed library folder, deduplicated by hash, so books from a NAS still open when the NAS is offline.
@@ -48,7 +56,7 @@ Stored as the spine item's href plus a character offset into that chapter's text
 - Watch folders: QFileSystemWatcher is unreliable on NFS, so use a periodic scan (mtime and size) every few minutes, plus inotify for local paths, with an optional require-mount check. Read-only against the NAS: it never writes there.
 
 ## v1 scope
-In: import (drag and drop, file picker, watch folders); cover grid and list views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font (family picker and size), theme and paged-reading controls; in-book search; keyboard navigation; the infinity-symbol busy indicator for import, indexing and loading a book.
+In: import (drag and drop, file picker, watch folders); cover grid, list and shelf views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font (family picker and size), theme and paged-reading controls; in-book search; keyboard navigation; the infinity-symbol busy indicator for import, indexing and loading a book.
 
 Out of v1: annotations and highlights, dictionary lookup, cloud sync and telemetry (never), DRM (never), format conversion, an OPDS server.
 

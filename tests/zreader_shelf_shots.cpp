@@ -18,6 +18,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QItemSelectionModel>
+#include <QPainter>
 #include <QPixmap>
 #include <QRandomGenerator>
 #include <QScreen>
@@ -49,7 +50,7 @@ int main(int argc, char* argv[]) {
   }
   out = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QStringLiteral(".");
   QStringList real;
-  for (int i = 2; i + 1 < argc + 1 && i < argc; ++i) {
+  for (int i = 2; i < argc; ++i) {
     if (QString::fromLocal8Bit(argv[i]) == QLatin1String("--real") && i + 1 < argc) {
       real << QString::fromLocal8Bit(argv[++i]);
     }
@@ -131,7 +132,7 @@ int main(int argc, char* argv[]) {
     ReadingState st;
     st.bookId = b.id;
     st.spineHref = QStringLiteral("x");
-    switch (k++ % 5) {
+    switch (k++ % 7) {
       case 1:
         st.progress = 0.22;
         break;
@@ -177,9 +178,16 @@ int main(int argc, char* argv[]) {
     const QPoint global = view->viewport()->mapToGlobal(r.center());
     QToolTip::showText(global, view->toolTipFor(target), view->viewport(), r);
     QTest::qWait(200);
-    QPixmap shot = QGuiApplication::primaryScreen()->grabWindow(0, win.x(), win.y(), win.width(), win.height());
-    if (shot.isNull()) {
-      shot = win.grab();
+    // The tooltip is a top-level window: grab it and draw it over a grab of the main window.
+    QPixmap shot = win.grab();
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+      if (w->isVisible() && QLatin1String(w->metaObject()->className()) == QLatin1String("QTipLabel")) {
+        QPainter p(&shot);
+        p.drawPixmap(w->pos() - win.pos(), w->grab());
+        p.setPen(QColor(0, 0, 0, 90));
+        p.drawRect(QRect(w->pos() - win.pos(), w->size()).adjusted(0, 0, -1, -1));
+        std::printf("tooltip at %d,%d\n", w->x(), w->y());
+      }
     }
     save(shot, QStringLiteral("shelf-hover-%1.png").arg(theme));
     QToolTip::hideText();
@@ -194,7 +202,7 @@ int main(int argc, char* argv[]) {
       }
     }
     view->selectionModel()->select(sel, QItemSelectionModel::ClearAndSelect);
-    view->setCurrentIndex(m->index(3, 0));
+    view->selectionModel()->setCurrentIndex(m->index(3, 0), QItemSelectionModel::NoUpdate);
     QTest::qWait(150);
     save(win.grab(), QStringLiteral("shelf-multiselect-%1.png").arg(theme));
     view->clearSelection();

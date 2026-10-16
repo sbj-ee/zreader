@@ -90,5 +90,7 @@ struct ShelfTokens {
 
 // The tokens of a theme id ("light", "sepia", "dark", "zterminal"); light when unknown.
 const ShelfTokens& shelfTokens(const QString& themeId);
+// The same for a literal id (also keeps GCC 13's -Wdangling-reference quiet: no temporary QString is involved).
+const ShelfTokens& shelfTokens(const char* themeId);
 
 }  // namespace zreader

@@ -37,6 +37,12 @@ if(ZREADER_HAVE_WIDGETS)
   endfunction()
   zreader_add_gui_test(tst_infinity_geometry)
   zreader_add_gui_test(tst_infinity_spinner)
+  # The Shelf view: spine/layout maths, view behaviour against the other views, the 5,000-book benchmark.
+  add_executable(tst_shelf tst_shelf.cpp)
+  target_link_libraries(tst_shelf PRIVATE zreader_gui zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_shelf)
+  add_test(NAME tst_shelf COMMAND tst_shelf)
+  set_tests_properties(tst_shelf PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
   # Library page, models, background service, watch-folder dialog (needs the test fixtures).
   add_executable(tst_gui_library tst_gui_library.cpp)
   target_link_libraries(tst_gui_library PRIVATE zreader_gui zreader_testutil Qt6::Test)

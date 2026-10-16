@@ -40,7 +40,7 @@ the rest run on the offscreen platform.
   Quit (Ctrl+Q).
 - **Library**: Edit Metadata… (Ctrl+E), Reset to Book's Own Metadata…, Rescan Watch Folders Now (Ctrl+R), Rebuild Search
   Index, Remove Missing Books…, Show Library Folder, Library Statistics….
-- **View**: Cover Grid / List (Ctrl+1 / Ctrl+2), Sort By, Reading Mode (continuous, paged, two pages), Theme, Zoom
+- **View**: Cover Grid / List / Shelf (Ctrl+1 / Ctrl+2 / Ctrl+3), Sort By, Reading Mode (continuous, paged, two pages), Theme, Zoom
   (Ctrl+= / Ctrl+- / Ctrl+0), Appearance…. **Reader**: the reading actions. **Help**: About, Keyboard Shortcuts…,
   About Qt. There is no "Check for Updates": zreader never touches the network.
 - Right-click a book (Open, Show File in Folder, Edit Metadata…, Add to collection, Remove…) or a tag / shelf in the sidebar.
@@ -49,6 +49,28 @@ the rest run on the offscreen platform.
   apply at once and are kept in the settings file (`~/.config/sbj-ee/` on Linux). The library location is shown but
   fixed for now (start with `--data-dir` to use another), and books are always copied into the library on import.
 - On macOS the menu bar is the native one and About / Preferences / Quit sit in the application menu.
+
+## Shelf view
+
+View ▸ **Shelf** (Ctrl+3, or the toolbar button) shows the library as books standing on shelf rows, next to the
+cover grid and the list. The choice is remembered.
+
+- A spine is 22–44 px wide, by length (about 22 + pages / 20; a page is 300 words), and 150–190 px tall (a fixed
+  pick per book, so a book always looks the same). Its colour is one of eight muted ones chosen from the book's id.
+  The title runs down the spine in a serif face (over two lines on a wide spine), the author sits near the foot in
+  small capitals, and one book in four wears two thin brass bands. A series is kept together in number order, with
+  its number at the top of each spine.
+- A 3 px bar at the foot shows reading progress: none for a book you have not started, a track and a green fill
+  while you read it, a full bar and a dot when it is finished.
+- Hover pulls a book 6 px toward you and shows its title, author, series and progress. Click, Ctrl/Shift-click,
+  double-click or Enter (open), arrow keys / Home / End / PgUp / PgDn, drag to a collection and the right-click menu
+  work exactly as in the other two views.
+- The wood, wall and spines follow the theme (light, sepia, dark; zterminal gets a flat dark slab with outlined
+  panels and no wood). Every colour and size is in one place, `gui/StyleTokens.cpp`.
+- It stays quick with thousands of books: only the visible rows are painted, from a bounded cache of spine pixmaps
+  (5,000 books: the first screen in about 20 ms, scrolling about 6 ms a frame). Lengths come from a word count taken at import;
+  books imported earlier are measured once in the background the first time the Shelf is shown.
+- Screenshots: `zreader_shelf_shots OUTDIR [--real FILE]...` (a manual tool, run under xvfb; temporary library only).
 
 ## Editing metadata
 

@@ -55,8 +55,8 @@ QColor ReaderTheme::swatch(const QString& name) {
   return QColor(0xe8, 0xc8, 0x00);  // yellow (also the fallback)
 }
 
-QColor ReaderTheme::highlight(const QString& name) const {
-  QColor c = swatch(name);
+QColor ReaderTheme::highlight(const QString& colorName) const {
+  QColor c = swatch(colorName);
   c.setAlphaF(isDark() ? 0.34 : 0.42);
   return c;
 }

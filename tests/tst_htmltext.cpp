@@ -110,6 +110,19 @@ class TstHtmlText : public QObject {
   void chunkEmpty() {
     QVERIFY(chunkText(QString()).isEmpty());
   }
+
+  // Words, for the shelf view's spine thickness.
+  void countWordsCountsRunsOfLettersAndDigits() {
+    QCOMPARE(zreader::countWords(QString()), qint64(0));
+    QCOMPARE(zreader::countWords(QStringLiteral("   \n\t ")), qint64(0));
+    QCOMPARE(zreader::countWords(QStringLiteral("one")), qint64(1));
+    QCOMPARE(zreader::countWords(QStringLiteral("  one  two\nthree\tfour. ")), qint64(4));
+    QCOMPARE(zreader::countWords(QStringLiteral("don't stop-gap rock\u2019n roll")), qint64(4));  // inner ' - and \u2019 join
+    QCOMPARE(zreader::countWords(QStringLiteral("trailing- dash and 'quoted'")), qint64(4));      // outer ones do not
+    QCOMPARE(zreader::countWords(QStringLiteral("3.14 is 2026")), qint64(4));
+    QCOMPARE(zreader::countWords(QStringLiteral("caf\u00e9 na\u00efve \u65e5\u672c")), qint64(3));
+    QCOMPARE(zreader::countWords(QStringLiteral("... --- !!!")), qint64(0));
+  }
 };
 
 QTEST_GUILESS_MAIN(TstHtmlText)
