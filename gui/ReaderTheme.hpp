@@ -24,6 +24,13 @@ struct ReaderTheme {
   QColor accent;      // selection / highlights
   QColor accentText;  // text on the accent colour
   SpinnerTheme spinner = SpinnerTheme::Light;
+
+  bool isDark() const { return background.lightness() < 128; }
+  // The highlight colour with this name (yellow, green, blue, pink, orange) as drawn over this theme's page:
+  // translucent, so the text keeps its own colour; weaker on dark pages so light text stays readable.
+  QColor highlight(const QString& name) const;
+  // The opaque swatch of the same colour (menus, list markers).
+  static QColor swatch(const QString& name);
 };
 
 const QList<ReaderTheme>& readerThemes();
@@ -37,5 +44,7 @@ QString styleSheetForTheme(const ReaderTheme& theme);
 
 // "#rrggbb"
 QString cssColor(const QColor& color);
+// "rgba(r, g, b, a)" (alpha 0..1)
+QString cssRgba(const QColor& color);
 
 }  // namespace zreader

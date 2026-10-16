@@ -6,6 +6,8 @@
 #include "ReaderTheme.hpp"
 
 #include <QFutureWatcher>
+#include <QSet>
+#include <QVariantMap>
 #include <QTimer>
 #include <QWidget>
 
@@ -15,6 +17,8 @@
 class QAction;
 class QKeyEvent;
 class QLabel;
+class QMenu;
+class QPushButton;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
@@ -74,9 +78,11 @@ class ReaderWidget : public QWidget {
   void saveNow();
 
   // Bookmarks and search (the panel actions run these).
-  void addBookmark();
+  void addBookmark();     // always adds one at the current position
+  void toggleBookmark();  // removes the bookmark at the current spot (same chapter, within a few hundred characters), else adds
+  bool hasBookmarkHere() const;
   void runSearch(const QString& query);
-  void showPanel(int tab);  // 0 contents, 1 bookmarks, 2 search; -1 toggles/hides
+  void showPanel(int tab);  // 0 contents, 1 bookmarks, 2 search, 3 highlights; -1 hides
   bool panelVisible() const;
 
   QWebEngineView* webView() const { return view_; }
@@ -88,6 +94,36 @@ class ReaderWidget : public QWidget {
   QListWidget* searchResults() const { return results_; }
   QLineEdit* searchEdit() const { return searchEdit_; }
   QTabWidget* panelTabs() const { return tabs_; }
+  QListWidget* highlightList() const { return highlights_; }
+  QLineEdit* bookmarkFilter() const { return bookmarkFilter_; }
+  QLineEdit* highlightFilter() const { return highlightFilter_; }
+
+  // ---- highlights and notes ----
+  // The selection in the page, as chapter offsets plus the quote and its surroundings: {ok, start, end, quote,
+  // prefix, suffix, touchesMath} or {ok:false, reason: "empty"|"math"}.
+  void selectionInfo(std::function<void(const QVariantMap&)> callback);
+  // Highlights the current selection (colour empty = the last one used) and optionally attaches a note. `done`
+  // gets the annotation id, or 0 when nothing was highlighted (no selection, or it lies inside an equation).
+  void highlightSelection(const QString& color = {}, const QString& note = {},
+                          std::function<void(qint64)> done = {});
+  void addNoteToSelection();  // asks for the note
+  qint64 createAnnotation(const QVariantMap& selection, const QString& color, const QString& note);
+  void editAnnotationNote(qint64 id);
+  void setAnnotationColor(qint64 id, const QString& color);
+  void removeAnnotation(qint64 id);
+  // Reads this chapter's annotations from the library, re-anchors them against the chapter text and draws them.
+  void refreshHighlights();
+  void refreshBookmarks();
+  QSet<qint64> orphanedAnnotations() const { return orphans_; }
+  // Writes this book's highlights, notes and bookmarks (Markdown, or HTML for a .html suffix).
+  bool exportAnnotationsTo(const QString& path, QString* error = nullptr);
+  void exportAnnotations();  // asks for the file
+  // The context menu for a selection / highlight, as shown on right click. `info` is what the page reported:
+  // {sel: <selectionInfo>, mark: <annotation id under the pointer or 0>}. The caller owns the menu.
+  QMenu* contextMenuFor(const QVariantMap& info);
+  // Right click at `viewPos` (widget coordinates): asks the page what is there and pops the menu up at `global`.
+  void requestContextMenu(const QPoint& viewPos, const QPoint& global, bool exec = true);
+  QString lastHighlightColor() const { return lastColor_; }
 
   // Actions for menus/toolbars (owned by this widget).
   QAction* backAction() const { return backAction_; }
@@ -100,6 +136,13 @@ class ReaderWidget : public QWidget {
   QAction* biggerTextAction() const { return biggerAction_; }
   QAction* smallerTextAction() const { return smallerAction_; }
   QAction* resetTextSizeAction() const { return resetSizeAction_; }
+  QAction* highlightAction() const { return highlightAction_; }
+  QAction* addNoteAction() const { return addNoteAction_; }
+  QAction* exportAnnotationsAction() const { return exportAction_; }
+  QAction* bookmarksPanelAction() const { return bookmarksPanelAction_; }
+  QAction* highlightsPanelAction() const { return highlightsPanelAction_; }
+  QAction* allAnnotationsAction() const { return allAnnotationsAction_; }
+  QMenu* highlightMenu() const { return highlightMenu_; }  // "Highlight As" > colours
   QAction* findNextAction() const { return findNextAction_; }
   QAction* findPreviousAction() const { return findPrevAction_; }
 
@@ -130,6 +173,9 @@ class ReaderWidget : public QWidget {
   void positionChanged(double progress);
   void chapterLoaded(int spineIndex);  // after each chapter finished loading
   void pageInfoChanged();              // page/pages/progress changed (paged mode)
+  void highlightsApplied(int drawn, int notDrawn);  // after this chapter's highlights were drawn
+  void annotationsChanged();                        // a highlight, note or bookmark was added, changed or removed
+  void allAnnotationsRequested();                   // "All Books…" in the panels
 
  private:
   struct LoadResult {
@@ -157,7 +203,11 @@ class ReaderWidget : public QWidget {
   void poll();
   void handleState(const QVariantMap& state);
   void rebuildToc();
-  void refreshBookmarks();
+  void refreshHighlightList();
+  void updateBookmarkAction();
+  void bookmarkMenu(const QPoint& pos);
+  void highlightMenuAt(const QPoint& pos);
+  void editBookmark(qint64 id, bool rename);
   void highlightTocFor(const QString& zipPath);
   QString chapterTitle(int spineIndex) const;
   void jumpInPage(qint64 offset, const QString& findTerm);
@@ -175,6 +225,9 @@ class ReaderWidget : public QWidget {
   QTabWidget* tabs_ = nullptr;
   QTreeWidget* toc_ = nullptr;
   QListWidget* bookmarks_ = nullptr;
+  QLineEdit* bookmarkFilter_ = nullptr;
+  QListWidget* highlights_ = nullptr;
+  QLineEdit* highlightFilter_ = nullptr;
   QLineEdit* searchEdit_ = nullptr;
   QLabel* searchStatus_ = nullptr;
   QListWidget* results_ = nullptr;
@@ -189,6 +242,16 @@ class ReaderWidget : public QWidget {
   QAction* biggerAction_ = nullptr;
   QAction* smallerAction_ = nullptr;
   QAction* resetSizeAction_ = nullptr;
+  QAction* highlightAction_ = nullptr;
+  QAction* addNoteAction_ = nullptr;
+  QAction* exportAction_ = nullptr;
+  QAction* bookmarksPanelAction_ = nullptr;
+  QAction* highlightsPanelAction_ = nullptr;
+  QAction* allAnnotationsAction_ = nullptr;
+  QMenu* highlightMenu_ = nullptr;
+  QString lastColor_ = QStringLiteral("yellow");
+  QSet<qint64> orphans_;
+  quint64 highlightGeneration_ = 0;
   QAction* findNextAction_ = nullptr;
   QAction* findPrevAction_ = nullptr;
 

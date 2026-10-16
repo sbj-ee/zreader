@@ -99,6 +99,27 @@ struct Bookmark {
   QString snippet;
   QString label;
   qint64 createdAt = 0;
+  QString note;       // the reader's own note on the bookmark
+  QString bookTitle;  // filled by the library-wide lists only
+};
+
+// A highlight (with an optional note). Anchored by chapter + text quote + UTF-16 offsets in the chapter text,
+// never by position on screen; see core/Anchor.hpp.
+struct Annotation {
+  qint64 id = 0;
+  qint64 bookId = 0;
+  QString spineHref;
+  int spineIndex = 0;     // reading order of the chapter
+  qint64 start = 0;       // UTF-16 offsets into the chapter text (end exclusive)
+  qint64 end = 0;
+  QString quote;          // the highlighted text
+  QString prefix;         // the text just before and after it, to find it again
+  QString suffix;
+  QString color = QStringLiteral("yellow");
+  QString note;
+  qint64 createdAt = 0;
+  qint64 updatedAt = 0;
+  QString bookTitle;      // filled by the library-wide lists only
 };
 
 // Counts for the "Library Statistics" window.
@@ -255,6 +276,27 @@ class Library {
   qint64 addBookmark(const Bookmark& bookmark);  // returns the new id, or -1
   QList<Bookmark> bookmarks(qint64 bookId) const;
   bool removeBookmark(qint64 id);
+  bool updateBookmark(qint64 id, const QString& label, const QString& note);
+  // A bookmark in the same chapter within `radius` characters of `offset` (the nearest), if any.
+  std::optional<Bookmark> bookmarkNear(qint64 bookId, const QString& spineHref, qint64 offset, qint64 radius) const;
+  // Bookmarks of every book (newest first), optionally only those whose label, snippet, note or book title
+  // contains `filter`. Each carries its book title.
+  QList<Bookmark> allBookmarks(const QString& filter = QString()) const;
+
+  // ---- highlights and notes ----
+  qint64 addAnnotation(const Annotation& annotation);  // returns the new id, or -1
+  std::optional<Annotation> annotation(qint64 id) const;
+  // One book's annotations in reading order (chapter, then position); optionally only one chapter.
+  QList<Annotation> annotations(qint64 bookId, const QString& spineHref = QString()) const;
+  bool updateAnnotation(qint64 id, const QString& color, const QString& note);
+  // Re-anchors (after the offsets were found to be stale): new range, quote and context.
+  bool moveAnnotation(qint64 id, qint64 start, qint64 end, const QString& quote, const QString& prefix,
+                      const QString& suffix);
+  bool removeAnnotation(qint64 id);
+  int annotationCount(qint64 bookId) const;
+  // Annotations of every book, optionally those whose note or quote match the words of `search` (prefix match,
+  // all words), best/newest first. Each carries its book title.
+  QList<Annotation> allAnnotations(const QString& search = QString()) const;
 
   // ---- tags and shelves ----
   qint64 createCollection(const QString& name, CollectionKind kind);  // -1 on error/duplicate

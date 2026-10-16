@@ -71,6 +71,7 @@ class MainWindow : public QMainWindow {
   QAction* showFolderAction() { return showFolderAction_; }
   QAction* statisticsAction() { return statisticsAction_; }
   QAction* editMetadataAction() { return editMetadataAction_; }
+  QAction* annotationsAction() { return annotationsAction_; }
   QAction* resetMetadataAction() { return resetMetadataAction_; }
   QAction* aboutAction() { return aboutAction_; }
   QAction* gridAction() { return gridAction_; }
@@ -107,6 +108,8 @@ class MainWindow : public QMainWindow {
   // Library menu operations (public so tests can drive them).
   void rescanNow();
   void editSelectedMetadata();
+  // The library-wide window of bookmarks, highlights and notes (jumps into the book on Open).
+  void showAnnotations();
   void rebuildIndex();
   // Drops the books whose file has disappeared. With askConfirmation a question is shown first (skipped when
   // dialogs are disabled). Returns how many were removed.
@@ -181,6 +184,7 @@ class MainWindow : public QMainWindow {
   QAction* showFolderAction_ = nullptr;
   QAction* statisticsAction_ = nullptr;
   QAction* editMetadataAction_ = nullptr;
+  QAction* annotationsAction_ = nullptr;
   QAction* resetMetadataAction_ = nullptr;
   QAction* aboutAction_ = nullptr;
   QAction* shortcutsHelpAction_ = nullptr;

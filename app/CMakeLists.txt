@@ -9,6 +9,8 @@ add_library(zreader_app STATIC
   ReaderScript.cpp ReaderScript.hpp
   RichTextDelegate.cpp RichTextDelegate.hpp
   ReaderWidget.cpp ReaderWidget.hpp
+  NoteDialog.cpp NoteDialog.hpp
+  AnnotationsDialog.cpp AnnotationsDialog.hpp
   AppearanceDialog.cpp AppearanceDialog.hpp
   PreferencesDialog.cpp PreferencesDialog.hpp
   Shortcuts.cpp Shortcuts.hpp

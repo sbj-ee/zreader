@@ -39,6 +39,28 @@ const QList<ReaderTheme>& readerThemes() {
   return themes;
 }
 
+QColor ReaderTheme::swatch(const QString& name) {
+  if (name == QLatin1String("green")) {
+    return QColor(0x3f, 0xae, 0x5d);
+  }
+  if (name == QLatin1String("blue")) {
+    return QColor(0x3c, 0x8c, 0xdc);
+  }
+  if (name == QLatin1String("pink")) {
+    return QColor(0xe0, 0x5a, 0x9a);
+  }
+  if (name == QLatin1String("orange")) {
+    return QColor(0xe8, 0x86, 0x2a);
+  }
+  return QColor(0xe8, 0xc8, 0x00);  // yellow (also the fallback)
+}
+
+QColor ReaderTheme::highlight(const QString& name) const {
+  QColor c = swatch(name);
+  c.setAlphaF(isDark() ? 0.34 : 0.42);
+  return c;
+}
+
 const ReaderTheme& readerThemeById(const QString& id) {
   for (const ReaderTheme& t : readerThemes()) {
     if (t.id == id) {
@@ -93,6 +115,10 @@ QString styleSheetForTheme(const ReaderTheme& t) {
              "QMenu { border: 1px solid %3; }")
       .arg(cssColor(t.text), cssColor(t.surface), cssColor(t.border), cssColor(t.muted),
            cssColor(t.background));
+}
+
+QString cssRgba(const QColor& c) {
+  return QStringLiteral("rgba(%1, %2, %3, %4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alphaF(), 0, 'f', 2);
 }
 
 }  // namespace zreader
