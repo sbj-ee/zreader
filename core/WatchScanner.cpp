@@ -85,6 +85,12 @@ ScanReport WatchScanner::scanFolder(const WatchFolder& folder) {
                   folder.recursive ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags);
   while (it.hasNext()) {
     const QString p = it.next();
+    // Skip dot-files and anything under a dot-folder (".hidden.epub", ".cache/", AppleDouble "._x.epub"). Qt only
+    // treats dot-names as hidden on Linux; on macOS "hidden" means the UF_HIDDEN flag, so check the names ourselves.
+    const QStringList parts = QDir(folder.path).relativeFilePath(p).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (std::any_of(parts.cbegin(), parts.cend(), [](const QString& c) { return c.startsWith(QLatin1Char('.')); })) {
+      continue;
+    }
     if (QFileInfo(p).suffix().compare(QLatin1String("epub"), Qt::CaseInsensitive) == 0) {
       files << QFileInfo(p).absoluteFilePath();
     }

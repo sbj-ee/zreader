@@ -1,6 +1,6 @@
 #include "Version.hpp"
 
-#include "version.hpp"
+#include "zreader_version.hpp"
 
 namespace zreader {
 

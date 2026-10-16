@@ -12,7 +12,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 # Single source of truth for the version: bump ONLY the VERSION here.
-# configure_file() turns it into generated/version.hpp.
+# configure_file() turns it into generated/zreader_version.hpp.
 project(zreader VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -75,7 +75,7 @@ include(cmake/CompilerWarnings.cmake)
 set(ZREADER_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 configure_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/core/version.hpp.in"
-  "${ZREADER_GENERATED_DIR}/version.hpp"
+  "${ZREADER_GENERATED_DIR}/zreader_version.hpp"
   @ONLY)
 
 add_subdirectory(core)
