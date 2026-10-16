@@ -110,7 +110,7 @@ class TstMenus : public QObject {
     QCOMPARE(texts(win.menu("fileMenu")),
              (QStringList{"Import ePubs…", "Import Folder…", "Add Watch Folder…", "Open Watch Folders…", "Preferences…", "Quit"}));
     QCOMPARE(texts(win.menu("libraryMenu")),
-             (QStringList{"Edit Metadata…", "Reset to Book's Own Metadata…", "Rescan Watch Folders Now",
+             (QStringList{"Edit Metadata…", "Reset to Book's Own Metadata…", "Bookmarks and Notes…", "Rescan Watch Folders Now",
                           "Rebuild Search Index", "Remove Missing Books…", "Show Library Folder", "Library Statistics…"}));
     const QStringList view = texts(win.menu("viewMenu"));
     QVERIFY(view.contains("Cover Grid") && view.contains("List") && view.contains("Sort By") &&
@@ -482,6 +482,64 @@ class TstMenus : public QObject {
     QVERIFY(!win.editMetadataAction()->isEnabled());
     win.showLibrary();
     QVERIFY(win.editMetadataAction()->isEnabled());
+  }
+
+  void bookmarkAndHighlightEntriesAreInTheMenusRegistryAndContextMenu() {
+    MainWindow win(optionsFor(useData(QStringLiteral("annotations"))));
+    QVERIFY(win.libraryOpened());
+    ReaderWidget* r = win.reader();
+    // Library menu: the library-wide window, one global shortcut.
+    QAction* all = win.annotationsAction();
+    QVERIFY(win.menu("libraryMenu")->actions().contains(all));
+    QCOMPARE(plain(all->text()), QStringLiteral("Bookmarks and Notes…"));
+    QVERIFY(win.shortcuts()->action("library.annotations") == all);
+    QCOMPARE(win.shortcuts()->conflictFor("library.annotations", all->shortcut()), QString());
+    // Reader menu: bookmark toggle, panels, highlight actions, colour submenu, note, export.
+    const QStringList rm = texts(win.menu("readerMenu"));
+    for (const char* t : {"Add bookmark", "Bookmarks", "Highlight selection", "Highlight as", "Add note to selection…",
+                          "Highlights and notes", "Export annotations…"}) {
+      QVERIFY2(rm.contains(QString::fromUtf8(t)), t);
+    }
+    QStringList colours;
+    for (QAction* a : r->highlightMenu()->actions()) {
+      colours << plain(a->text());
+    }
+    QCOMPARE(colours, (QStringList{"Yellow", "Green", "Blue", "Pink", "Orange"}));
+    // Every one is registered (so rebindable in Preferences) and none clash.
+    const QPair<QAction*, const char*> reg[] = {{r->bookmarkAction(), "reader.bookmark"},
+                                                {r->highlightAction(), "reader.highlight"},
+                                                {r->addNoteAction(), "reader.addNote"},
+                                                {r->bookmarksPanelAction(), "reader.bookmarksPanel"},
+                                                {r->highlightsPanelAction(), "reader.highlightsPanel"}};
+    for (const auto& e : reg) {
+      QVERIFY2(win.shortcuts()->action(e.second) == e.first, e.second);
+      QVERIFY2(!e.first->shortcut().isEmpty(), e.second);
+      QCOMPARE(win.shortcuts()->conflictFor(e.second, e.first->shortcut()), QString());
+    }
+    QCOMPARE(r->bookmarkAction()->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_D));
+    QCOMPARE(r->highlightAction()->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_H));
+    // They belong to the reader page: off in the library, on in the reader.
+    for (const auto& e : reg) {
+      QVERIFY(!e.first->isEnabled());
+    }
+    // The right-click menu reuses the same wording and colours as the menu bar.
+    QVariantMap sel;
+    sel.insert("ok", true);
+    sel.insert("start", 0);
+    sel.insert("end", 5);
+    sel.insert("quote", "hello");
+    QVariantMap info;
+    info.insert("sel", sel);
+    std::unique_ptr<QMenu> ctx(r->contextMenuFor(info));
+    QStringList ctxColours;
+    for (QAction* a : ctx->findChild<QMenu*>("ctxHighlightMenu")->actions()) {
+      ctxColours << plain(a->text());
+    }
+    QCOMPARE(ctxColours, colours);
+    QCOMPARE(plain(ctx->findChild<QAction*>("ctx.addNote")->text()), plain(r->addNoteAction()->text()));
+    QCOMPARE(plain(ctx->findChild<QAction*>("ctx.bookmark")->text()), plain(r->bookmarkAction()->text()));
+    // The shortcuts dialog names the bookmark entry by what it does, not by its current state.
+    QCOMPARE(r->bookmarkAction()->property("shortcutLabel").toString(), QStringLiteral("Add or remove bookmark"));
   }
 
   void sortBySeriesFromTheMenu() {

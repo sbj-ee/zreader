@@ -66,6 +66,9 @@ if(ZREADER_HAVE_WEBENGINE)
   add_executable(zreader_metadata_shots zreader_metadata_shots.cpp)
   target_link_libraries(zreader_metadata_shots PRIVATE zreader_app zreader_testutil)
   zreader_set_warnings(zreader_metadata_shots)
+  add_executable(zreader_annotation_shots zreader_annotation_shots.cpp)
+  target_link_libraries(zreader_annotation_shots PRIVATE zreader_app zreader_testutil)
+  zreader_set_warnings(zreader_annotation_shots)
   add_executable(zreader_polish_shots zreader_polish_shots.cpp)
   target_link_libraries(zreader_polish_shots PRIVATE zreader_app zreader_testutil)
   zreader_set_warnings(zreader_polish_shots)
@@ -85,6 +88,17 @@ if(ZREADER_HAVE_WEBENGINE)
   endif()
   # The whole run is ~6 minutes; QtTest's own watchdog (default 5 min) would abort it first.
   set_tests_properties(tst_reader PROPERTIES TIMEOUT 1200 SKIP_RETURN_CODE 77 ENVIRONMENT "QTEST_FUNCTION_TIMEOUT=1100000")
+
+  # Highlights, notes and bookmarks in the reader view (drawing, selection, restyling, math, panels, export).
+  add_executable(tst_annotations_reader tst_annotations_reader.cpp)
+  target_link_libraries(tst_annotations_reader PRIVATE zreader_app zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_annotations_reader)
+  if(ZREADER_XVFB_RUN)
+    add_test(NAME tst_annotations_reader COMMAND ${ZREADER_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:tst_annotations_reader>)
+  else()
+    add_test(NAME tst_annotations_reader COMMAND tst_annotations_reader)
+  endif()
+  set_tests_properties(tst_annotations_reader PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 
   # The application window: drag and drop, watch folders and the live scanner, import phases, settings restore.
   add_executable(tst_app_window tst_app_window.cpp)

@@ -484,12 +484,22 @@ QString readerLibraryScript() {
       out.push('h1, h2, h3, h4, h5, h6 { break-after: avoid; } p { orphans: 2; widows: 2; }');
       out.push('img, svg, figure, table { break-inside: avoid; } img, svg { max-height: calc(100vh - 4.5em); object-fit: contain; }');
     }
+    // Highlights: translucent tints (set per theme by the app) that leave the text colour alone, even when the
+    // book colours its own text or backgrounds. A note shows as a dotted underline (the note is the tooltip).
+    out.push('mark.zr-hl { color: inherit !important; padding: 0; }');
+    out.push('mark.zr-hl[data-note] { border-bottom: 2px dotted currentColor; }');
+    var hl = s.hl || {};
+    for (var hc in hl) {
+      if (Object.prototype.hasOwnProperty.call(hl, hc)) {
+        out.push('html body mark.zr-hl[data-c="' + hc + '"] { background-color: ' + hl[hc] + ' !important; }');
+      }
+    }
     out.push('::selection { background: ' + s.accent + '; color: ' + s.accentText + '; }');
     out.push('a, a:link, a:visited { color: ' + s.link + ' !important; }');
     if (!s.publisherStyles) {
       out.push('body { font-family: ' + famCss + ' !important; font-size: ' + s.fontSize + 'px !important;' +
                ' line-height: ' + s.lineHeight + ' !important; }');
-      out.push('body *:not(a):not(code):not(pre):not(tt):not(kbd):not(samp):not(math):not(math *) { color: inherit !important;' +
+      out.push('body *:not(a):not(code):not(pre):not(tt):not(kbd):not(samp):not(math):not(math *):not(mark.zr-hl) { color: inherit !important;' +
                ' background-color: transparent !important; font-family: inherit !important; }');
       out.push('p, li, dd, blockquote, td, th { line-height: ' + s.lineHeight + ' !important; }');
       out.push('p, li, dd, td, th, blockquote, span, div { font-size: inherit; }');
@@ -574,7 +584,153 @@ QString readerLibraryScript() {
     }).catch(function (e) { mjState = 'failed: ' + (e && e.message ? e.message : e); })
       .then(function () { clearTimeout(timer); });
   }
+
+  // ---- highlights (annotations) ----
+  // A highlight is a run of <mark class="zr-hl" data-id data-c> elements wrapped around the text nodes in the
+  // annotation's offset range. Wrapping splits text nodes but adds no text, and the offset model carries the
+  // whitespace state across node boundaries, so offsets never change. Text inside <math> / MathJax output is
+  // never wrapped (the typeset equation is an SVG; the book's own <math> stays hidden): a highlight that
+  // crosses an equation is drawn on the text around it.
+  function inMath(n) {
+    for (var p = n.parentNode; p; p = p.parentNode) {
+      if (p.nodeType === 1) { var nm = localName(p); if (nm === 'math' || nm === 'mjx-container') { return true; } }
+    }
+    return false;
+  }
+  function unwrapMarks() {
+    var ms = document.querySelectorAll('mark.zr-hl');
+    for (var i = 0; i < ms.length; i++) {
+      var m = ms[i], p = m.parentNode;
+      if (!p) { continue; }
+      while (m.firstChild) { p.insertBefore(m.firstChild, m); }
+      p.removeChild(m);
+      p.normalize();
+    }
+    model = null;
+  }
+  // The raw character range of a text node whose characters lie at offsets [s, e) of the chapter text.
+  function rawRange(rec, s, e) {
+    var t = rec.node.nodeValue || '', a = -1, b = -1;
+    if (rec.pre) {
+      a = Math.max(0, s - rec.start); b = Math.min(t.length, e - rec.start);
+      return b > a ? {a: a, b: b} : null;
+    }
+    var pend = rec.pend, ls = rec.ls, out = 0;
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charAt(i);
+      if (isSpace(c)) { pend = true; continue; }
+      if (pend && !ls) { out++; }
+      pend = false; ls = false;
+      var pos = rec.start + out;
+      out++;
+      if (pos >= e) { break; }
+      if (pos >= s) { if (a < 0) { a = i; } b = i + 1; }
+    }
+    return a >= 0 ? {a: a, b: b} : null;
+  }
+  function wrapAnnotation(an) {
+    var nodes = getModel().nodes, todo = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var rec = nodes[i];
+      if (rec.start >= an.end) { break; }
+      if (rec.len === 0 || rec.start + rec.len <= an.start) { continue; }
+      if (!rec.node.parentNode || inMath(rec.node)) { continue; }
+      var rr = rawRange(rec, an.start, an.end);
+      if (rr) { todo.push({node: rec.node, a: rr.a, b: rr.b}); }
+    }
+    for (var k = 0; k < todo.length; k++) {
+      var td = todo[k], r = document.createRange();
+      r.setStart(td.node, td.a); r.setEnd(td.node, td.b);
+      var mk = document.createElementNS('http://www.w3.org/1999/xhtml', 'mark');
+      mk.className = 'zr-hl';
+      mk.setAttribute('data-id', String(an.id));
+      mk.setAttribute('data-c', an.color || 'yellow');
+      if (an.note) { mk.setAttribute('data-note', ''); mk.setAttribute('title', an.note); }
+      r.surroundContents(mk);
+    }
+    model = null;  // the text nodes were split: rebuild the model on next use
+    return todo.length > 0;
+  }
+  // list: [{id, start, end, color, note}]. Returns the ids that could not be drawn (nothing but math there).
+  function applyHighlights(list) {
+    unwrapMarks();
+    var missed = [];
+    for (var i = 0; i < list.length; i++) {
+      var ok = false;
+      try { ok = wrapAnnotation(list[i]); } catch (e) { ok = false; }
+      if (!ok) { missed.push(list[i].id); }
+    }
+    return {count: list.length - missed.length, missed: missed};
+  }
+  // The current selection as chapter offsets plus the quote and its surroundings.
+  function selectionInfo() {
+    var sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { return {ok: false, reason: 'empty'}; }
+    var rg = sel.getRangeAt(0), m = getModel(), nodes = m.nodes, s = -1, e = -1, sawMath = false;
+    for (var i = 0; i < nodes.length; i++) {
+      var rec = nodes[i];
+      if (rec.len === 0 || !rg.intersectsNode(rec.node)) { continue; }
+      if (inMath(rec.node)) { sawMath = true; continue; }
+      var t = rec.node.nodeValue || '';
+      var a = rec.node === rg.startContainer ? rg.startOffset : 0;
+      var b = rec.node === rg.endContainer ? rg.endOffset : t.length;
+      if (b <= a) { continue; }
+      var so = offsetIn(rec, a), eo = offsetIn(rec, b);
+      if (s < 0) { s = so; }
+      e = Math.max(e, eo);
+    }
+    var text = m.text;
+    if (s >= 0) {
+      while (s < e && isSpace(text.charAt(s))) { s++; }
+      while (e > s && isSpace(text.charAt(e - 1))) { e--; }
+    }
+    if (s < 0 || e <= s) {
+      var inM = function (n) { return n && inMath(n.nodeType === 1 ? n.firstChild || n : n); };
+      var els = [rg.startContainer, rg.endContainer], reason = 'empty';
+      for (var j = 0; j < els.length; j++) {
+        for (var p = els[j]; p; p = p.parentNode) {
+          if (p.nodeType === 1 && (localName(p) === 'math' || localName(p) === 'mjx-container')) { reason = 'math'; }
+        }
+      }
+      return {ok: false, reason: sawMath ? 'math' : reason};
+    }
+    return {ok: true, start: s, end: e, quote: text.slice(s, e), prefix: text.slice(Math.max(0, s - 40), s),
+            suffix: text.substr(e, 40), touchesMath: sawMath};
+  }
+  function markAtPoint(x, y) {
+    var el = document.elementFromPoint(x, y);
+    while (el && !(el.nodeType === 1 && localName(el) === 'mark' && el.classList.contains('zr-hl'))) { el = el.parentElement; }
+    return el ? parseInt(el.getAttribute('data-id'), 10) : 0;
+  }
+  function contextInfo(x, y) { return {sel: selectionInfo(), mark: markAtPoint(x, y)}; }
+  // For tests: what is drawn, per annotation id.
+  function marks() {
+    var out = {}, ms = document.querySelectorAll('mark.zr-hl');
+    for (var i = 0; i < ms.length; i++) {
+      var id = ms[i].getAttribute('data-id');
+      if (!out[id]) { out[id] = {text: '', color: ms[i].getAttribute('data-c'), note: ms[i].getAttribute('title') || '', pieces: 0}; }
+      out[id].text += ms[i].textContent; out[id].pieces++;
+    }
+    return out;
+  }
+  function clearSelection() { var s = window.getSelection(); if (s) { s.removeAllRanges(); } }
+  function selectRange(s, e) {
+    var a = locate(s), b = locate(Math.max(s, e - 1));
+    if (!a || !b) { return false; }
+    var r = document.createRange();
+    r.setStart(a.rec.node, Math.min(a.idx, (a.rec.node.nodeValue || '').length));
+    r.setEnd(b.rec.node, Math.min(b.idx + 1, (b.rec.node.nodeValue || '').length));
+    var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    return true;
+  }
   window.__zr = {
+    applyHighlights: applyHighlights,
+    selectionInfo: selectionInfo,
+    contextInfo: contextInfo,
+    markAtPoint: markAtPoint,
+    marks: marks,
+    clearSelection: clearSelection,
+    selectRange: selectRange,
     text: function () { return getModel().text; },
     state: state,
     scrollToOffset: scrollToOffset,
@@ -611,6 +767,12 @@ QString readerSettingsJson(const ReaderSettings& s, const ReaderTheme& t) {
   o.insert(QStringLiteral("border"), cssColor(t.border));
   o.insert(QStringLiteral("accent"), cssColor(t.accent));
   o.insert(QStringLiteral("accentText"), cssColor(t.accentText));
+  QJsonObject hl;
+  for (const QString& name : {QStringLiteral("yellow"), QStringLiteral("green"), QStringLiteral("blue"),
+                              QStringLiteral("pink"), QStringLiteral("orange")}) {
+    hl.insert(name, cssRgba(t.highlight(name)));
+  }
+  o.insert(QStringLiteral("hl"), hl);
   return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 

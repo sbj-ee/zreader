@@ -4,6 +4,7 @@
 #include "AppearanceDialog.hpp"
 #include "InfinitySpinner.hpp"
 #include "PreferencesDialog.hpp"
+#include "AnnotationsDialog.hpp"
 #include "ReaderTheme.hpp"
 #include "ReaderWidget.hpp"
 #include "Version.hpp"
@@ -100,6 +101,7 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   });
 
   connect(reader_, &ReaderWidget::backRequested, this, &MainWindow::showLibrary);
+  connect(reader_, &ReaderWidget::allAnnotationsRequested, this, &MainWindow::showAnnotations);
   connect(reader_, &ReaderWidget::loadingChanged, this,
           [this](bool on, const QString& msg) { setBusy(QStringLiteral("reader"), on, msg); });
   connect(reader_, &ReaderWidget::statusMessage, this, [this](const QString& m) { showMessage(m); });
@@ -214,6 +216,10 @@ void MainWindow::buildMenus() {
     }
     resetMetadataAction_->setEnabled(any && stack_->currentWidget() == libraryWidget_);
   });
+  annotationsAction_ = lib->addAction(tr("&Bookmarks and Notes…"));
+  annotationsAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
+  annotationsAction_->setStatusTip(tr("Every bookmark, highlight and note, across all books"));
+  connect(annotationsAction_, &QAction::triggered, this, &MainWindow::showAnnotations);
   lib->addSeparator();
   rescanAction_ = lib->addAction(tr("&Rescan Watch Folders Now"));
   rescanAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
@@ -335,7 +341,9 @@ void MainWindow::buildMenus() {
   readerActions_ = {reader_->backAction(),     reader_->previousAction(),     reader_->nextAction(),
                     reader_->contentsAction(), reader_->bookmarkAction(),     reader_->searchAction(),
                     reader_->findNextAction(), reader_->findPreviousAction(), reader_->appearanceAction(),
-                    reader_->biggerTextAction(), reader_->smallerTextAction(), reader_->resetTextSizeAction()};
+                    reader_->biggerTextAction(), reader_->smallerTextAction(), reader_->resetTextSizeAction(),
+                    reader_->highlightAction(), reader_->addNoteAction(), reader_->exportAnnotationsAction(),
+                    reader_->bookmarksPanelAction(), reader_->highlightsPanelAction()};
   readerMenu->addAction(reader_->backAction());
   readerMenu->addSeparator();
   readerMenu->addAction(reader_->previousAction());
@@ -343,6 +351,14 @@ void MainWindow::buildMenus() {
   readerMenu->addAction(reader_->contentsAction());
   readerMenu->addSeparator();
   readerMenu->addAction(reader_->bookmarkAction());
+  readerMenu->addAction(reader_->bookmarksPanelAction());
+  readerMenu->addSeparator();
+  readerMenu->addAction(reader_->highlightAction());
+  readerMenu->addMenu(reader_->highlightMenu());
+  readerMenu->addAction(reader_->addNoteAction());
+  readerMenu->addAction(reader_->highlightsPanelAction());
+  readerMenu->addAction(reader_->exportAnnotationsAction());
+  readerMenu->addSeparator();
   readerMenu->addAction(reader_->searchAction());
   readerMenu->addAction(reader_->findNextAction());
   readerMenu->addAction(reader_->findPreviousAction());
@@ -418,6 +434,7 @@ void MainWindow::buildToolbars() {
   readerToolbar_->addSeparator();
   readerToolbar_->addAction(reader_->contentsAction());
   readerToolbar_->addAction(reader_->bookmarkAction());
+  readerToolbar_->addAction(reader_->highlightAction());
   readerToolbar_->addAction(reader_->searchAction());
   readerToolbar_->addSeparator();
   readerToolbar_->addAction(reader_->smallerTextAction());
@@ -940,6 +957,11 @@ void MainWindow::registerShortcuts() {
   shortcuts_.add(reader_->nextAction(), QStringLiteral("reader.nextChapter"), R);
   shortcuts_.add(reader_->contentsAction(), QStringLiteral("reader.contents"), R);
   shortcuts_.add(reader_->bookmarkAction(), QStringLiteral("reader.bookmark"), R);
+  shortcuts_.add(reader_->highlightAction(), QStringLiteral("reader.highlight"), R);
+  shortcuts_.add(reader_->addNoteAction(), QStringLiteral("reader.addNote"), R);
+  shortcuts_.add(reader_->bookmarksPanelAction(), QStringLiteral("reader.bookmarksPanel"), R);
+  shortcuts_.add(reader_->highlightsPanelAction(), QStringLiteral("reader.highlightsPanel"), R);
+  shortcuts_.add(annotationsAction_, QStringLiteral("library.annotations"), G);
   shortcuts_.add(reader_->searchAction(), QStringLiteral("reader.search"), R);
   shortcuts_.add(reader_->findNextAction(), QStringLiteral("reader.findNext"), R);
   shortcuts_.add(reader_->findPreviousAction(), QStringLiteral("reader.findPrevious"), R);
@@ -947,6 +969,25 @@ void MainWindow::registerShortcuts() {
   shortcuts_.add(reader_->biggerTextAction(), QStringLiteral("reader.biggerText"), R);
   shortcuts_.add(reader_->smallerTextAction(), QStringLiteral("reader.smallerText"), R);
   shortcuts_.add(reader_->resetTextSizeAction(), QStringLiteral("reader.actualSize"), R);
+}
+
+void MainWindow::showAnnotations() {
+  AnnotationsDialog dlg(&library_, readerThemeById(readerSettings_.themeId), this);
+  connect(&dlg, &AnnotationsDialog::openRequested, this, [this, &dlg](qint64 bookId, const QString& href, qint64 offset) {
+    dlg.accept();
+    showPage(true);
+    connect(reader_, &ReaderWidget::bookOpened, this, [this](qint64, const QString&) { updateWindowTitle(); },
+            Qt::SingleShotConnection);
+    reader_->openBookAt(bookId, href, offset);
+  });
+  if (qEnvironmentVariableIsSet("ZREADER_NO_DIALOGS")) {
+    return;
+  }
+  dlg.exec();
+  if (readerShown()) {
+    reader_->refreshBookmarks();
+    reader_->refreshHighlights();
+  }
 }
 
 // ---- about ----

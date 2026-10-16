@@ -70,6 +70,33 @@ Select a book (or several) and use **Library ▸ Edit Metadata…** (Ctrl+E) or 
 - Series are read from calibre (`calibre:series`, `calibre:series_index`) and EPUB 3 (`belongs-to-collection`) metadata
   on import.
 
+## Bookmarks, highlights and notes
+
+- **Bookmarks:** **Reader ▸ Add bookmark** (Ctrl+D) bookmarks the current spot; the same entry reads **Remove bookmark**
+  where one is already within a few hundred characters, so Ctrl+D toggles. The **Bookmarks** tab (Ctrl+B) lists them in
+  reading order with chapter, date, snippet and note. Click to jump; right-click to rename, add a note or delete.
+- **Highlights:** select text, then Ctrl+H (the colour last used), **Reader ▸ Highlight as ▸** a colour (yellow, green,
+  blue, pink, orange), or right-click ▸ **Highlight as**. **Add note to selection…** (Ctrl+Shift+N) asks for a note and a
+  colour. Right-click a highlight to edit its note, change its colour or remove it. Highlights with a note are dotted
+  underneath and show the note as a tooltip. The **Highlights** tab (Ctrl+Shift+H) lists them per book with a filter; click
+  to jump.
+- **All books:** **Library ▸ Bookmarks and Notes…** (Ctrl+Shift+B, or **All Books…** in either tab) lists the bookmarks
+  and the highlights and notes of every book, filtered by text, note or book title, opens the book at that place, and
+  exports one book.
+- **Export:** **Reader ▸ Export annotations…** (or **Export…** in the Highlights tab) writes Markdown (or HTML for a `.html`
+  name): title, author, then each chapter with its quotes, notes and colours in reading order, and the bookmarks.
+- **How a highlight is anchored:** by chapter, a text quote (up to 40 characters before and after) and the same UTF-16
+  character offsets the reading position uses, never by pixels, so it survives font, size, theme, margin and paged or
+  continuous changes. The page is wrapped in `<mark>` elements, which add no text, so offsets do not change. If the
+  stored offsets no longer fit the chapter text the passage is found again by its quote (the occurrence with the
+  matching surroundings, nearest to the old place) and the corrected range is saved; a passage that is gone stays in
+  the list marked as no longer in the text.
+- **Math:** equations are never wrapped. A selection inside an equation is refused (with a message); a selection that runs
+  across one highlights the text around it, and the equation's own text stays in the quote and offsets. Sub- and
+  superscripts are ordinary text and highlight normally.
+- Stored in the library database (schema version 3: `annotations`, `annotation_fts`, and a `note` on bookmarks); notes and
+  quoted text are searchable in the all-books window.
+
 ## Install layout (.deb)
 
 `cmake --install` puts `bin/zreader`, `share/zreader/mathjax/` (the bundled MathJax and its LICENSE),

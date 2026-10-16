@@ -37,6 +37,10 @@ QString annotationsAsHtml(const ExportBook& book, const QList<Annotation>& annot
 // *error) when the book is unknown or has nothing to export.
 QString exportBookAnnotations(const Library& library, qint64 bookId, ExportFormat format, QString* error = nullptr);
 
+// Writes the export to `path` (HTML for a .html/.htm suffix, Markdown otherwise), atomically. False with *error
+// on failure.
+bool exportBookAnnotationsToFile(const Library& library, qint64 bookId, const QString& path, QString* error = nullptr);
+
 // Colour names an annotation can have, in menu order.
 QStringList annotationColors();
 

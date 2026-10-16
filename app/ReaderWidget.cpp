@@ -1,8 +1,11 @@
 #include "ReaderWidget.hpp"
 
+#include "Anchor.hpp"
+#include "AnnotationExport.hpp"
 #include "EpubResources.hpp"
 #include "EpubSchemeHandler.hpp"
 #include "MathJaxAssets.hpp"
+#include "NoteDialog.hpp"
 #include "ReaderScript.hpp"
 #include "RichTextDelegate.hpp"
 
@@ -14,7 +17,15 @@
 #include <QKeyEvent>
 #include <QWheelEvent>
 #include <QElapsedTimer>
+#include <QClipboard>
+#include <QDir>
+#include <QFileDialog>
 #include <QHBoxLayout>
+#include <QInputDialog>
+#include <QJsonArray>
+#include <QMessageBox>
+#include <QPixmap>
+#include <QPushButton>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
@@ -44,6 +55,37 @@ namespace {
 constexpr int kHrefRole = Qt::UserRole + 1;
 constexpr int kOffsetRole = Qt::UserRole + 2;
 constexpr int kIdRole = Qt::UserRole + 3;
+constexpr int kPlainRole = Qt::UserRole + 4;  // lower-case text the panel filters search
+
+bool dialogsOn() { return !qEnvironmentVariableIsSet("ZREADER_NO_DIALOGS"); }
+QString shortDate(qint64 ms) { return QDateTime::fromMSecsSinceEpoch(ms).toString(QStringLiteral("yyyy-MM-dd")); }
+QString clipText(const QString& s, int n) {
+  const QString t = s.simplified();
+  return t.size() > n ? t.left(n) + QStringLiteral("…") : t;
+}
+QIcon swatchIcon(const QString& color) {
+  QPixmap pm(14, 14);
+  pm.fill(ReaderTheme::swatch(color));
+  return QIcon(pm);
+}
+QString colorTitle(const QString& color) { return color.left(1).toUpper() + color.mid(1); }
+void filterList(QListWidget* list, const QString& text) {
+  const QString f = text.trimmed().toLower();
+  for (int i = 0; i < list->count(); ++i) {
+    list->item(i)->setHidden(!f.isEmpty() && !list->item(i)->data(kPlainRole).toString().contains(f));
+  }
+}
+QListWidget* makeRichList(QWidget* parent) {
+  auto* l = new QListWidget(parent);
+  l->setItemDelegate(new RichTextDelegate(l));
+  l->setUniformItemSizes(false);
+  l->setResizeMode(QListView::Adjust);  // rows re-wrap (and re-size) when the panel changes width
+  l->setWordWrap(true);
+  l->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  l->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  l->setContextMenuPolicy(Qt::CustomContextMenu);
+  return l;
+}
 
 QString pathOfHref(const QString& href) {
   const qsizetype h = href.indexOf(QLatin1Char('#'));
@@ -155,7 +197,7 @@ void ReaderWidget::buildUi() {
   if (view_->focusProxy()) {
     view_->focusProxy()->installEventFilter(this);
   }
-  view_->setContextMenuPolicy(Qt::NoContextMenu);
+  view_->setContextMenuPolicy(Qt::CustomContextMenu);  // our own menu (see requestContextMenu)
   split_->addWidget(view_);
 
   connect(page_, &QWebEnginePage::loadFinished, this, &ReaderWidget::onLoadFinished);
@@ -166,11 +208,11 @@ void ReaderWidget::buildUi() {
 
   // Side panel.
   tabs_ = new QTabWidget(split_);
-  tabs_->setMinimumWidth(240);
+  tabs_->setMinimumWidth(300);  // room for the four tab titles
   split_->addWidget(tabs_);
   split_->setStretchFactor(0, 1);
   split_->setStretchFactor(1, 0);
-  split_->setSizes({900, 320});
+  split_->setSizes({900, 380});
   split_->setCollapsible(0, false);
 
   toc_ = new QTreeWidget(tabs_);
@@ -180,10 +222,21 @@ void ReaderWidget::buildUi() {
   toc_->setExpandsOnDoubleClick(false);
   tabs_->addTab(toc_, tr("Contents"));
 
-  bookmarks_ = new QListWidget(tabs_);
-  bookmarks_->setWordWrap(true);
-  bookmarks_->setContextMenuPolicy(Qt::CustomContextMenu);
-  tabs_->addTab(bookmarks_, tr("Bookmarks"));
+  auto* bmPage = new QWidget(tabs_);
+  auto* bl = new QVBoxLayout(bmPage);
+  bl->setContentsMargins(4, 4, 4, 4);
+  bookmarkFilter_ = new QLineEdit(bmPage);
+  bookmarkFilter_->setObjectName(QStringLiteral("bookmarkFilter"));
+  bookmarkFilter_->setPlaceholderText(tr("Filter bookmarks"));
+  bookmarkFilter_->setClearButtonEnabled(true);
+  bl->addWidget(bookmarkFilter_);
+  bookmarks_ = makeRichList(bmPage);
+  bookmarks_->setObjectName(QStringLiteral("bookmarkList"));
+  bl->addWidget(bookmarks_, 1);
+  auto* bmAll = new QPushButton(tr("All Books…"), bmPage);
+  bmAll->setToolTip(tr("Bookmarks, highlights and notes of every book"));
+  bl->addWidget(bmAll);
+  tabs_->addTab(bmPage, tr("Bookmarks"));
 
   auto* searchPage = new QWidget(tabs_);
   auto* sl = new QVBoxLayout(searchPage);
@@ -205,6 +258,34 @@ void ReaderWidget::buildUi() {
   sl->addWidget(results_, 1);
   tabs_->addTab(searchPage, tr("Search"));
 
+  auto* hlPage = new QWidget(tabs_);
+  auto* hl = new QVBoxLayout(hlPage);
+  hl->setContentsMargins(4, 4, 4, 4);
+  highlightFilter_ = new QLineEdit(hlPage);
+  highlightFilter_->setObjectName(QStringLiteral("highlightFilter"));
+  highlightFilter_->setPlaceholderText(tr("Filter highlights and notes"));
+  highlightFilter_->setClearButtonEnabled(true);
+  hl->addWidget(highlightFilter_);
+  highlights_ = makeRichList(hlPage);
+  highlights_->setObjectName(QStringLiteral("highlightList"));
+  hl->addWidget(highlights_, 1);
+  auto* hlRow = new QHBoxLayout;
+  auto* hlExport = new QPushButton(tr("Export…"), hlPage);
+  hlExport->setToolTip(tr("Save this book's highlights, notes and bookmarks as Markdown or HTML"));
+  auto* hlAll = new QPushButton(tr("All Books…"), hlPage);
+  hlAll->setToolTip(tr("Bookmarks, highlights and notes of every book"));
+  hlRow->addWidget(hlExport);
+  hlRow->addWidget(hlAll);
+  hl->addLayout(hlRow);
+  tabs_->addTab(hlPage, tr("Highlights"));
+  connect(hlExport, &QPushButton::clicked, this, &ReaderWidget::exportAnnotations);
+  connect(hlAll, &QPushButton::clicked, this, &ReaderWidget::allAnnotationsRequested);
+  connect(bmAll, &QPushButton::clicked, this, &ReaderWidget::allAnnotationsRequested);
+  connect(bookmarkFilter_, &QLineEdit::textChanged, this, [this](const QString& t) { filterList(bookmarks_, t); });
+  connect(highlightFilter_, &QLineEdit::textChanged, this, [this](const QString& t) { filterList(highlights_, t); });
+  connect(view_, &QWidget::customContextMenuRequested, this,
+          [this](const QPoint& p) { requestContextMenu(p, view_->mapToGlobal(p)); });
+
   tabs_->setVisible(false);
 
   connect(toc_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it) {
@@ -225,18 +306,7 @@ void ReaderWidget::buildUi() {
   connect(bookmarks_, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
     jumpTo(it->data(kHrefRole).toString(), it->data(kOffsetRole).toLongLong());
   });
-  connect(bookmarks_, &QWidget::customContextMenuRequested, this, [this](const QPoint& p) {
-    QListWidgetItem* it = bookmarks_->itemAt(p);
-    if (!it) {
-      return;
-    }
-    QMenu menu(this);
-    QAction* del = menu.addAction(tr("Delete bookmark"));
-    if (menu.exec(bookmarks_->viewport()->mapToGlobal(p)) == del) {
-      library_->removeBookmark(it->data(kIdRole).toLongLong());
-      refreshBookmarks();
-    }
-  });
+  connect(bookmarks_, &QWidget::customContextMenuRequested, this, &ReaderWidget::bookmarkMenu);
   auto* delAction = new QAction(tr("Delete bookmark"), bookmarks_);
   delAction->setShortcut(QKeySequence::Delete);
   delAction->setShortcutContext(Qt::WidgetShortcut);
@@ -244,9 +314,26 @@ void ReaderWidget::buildUi() {
     if (auto* it = bookmarks_->currentItem()) {
       library_->removeBookmark(it->data(kIdRole).toLongLong());
       refreshBookmarks();
+      emit annotationsChanged();
     }
   });
   bookmarks_->addAction(delAction);
+  connect(highlights_, &QListWidget::itemActivated, this, [this](QListWidgetItem* it) {
+    jumpTo(it->data(kHrefRole).toString(), it->data(kOffsetRole).toLongLong());
+  });
+  connect(highlights_, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
+    jumpTo(it->data(kHrefRole).toString(), it->data(kOffsetRole).toLongLong());
+  });
+  connect(highlights_, &QWidget::customContextMenuRequested, this, &ReaderWidget::highlightMenuAt);
+  auto* delHl = new QAction(tr("Delete highlight"), highlights_);
+  delHl->setShortcut(QKeySequence::Delete);
+  delHl->setShortcutContext(Qt::WidgetShortcut);
+  connect(delHl, &QAction::triggered, this, [this] {
+    if (auto* it = highlights_->currentItem()) {
+      removeAnnotation(it->data(kIdRole).toLongLong());
+    }
+  });
+  highlights_->addAction(delHl);
   connect(searchEdit_, &QLineEdit::returnPressed, this, [this] { runSearch(searchEdit_->text()); });
   connect(results_, &QListWidget::itemActivated, this, &ReaderWidget::activateHit);
   connect(results_, &QListWidget::itemClicked, this, &ReaderWidget::activateHit);
@@ -271,9 +358,36 @@ void ReaderWidget::buildActions() {
   contentsAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
   connect(contentsAction_, &QAction::triggered, this, [this](bool on) { showPanel(on ? 0 : -1); });
 
-  bookmarkAction_ = new QAction(tr("Add bookmark"), this);
+  bookmarkAction_ = new QAction(tr("Add bookmark"), this);  // reads "Remove bookmark" where one is set
+  bookmarkAction_->setProperty("shortcutLabel", tr("Add or remove bookmark"));
   bookmarkAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
-  connect(bookmarkAction_, &QAction::triggered, this, &ReaderWidget::addBookmark);
+  connect(bookmarkAction_, &QAction::triggered, this, &ReaderWidget::toggleBookmark);
+
+  highlightAction_ = new QAction(tr("Highlight selection"), this);
+  highlightAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
+  highlightAction_->setStatusTip(tr("Highlight the selected text in the colour last used"));
+  connect(highlightAction_, &QAction::triggered, this, [this] { highlightSelection(); });
+  addNoteAction_ = new QAction(tr("Add note to selection…"), this);
+  addNoteAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+  connect(addNoteAction_, &QAction::triggered, this, &ReaderWidget::addNoteToSelection);
+  highlightMenu_ = new QMenu(tr("Highlight as"), this);
+  highlightMenu_->setObjectName(QStringLiteral("highlightMenu"));
+  for (const QString& color : annotationColors()) {
+    QAction* a = highlightMenu_->addAction(swatchIcon(color), colorTitle(color));
+    a->setObjectName(QStringLiteral("highlight.") + color);
+    connect(a, &QAction::triggered, this, [this, color] { highlightSelection(color); });
+  }
+  exportAction_ = new QAction(tr("Export annotations…"), this);
+  exportAction_->setStatusTip(tr("Save this book's highlights, notes and bookmarks as Markdown or HTML"));
+  connect(exportAction_, &QAction::triggered, this, &ReaderWidget::exportAnnotations);
+  bookmarksPanelAction_ = new QAction(tr("Bookmarks"), this);
+  bookmarksPanelAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
+  connect(bookmarksPanelAction_, &QAction::triggered, this, [this] { showPanel(1); });
+  highlightsPanelAction_ = new QAction(tr("Highlights and notes"), this);
+  highlightsPanelAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
+  connect(highlightsPanelAction_, &QAction::triggered, this, [this] { showPanel(3); });
+  allAnnotationsAction_ = new QAction(tr("Bookmarks and notes, all books…"), this);
+  connect(allAnnotationsAction_, &QAction::triggered, this, &ReaderWidget::allAnnotationsRequested);
 
   searchAction_ = new QAction(tr("Search in book"), this);
   searchAction_->setShortcut(QKeySequence::Find);
@@ -321,7 +435,8 @@ void ReaderWidget::buildActions() {
 
   const QList<QAction*> all = {backAction_,   prevAction_,    nextAction_,     contentsAction_,
                                bookmarkAction_, searchAction_, findNextAction_, findPrevAction_,
-                               appearanceAction_, biggerAction_, smallerAction_, resetSizeAction_};
+                               highlightAction_, addNoteAction_, exportAction_, bookmarksPanelAction_,
+                               highlightsPanelAction_, appearanceAction_, biggerAction_, smallerAction_, resetSizeAction_};
   for (QAction* a : all) {
     a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     addAction(a);
@@ -442,6 +557,7 @@ void ReaderWidget::onBookLoaded() {
   lastFrac_ = 0.0;
   rebuildToc();
   refreshBookmarks();
+  refreshHighlightList();
   results_->clear();
   searchStatus_->clear();
   searchEdit_->clear();
@@ -482,6 +598,9 @@ void ReaderWidget::closeBook() {
   pollInFlight_ = false;
   toc_->clear();
   bookmarks_->clear();
+  highlights_->clear();
+  orphans_.clear();
+  ++highlightGeneration_;
   results_->clear();
   if (page_ && page_->url().isValid() && page_->url().scheme() == QLatin1String(kEpubScheme)) {
     page_->setUrl(QUrl(QStringLiteral("about:blank")));
@@ -595,6 +714,7 @@ void ReaderWidget::onLoadFinished(bool ok) {
           return;
         }
         w->startMathJax(zipPath);
+        w->refreshHighlights();
         if (w->pending_.toEnd) {
           const QString toEnd = QStringLiteral("window.__zr && window.__zr.toEnd();");
           w->page_->runJavaScript(toEnd, QWebEngineScript::ApplicationWorld);
@@ -713,6 +833,7 @@ void ReaderWidget::handleState(const QVariantMap& state) {
     lastFrac_ = frac;
     dirty_ = true;
     saveTimer_.start(savedOnce_ ? 1200 : 200);
+    updateBookmarkAction();
     emit positionChanged(currentProgress());
   }
   if (pageChanged) {
@@ -996,19 +1117,84 @@ void ReaderWidget::highlightTocFor(const QString& zipPath) {
 void ReaderWidget::refreshBookmarks() {
   bookmarks_->clear();
   if (bookId_ <= 0) {
+    updateBookmarkAction();
     return;
   }
   for (const Bookmark& b : library_->bookmarks(bookId_)) {
     auto* item = new QListWidgetItem(bookmarks_);
-    QString text = b.label.isEmpty() ? b.snippet : b.label;
-    if (!b.label.isEmpty() && !b.snippet.isEmpty()) {
-      text += QStringLiteral("\n") + b.snippet;
+    const int idx = book_ ? book_->spineIndexForHref(pathOfHref(b.spineHref)) : -1;
+    const QString chapter = idx >= 0 ? chapterTitle(idx) : QString();
+    const QString title = b.label.isEmpty() ? chapter : b.label;
+    QString html = QStringLiteral("<b>%1</b> · <span style=\"color:%2\">%3</span>")
+                       .arg(title.toHtmlEscaped(), cssColor(theme_.muted), shortDate(b.createdAt));
+    if (!b.snippet.isEmpty()) {
+      html += QStringLiteral("<br>“%1”").arg(clipText(b.snippet, 140).toHtmlEscaped());
     }
-    item->setText(text);
+    if (!b.note.isEmpty()) {
+      html += QStringLiteral("<br><b>Note:</b> %1").arg(clipText(b.note, 240).toHtmlEscaped());
+    }
+    item->setText(html);
     item->setData(kHrefRole, b.spineHref);
     item->setData(kOffsetRole, b.charOffset);
     item->setData(kIdRole, b.id);
+    item->setData(kPlainRole, (title + QLatin1Char(' ') + chapter + QLatin1Char(' ') + b.snippet + QLatin1Char(' ') + b.note).toLower());
   }
+  filterList(bookmarks_, bookmarkFilter_->text());
+  updateBookmarkAction();
+}
+
+void ReaderWidget::refreshHighlightList() {
+  highlights_->clear();
+  if (bookId_ <= 0) {
+    return;
+  }
+  for (const Annotation& a : library_->annotations(bookId_)) {
+    auto* item = new QListWidgetItem(highlights_);
+    const QString chapter = chapterTitle(a.spineIndex);
+    QString html = QStringLiteral("<span style=\"color:%1\">■</span> <b>%2</b> · <span style=\"color:%3\">%4</span>"
+                                  "<br><i>“%5”</i>")
+                       .arg(cssColor(ReaderTheme::swatch(a.color)), chapter.toHtmlEscaped(), cssColor(theme_.muted),
+                            shortDate(a.createdAt), clipText(a.quote, 200).toHtmlEscaped());
+    if (!a.note.isEmpty()) {
+      html += QStringLiteral("<br><b>Note:</b> %1").arg(clipText(a.note, 300).toHtmlEscaped());
+    }
+    if (orphans_.contains(a.id)) {
+      html += QStringLiteral("<br><span style=\"color:%1\">(this passage is no longer in the text)</span>")
+                  .arg(cssColor(theme_.muted));
+    }
+    item->setText(html);
+    item->setData(kHrefRole, a.spineHref);
+    item->setData(kOffsetRole, a.start);
+    item->setData(kIdRole, a.id);
+    item->setData(kPlainRole, (chapter + QLatin1Char(' ') + a.quote + QLatin1Char(' ') + a.note).toLower());
+  }
+  filterList(highlights_, highlightFilter_->text());
+}
+
+bool ReaderWidget::hasBookmarkHere() const {
+  if (!book_ || bookId_ <= 0 || spineIndex_ < 0 || spineIndex_ >= book_->spine().size()) {
+    return false;
+  }
+  return library_->bookmarkNear(bookId_, book_->spine().at(spineIndex_).href, lastOffset_, 400).has_value();
+}
+
+void ReaderWidget::updateBookmarkAction() {
+  bookmarkAction_->setText(hasBookmarkHere() ? tr("Remove bookmark") : tr("Add bookmark"));
+}
+
+void ReaderWidget::toggleBookmark() {
+  if (!book_ || bookId_ <= 0) {
+    return;
+  }
+  if (const auto near = library_->bookmarkNear(bookId_, currentSpineHref(), lastOffset_, 400)) {
+    if (library_->removeBookmark(near->id)) {
+      refreshBookmarks();
+      emit annotationsChanged();
+      emit statusMessage(tr("Bookmark removed."));
+    }
+    return;
+  }
+  addBookmark();
 }
 
 void ReaderWidget::addBookmark() {
@@ -1034,9 +1220,419 @@ void ReaderWidget::addBookmark() {
                          b.label = label;
                          if (w->library_->addBookmark(b) > 0) {
                            w->refreshBookmarks();
+                           emit w->annotationsChanged();
                            emit w->statusMessage(tr("Bookmark added."));
                          }
                        });
+}
+
+void ReaderWidget::editBookmark(qint64 id, bool rename) {
+  Bookmark cur;
+  bool found = false;
+  for (const Bookmark& b : library_->bookmarks(bookId_)) {
+    if (b.id == id) {
+      cur = b;
+      found = true;
+    }
+  }
+  if (!found || !dialogsOn()) {
+    return;
+  }
+  QString label = cur.label, note = cur.note;
+  if (rename) {
+    bool ok = false;
+    label = QInputDialog::getText(this, tr("Rename bookmark"), tr("Name"), QLineEdit::Normal, cur.label, &ok).trimmed();
+    if (!ok) {
+      return;
+    }
+  } else {
+    NoteDialog dlg(tr("Bookmark note"), cur.snippet, cur.note, QString(), this);
+    if (dlg.exec() != QDialog::Accepted) {
+      return;
+    }
+    note = dlg.note();
+  }
+  if (library_->updateBookmark(id, label, note)) {
+    refreshBookmarks();
+    emit annotationsChanged();
+  }
+}
+
+void ReaderWidget::bookmarkMenu(const QPoint& pos) {
+  QListWidgetItem* it = bookmarks_->itemAt(pos);
+  if (!it) {
+    return;
+  }
+  const qint64 id = it->data(kIdRole).toLongLong();
+  const QString href = it->data(kHrefRole).toString();
+  const qint64 offset = it->data(kOffsetRole).toLongLong();
+  QMenu menu(this);
+  menu.addAction(tr("Go to bookmark"), this, [this, href, offset] { jumpTo(href, offset); });
+  menu.addAction(tr("Rename…"), this, [this, id] { editBookmark(id, true); });
+  menu.addAction(tr("Edit note…"), this, [this, id] { editBookmark(id, false); });
+  menu.addSeparator();
+  menu.addAction(tr("Delete bookmark"), this, [this, id] {
+    library_->removeBookmark(id);
+    refreshBookmarks();
+    emit annotationsChanged();
+  });
+  menu.exec(bookmarks_->viewport()->mapToGlobal(pos));
+}
+
+void ReaderWidget::highlightMenuAt(const QPoint& pos) {
+  QListWidgetItem* it = highlights_->itemAt(pos);
+  if (!it) {
+    return;
+  }
+  const qint64 id = it->data(kIdRole).toLongLong();
+  const QString href = it->data(kHrefRole).toString();
+  const qint64 offset = it->data(kOffsetRole).toLongLong();
+  QMenu menu(this);
+  menu.addAction(tr("Go to highlight"), this, [this, href, offset] { jumpTo(href, offset); });
+  menu.addAction(tr("Edit note…"), this, [this, id] { editAnnotationNote(id); });
+  QMenu* colors = menu.addMenu(tr("Colour"));
+  for (const QString& c : annotationColors()) {
+    colors->addAction(swatchIcon(c), colorTitle(c), this, [this, id, c] { setAnnotationColor(id, c); });
+  }
+  menu.addSeparator();
+  menu.addAction(tr("Delete highlight"), this, [this, id] { removeAnnotation(id); });
+  menu.exec(highlights_->viewport()->mapToGlobal(pos));
+}
+
+// ---- highlights and notes ----
+
+void ReaderWidget::selectionInfo(std::function<void(const QVariantMap&)> callback) {
+  const QPointer<ReaderWidget> self(this);
+  page_->runJavaScript(QStringLiteral("window.__zr ? JSON.stringify(window.__zr.selectionInfo()) : ''"),
+                       QWebEngineScript::ApplicationWorld, [self, cb = std::move(callback)](const QVariant& v) {
+                         if (!self) {
+                           return;
+                         }
+                         QVariantMap m = QJsonDocument::fromJson(v.toString().toUtf8()).object().toVariantMap();
+                         if (m.isEmpty()) {
+                           m.insert(QStringLiteral("ok"), false);
+                           m.insert(QStringLiteral("reason"), QStringLiteral("empty"));
+                         }
+                         cb(m);
+                       });
+}
+
+qint64 ReaderWidget::createAnnotation(const QVariantMap& sel, const QString& colorIn, const QString& note) {
+  if (!book_ || bookId_ <= 0 || !sel.value(QStringLiteral("ok")).toBool()) {
+    return 0;
+  }
+  const QString color = annotationColors().contains(colorIn) ? colorIn : lastColor_;
+  Annotation a;
+  a.bookId = bookId_;
+  a.spineHref = currentSpineHref();
+  a.spineIndex = spineIndex_;
+  a.start = sel.value(QStringLiteral("start")).toLongLong();
+  a.end = sel.value(QStringLiteral("end")).toLongLong();
+  a.quote = sel.value(QStringLiteral("quote")).toString();
+  a.prefix = sel.value(QStringLiteral("prefix")).toString();
+  a.suffix = sel.value(QStringLiteral("suffix")).toString();
+  a.color = color;
+  a.note = note;
+  if (a.end <= a.start || a.quote.isEmpty()) {
+    return 0;
+  }
+  lastColor_ = color;
+  // The same passage again: change the colour (and note) rather than stacking a duplicate.
+  for (const Annotation& ex : library_->annotations(bookId_, a.spineHref)) {
+    if (ex.start == a.start && ex.end == a.end) {
+      library_->updateAnnotation(ex.id, color, note.isEmpty() ? ex.note : note);
+      refreshHighlights();
+      emit annotationsChanged();
+      return ex.id;
+    }
+  }
+  const qint64 id = library_->addAnnotation(a);
+  if (id > 0) {
+    refreshHighlights();
+    emit annotationsChanged();
+  }
+  return id;
+}
+
+void ReaderWidget::highlightSelection(const QString& color, const QString& note, std::function<void(qint64)> done) {
+  const QPointer<ReaderWidget> self(this);
+  selectionInfo([self, color, note, done = std::move(done)](const QVariantMap& sel) {
+    ReaderWidget* w = self.data();
+    qint64 id = 0;
+    if (!w) {
+      return;
+    }
+    if (sel.value(QStringLiteral("ok")).toBool()) {
+      id = w->createAnnotation(sel, color, note);
+      if (id > 0) {
+        w->page_->runJavaScript(QStringLiteral("window.__zr && window.__zr.clearSelection();"),
+                                QWebEngineScript::ApplicationWorld);
+        emit w->statusMessage(sel.value(QStringLiteral("touchesMath")).toBool()
+                                  ? tr("Highlighted. Equations inside the selection are not tinted.")
+                                  : tr("Highlighted."));
+      }
+    } else if (sel.value(QStringLiteral("reason")).toString() == QLatin1String("math")) {
+      emit w->statusMessage(tr("That selection is inside an equation. Select the text around it to highlight."));
+    } else {
+      emit w->statusMessage(tr("Select some text first."));
+    }
+    if (done) {
+      done(id);
+    }
+  });
+}
+
+void ReaderWidget::addNoteToSelection() {
+  const QPointer<ReaderWidget> self(this);
+  selectionInfo([self](const QVariantMap& sel) {
+    ReaderWidget* w = self.data();
+    if (!w) {
+      return;
+    }
+    if (!sel.value(QStringLiteral("ok")).toBool()) {
+      emit w->statusMessage(sel.value(QStringLiteral("reason")).toString() == QLatin1String("math")
+                                ? tr("That selection is inside an equation. Select the text around it to add a note.")
+                                : tr("Select some text first."));
+      return;
+    }
+    if (!dialogsOn()) {
+      return;
+    }
+    NoteDialog dlg(tr("Add note"), sel.value(QStringLiteral("quote")).toString(), QString(), w->lastColor_, w);
+    if (dlg.exec() != QDialog::Accepted) {
+      return;
+    }
+    if (w->createAnnotation(sel, dlg.color(), dlg.note()) > 0) {
+      w->page_->runJavaScript(QStringLiteral("window.__zr && window.__zr.clearSelection();"),
+                              QWebEngineScript::ApplicationWorld);
+      emit w->statusMessage(tr("Note added."));
+    }
+  });
+}
+
+void ReaderWidget::editAnnotationNote(qint64 id) {
+  const auto a = library_->annotation(id);
+  if (!a || !dialogsOn()) {
+    return;
+  }
+  NoteDialog dlg(a->note.isEmpty() ? tr("Add note") : tr("Edit note"), a->quote, a->note, a->color, this);
+  if (dlg.exec() != QDialog::Accepted) {
+    return;
+  }
+  if (library_->updateAnnotation(id, dlg.color().isEmpty() ? a->color : dlg.color(), dlg.note())) {
+    refreshHighlights();
+    emit annotationsChanged();
+  }
+}
+
+void ReaderWidget::setAnnotationColor(qint64 id, const QString& color) {
+  const auto a = library_->annotation(id);
+  if (!a || !annotationColors().contains(color)) {
+    return;
+  }
+  if (library_->updateAnnotation(id, color, a->note)) {
+    lastColor_ = color;
+    refreshHighlights();
+    emit annotationsChanged();
+  }
+}
+
+void ReaderWidget::removeAnnotation(qint64 id) {
+  if (library_->removeAnnotation(id)) {
+    orphans_.remove(id);
+    refreshHighlights();
+    emit annotationsChanged();
+    emit statusMessage(tr("Highlight removed."));
+  }
+}
+
+// Reads this chapter's annotations, re-anchors them against the text the page really has (the stored offsets
+// are tried first; a passage whose offsets no longer fit is found again by its quote and the corrected range
+// saved) and has the page draw them.
+void ReaderWidget::refreshHighlights() {
+  refreshHighlightList();
+  if (!book_ || bookId_ <= 0) {
+    return;
+  }
+  const QString href = currentSpineHref();
+  const quint64 gen = ++highlightGeneration_;
+  const QList<Annotation> list = library_->annotations(bookId_, href);
+  const QPointer<ReaderWidget> self(this);
+  if (list.isEmpty()) {
+    page_->runJavaScript(QStringLiteral("window.__zr && window.__zr.applyHighlights([]);"),
+                         QWebEngineScript::ApplicationWorld);
+    emit highlightsApplied(0, 0);
+    return;
+  }
+  page_->runJavaScript(
+      QStringLiteral("window.__zr ? window.__zr.text() : ''"), QWebEngineScript::ApplicationWorld,
+      [self, list, gen, href](const QVariant& v) {
+        ReaderWidget* w = self.data();
+        if (!w || gen != w->highlightGeneration_ || !w->book_) {
+          return;
+        }
+        const QString text = v.toString();
+        QJsonArray arr;
+        QSet<qint64> orphans;
+        for (const Annotation& a : list) {
+          TextAnchor anchor{a.start, a.end, a.quote, a.prefix, a.suffix};
+          const AnchorResult r = reanchor(text, anchor);
+          if (r.fit == AnchorFit::Orphaned) {
+            orphans.insert(a.id);
+            continue;
+          }
+          if (r.fit == AnchorFit::Moved) {
+            const TextAnchor fresh = makeAnchor(text, r.start, r.end);
+            w->library_->moveAnnotation(a.id, r.start, r.end, fresh.quote, fresh.prefix, fresh.suffix);
+          }
+          QJsonObject o;
+          o.insert(QStringLiteral("id"), double(a.id));
+          o.insert(QStringLiteral("start"), double(r.start));
+          o.insert(QStringLiteral("end"), double(r.end));
+          o.insert(QStringLiteral("color"), a.color);
+          o.insert(QStringLiteral("note"), a.note);
+          arr.append(o);
+        }
+        // Orphans of other chapters stay flagged; this chapter's are recomputed.
+        for (const Annotation& a : list) {
+          w->orphans_.remove(a.id);
+        }
+        w->orphans_.unite(orphans);
+        const QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        const int total = int(list.size());
+        w->page_->runJavaScript(
+            QStringLiteral("JSON.stringify(window.__zr.applyHighlights(%1))").arg(json),
+            QWebEngineScript::ApplicationWorld, [self, gen, total](const QVariant& r) {
+              ReaderWidget* ww = self.data();
+              if (!ww || gen != ww->highlightGeneration_) {
+                return;
+              }
+              const QJsonObject o = QJsonDocument::fromJson(r.toString().toUtf8()).object();
+              const int drawn = o.value(QStringLiteral("count")).toInt();
+              emit ww->highlightsApplied(drawn, total - drawn);
+            });
+        w->refreshHighlightList();
+      });
+}
+
+bool ReaderWidget::exportAnnotationsTo(const QString& path, QString* error) {
+  if (bookId_ <= 0) {
+    if (error) {
+      *error = tr("No book is open.");
+    }
+    return false;
+  }
+  return exportBookAnnotationsToFile(*library_, bookId_, path, error);
+}
+
+void ReaderWidget::exportAnnotations() {
+  if (bookId_ <= 0 || !dialogsOn()) {
+    return;
+  }
+  QString base = title_;
+  base.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]+")), QStringLiteral("_"));
+  QString selected;
+  const QString path = QFileDialog::getSaveFileName(this, tr("Export annotations"),
+                                                    base + QStringLiteral(" - annotations.md"),
+                                                    tr("Markdown (*.md);;HTML (*.html)"), &selected);
+  if (path.isEmpty()) {
+    return;
+  }
+  QString err;
+  if (exportAnnotationsTo(path, &err)) {
+    emit statusMessage(tr("Annotations exported to %1.").arg(QDir::toNativeSeparators(path)));
+  } else {
+    QMessageBox::warning(this, tr("Export"), tr("Could not export: %1").arg(err));
+  }
+}
+
+QMenu* ReaderWidget::contextMenuFor(const QVariantMap& info) {
+  auto* menu = new QMenu(this);
+  menu->setObjectName(QStringLiteral("readerContextMenu"));
+  const QVariantMap sel = info.value(QStringLiteral("sel")).toMap();
+  const bool hasSel = sel.value(QStringLiteral("ok")).toBool();
+  const qint64 mark = info.value(QStringLiteral("mark")).toLongLong();
+  if (hasSel) {
+    QMenu* sub = menu->addMenu(tr("Highlight as"));
+    sub->setObjectName(QStringLiteral("ctxHighlightMenu"));
+    for (const QString& c : annotationColors()) {
+      QAction* a = sub->addAction(swatchIcon(c), colorTitle(c));
+      a->setObjectName(QStringLiteral("ctx.highlight.") + c);
+      connect(a, &QAction::triggered, this, [this, sel, c] {
+        if (createAnnotation(sel, c, QString()) > 0) {
+          page_->runJavaScript(QStringLiteral("window.__zr && window.__zr.clearSelection();"),
+                               QWebEngineScript::ApplicationWorld);
+        }
+      });
+    }
+    QAction* note = menu->addAction(tr("Add note to selection…"));
+    note->setObjectName(QStringLiteral("ctx.addNote"));
+    connect(note, &QAction::triggered, this, [this] { addNoteToSelection(); });
+    QAction* copy = menu->addAction(tr("Copy"));
+    copy->setObjectName(QStringLiteral("ctx.copy"));
+    connect(copy, &QAction::triggered, this, [this] { page_->triggerAction(QWebEnginePage::Copy); });
+  }
+  if (mark > 0) {
+    if (!menu->isEmpty()) {
+      menu->addSeparator();
+    }
+    const auto a = library_->annotation(mark);
+    QAction* edit = menu->addAction(a && !a->note.isEmpty() ? tr("Edit note…") : tr("Add note…"));
+    edit->setObjectName(QStringLiteral("ctx.editNote"));
+    connect(edit, &QAction::triggered, this, [this, mark] { editAnnotationNote(mark); });
+    QMenu* sub = menu->addMenu(tr("Change colour"));
+    sub->setObjectName(QStringLiteral("ctxColorMenu"));
+    for (const QString& c : annotationColors()) {
+      QAction* ca = sub->addAction(swatchIcon(c), colorTitle(c));
+      ca->setObjectName(QStringLiteral("ctx.color.") + c);
+      ca->setCheckable(true);
+      ca->setChecked(a && a->color == c);
+      connect(ca, &QAction::triggered, this, [this, mark, c] { setAnnotationColor(mark, c); });
+    }
+    QAction* rm = menu->addAction(tr("Remove highlight"));
+    rm->setObjectName(QStringLiteral("ctx.removeHighlight"));
+    connect(rm, &QAction::triggered, this, [this, mark] { removeAnnotation(mark); });
+  }
+  if (!menu->isEmpty()) {
+    menu->addSeparator();
+  }
+  updateBookmarkAction();
+  QAction* bm = menu->addAction(bookmarkAction_->text());
+  bm->setObjectName(QStringLiteral("ctx.bookmark"));
+  connect(bm, &QAction::triggered, this, &ReaderWidget::toggleBookmark);
+  QAction* hp = menu->addAction(tr("Highlights and notes"));
+  hp->setObjectName(QStringLiteral("ctx.highlightsPanel"));
+  connect(hp, &QAction::triggered, this, [this] { showPanel(3); });
+  QAction* sr = menu->addAction(tr("Search in book"));
+  sr->setObjectName(QStringLiteral("ctx.search"));
+  connect(sr, &QAction::triggered, this, [this] { searchAction_->trigger(); });
+  return menu;
+}
+
+void ReaderWidget::requestContextMenu(const QPoint& viewPos, const QPoint& global, bool exec) {
+  if (!book_) {
+    return;
+  }
+  const double zoom = view_->zoomFactor() > 0 ? view_->zoomFactor() : 1.0;
+  const QPointer<ReaderWidget> self(this);
+  page_->runJavaScript(
+      QStringLiteral("window.__zr ? JSON.stringify(window.__zr.contextInfo(%1, %2)) : ''")
+          .arg(viewPos.x() / zoom, 0, 'f', 1)
+          .arg(viewPos.y() / zoom, 0, 'f', 1),
+      QWebEngineScript::ApplicationWorld, [self, global, exec](const QVariant& v) {
+        ReaderWidget* w = self.data();
+        if (!w) {
+          return;
+        }
+        const QVariantMap info = QJsonDocument::fromJson(v.toString().toUtf8()).object().toVariantMap();
+        QMenu* menu = w->contextMenuFor(info);
+        if (exec && dialogsOn()) {
+          menu->setAttribute(Qt::WA_DeleteOnClose);
+          menu->popup(global);
+        } else {
+          menu->deleteLater();
+        }
+      });
 }
 
 void ReaderWidget::showPanel(int tab) {
@@ -1045,12 +1641,12 @@ void ReaderWidget::showPanel(int tab) {
     contentsAction_->setChecked(false);
     return;
   }
-  tabs_->setCurrentIndex(std::clamp(tab, 0, 2));
+  tabs_->setCurrentIndex(std::clamp(tab, 0, 3));
   tabs_->setVisible(true);
   contentsAction_->setChecked(tab == 0);
   const auto sizes = split_->sizes();
   if (sizes.size() == 2 && sizes.at(1) < 200) {
-    split_->setSizes({std::max(300, width() - 320), 320});
+    split_->setSizes({std::max(300, width() - 380), 380});
   }
 }
 

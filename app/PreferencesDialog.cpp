@@ -22,7 +22,10 @@ namespace zreader {
 
 namespace {
 QString plainText(const QAction* a) {
-  QString t = a->text();
+  QString t = a->property("shortcutLabel").toString();
+  if (t.isEmpty()) {
+    t = a->text();
+  }
   t.remove(QLatin1Char('&'));
   return t;
 }

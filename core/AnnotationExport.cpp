@@ -3,6 +3,7 @@
 #include "EpubBook.hpp"
 
 #include <QLocale>
+#include <QSaveFile>
 #include <QMap>
 
 #include <algorithm>
@@ -231,6 +232,23 @@ QString exportBookAnnotations(const Library& library, qint64 bookId, ExportForma
   const ExportBook eb{rec->title, rec->author};
   return format == ExportFormat::Markdown ? annotationsAsMarkdown(eb, annotations, bookmarks, lookup)
                                           : annotationsAsHtml(eb, annotations, bookmarks, lookup);
+}
+
+bool exportBookAnnotationsToFile(const Library& library, qint64 bookId, const QString& path, QString* error) {
+  const bool html = path.endsWith(QLatin1String(".html"), Qt::CaseInsensitive) ||
+                    path.endsWith(QLatin1String(".htm"), Qt::CaseInsensitive);
+  const QString doc = exportBookAnnotations(library, bookId, html ? ExportFormat::Html : ExportFormat::Markdown, error);
+  if (doc.isEmpty()) {
+    return false;
+  }
+  QSaveFile f(path);
+  if (!f.open(QIODevice::WriteOnly) || f.write(doc.toUtf8()) < 0 || !f.commit()) {
+    if (error) {
+      *error = f.errorString();
+    }
+    return false;
+  }
+  return true;
 }
 
 }  // namespace zreader
