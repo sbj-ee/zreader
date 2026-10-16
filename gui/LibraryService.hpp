@@ -38,6 +38,8 @@ class LibraryService : public QObject {
   void importFiles(const QStringList& paths);
   // Scans every enabled watch folder once, now.
   void scanNow();
+  // Rebuilds the title/author and in-book text indexes from the stored ePubs. Emits indexRebuilt().
+  void rebuildIndex();
   // Periodic scanning (default every 5 minutes); the first scan runs shortly after.
   void startScanning(int intervalMs = 5 * 60 * 1000);
   void stopScanning();
@@ -54,6 +56,8 @@ class LibraryService : public QObject {
   void statusMessage(const QString& message);  // progress text while busy
   void importFinished(const zreader::ImportSummary& summary);
   void scanFinished(const zreader::ScanReport& report);
+  // rebuildIndex() finished: the number of books processed, or -1 when it failed.
+  void indexRebuilt(int books, const QString& error);
   // Something in the library changed (books were added): refresh the views.
   void libraryChanged();
 

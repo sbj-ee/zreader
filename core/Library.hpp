@@ -69,6 +69,23 @@ struct Bookmark {
   qint64 createdAt = 0;
 };
 
+// Counts for the "Library Statistics" window.
+struct LibraryStats {
+  int books = 0;
+  int missing = 0;            // the managed file has disappeared
+  int finished = 0;
+  int inProgress = 0;         // has a saved position, not finished
+  int authors = 0;            // distinct non-empty author strings
+  int tags = 0;
+  int shelves = 0;
+  int bookmarks = 0;
+  int watchFolders = 0;
+  qint64 booksBytes = 0;      // sum of the managed copies' sizes
+  qint64 indexedChunks = 0;   // rows in the in-book text index
+  qint64 databaseBytes = 0;   // library.db on disk
+  int schemaVersion = 0;
+};
+
 enum class CollectionKind { Tag, Shelf };
 
 struct Collection {
@@ -157,6 +174,15 @@ class Library {
   bool removeBook(qint64 id, bool deleteFile = true);
   // Re-checks every managed file and updates the missing flag. Returns how many are missing.
   int refreshMissing();
+  // Removes every book whose managed file has disappeared (state, bookmarks and index go with it).
+  // Returns how many were removed.
+  int removeMissingBooks();
+  // Rebuilds the title/author index and the in-book text index from the managed ePubs. A book whose file is
+  // missing keeps its text index and only gets its title/author entry rebuilt. Returns the number of books
+  // processed, or -1 on a database error. progress(done, total, title) is called before each book.
+  using IndexProgress = std::function<void(int done, int total, const QString& title)>;
+  int rebuildSearchIndex(const IndexProgress& progress = {});
+  LibraryStats statistics() const;
 
   // ---- listing / search ----
   std::optional<BookRecord> book(qint64 id) const;

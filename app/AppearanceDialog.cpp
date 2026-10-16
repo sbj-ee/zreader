@@ -13,8 +13,7 @@
 
 namespace zreader {
 
-AppearanceDialog::AppearanceDialog(const ReaderSettings& settings, QWidget* parent) : QDialog(parent) {
-  setWindowTitle(tr("Appearance"));
+AppearanceForm::AppearanceForm(const ReaderSettings& settings, QWidget* parent) : QWidget(parent) {
   auto* form = new QFormLayout;
   theme_ = new QComboBox(this);
   for (const ReaderTheme& t : readerThemes()) {
@@ -64,11 +63,7 @@ AppearanceDialog::AppearanceDialog(const ReaderSettings& settings, QWidget* pare
   columns_->addItem(tr("Two pages (spread)"), 2);
   form->addRow(tr("Pages on screen"), columns_);
 
-  auto* layout = new QVBoxLayout(this);
-  layout->addLayout(form);
-  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-  layout->addWidget(buttons);
-  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::accept);
+  setLayout(form);
 
   setSettings(settings);
   connect(theme_, &QComboBox::currentIndexChanged, this, [this] { emitChanged(); });
@@ -84,7 +79,7 @@ AppearanceDialog::AppearanceDialog(const ReaderSettings& settings, QWidget* pare
   connect(columns_, &QComboBox::currentIndexChanged, this, [this] { emitChanged(); });
 }
 
-QStringList AppearanceDialog::fontChoices() {
+QStringList AppearanceForm::fontChoices() {
   QStringList out = {QStringLiteral("Serif"), QStringLiteral("Sans-serif"), QStringLiteral("Monospace")};
   QStringList fams;
   for (const QString& f : QFontDatabase::families(QFontDatabase::Latin)) {
@@ -98,7 +93,7 @@ QStringList AppearanceDialog::fontChoices() {
   return out;
 }
 
-ReaderSettings AppearanceDialog::settings() const {
+ReaderSettings AppearanceForm::settings() const {
   ReaderSettings s = current_;
   s.themeId = theme_->currentData().toString();
   s.fontFamily = font_->currentData().toString();
@@ -112,7 +107,7 @@ ReaderSettings AppearanceDialog::settings() const {
   return s;
 }
 
-void AppearanceDialog::setSettings(const ReaderSettings& s) {
+void AppearanceForm::setSettings(const ReaderSettings& s) {
   updating_ = true;
   current_ = s;
   theme_->setCurrentIndex(std::max(0, theme_->findData(s.themeId)));
@@ -132,10 +127,21 @@ void AppearanceDialog::setSettings(const ReaderSettings& s) {
   updating_ = false;
 }
 
-void AppearanceDialog::emitChanged() {
+void AppearanceForm::emitChanged() {
   if (!updating_) {
     emit settingsChanged(settings());
   }
+}
+
+AppearanceDialog::AppearanceDialog(const ReaderSettings& settings, QWidget* parent) : QDialog(parent) {
+  setWindowTitle(tr("Appearance"));
+  form_ = new AppearanceForm(settings, this);
+  auto* layout = new QVBoxLayout(this);
+  layout->addWidget(form_);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+  layout->addWidget(buttons);
+  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::accept);
+  connect(form_, &AppearanceForm::settingsChanged, this, &AppearanceDialog::settingsChanged);
 }
 
 }  // namespace zreader

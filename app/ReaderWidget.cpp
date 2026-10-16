@@ -310,9 +310,18 @@ void ReaderWidget::buildActions() {
     emit settingsChanged(settings_);
   });
 
+  resetSizeAction_ = new QAction(tr("Actual size"), this);
+  resetSizeAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
+  connect(resetSizeAction_, &QAction::triggered, this, [this] {
+    ReaderSettings s = settings_;
+    s.fontSize = ReaderSettings().fontSize;
+    setSettings(s);
+    emit settingsChanged(settings_);
+  });
+
   const QList<QAction*> all = {backAction_,   prevAction_,    nextAction_,     contentsAction_,
                                bookmarkAction_, searchAction_, findNextAction_, findPrevAction_,
-                               appearanceAction_, biggerAction_, smallerAction_};
+                               appearanceAction_, biggerAction_, smallerAction_, resetSizeAction_};
   for (QAction* a : all) {
     a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     addAction(a);

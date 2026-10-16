@@ -724,6 +724,105 @@ class TstLibrary : public QObject {
     QCOMPARE(e.lib->listBooks({}).size(), 2);
   }
 
+  // ---------- library menu operations ----------
+  void removeMissingBooksDropsOnlyTheMissingOnes() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Gone"), QString());
+    const qint64 b = addSimple(e, QStringLiteral("Kept"), QString());
+    const qint64 coll = e.lib->createCollection(QStringLiteral("Tag"), CollectionKind::Tag);
+    e.lib->addToCollection(a, coll);
+    Bookmark bm;
+    bm.bookId = a;
+    bm.spineHref = QStringLiteral("ch1.xhtml");
+    QVERIFY(e.lib->addBookmark(bm) > 0);
+    QCOMPARE(e.lib->removeMissingBooks(), 0);
+    QVERIFY(QFile::remove(e.lib->book(a)->filePath));
+    QCOMPARE(e.lib->removeMissingBooks(), 1);
+    QVERIFY(!e.lib->book(a).has_value());
+    QVERIFY(e.lib->book(b).has_value());
+    QVERIFY(e.lib->bookmarks(a).isEmpty());
+    QVERIFY(e.lib->listBooks(searchOpt(QStringLiteral("Gone"))).isEmpty());
+    QCOMPARE(e.lib->collections().size(), 1);  // the tag itself stays
+  }
+
+  void rebuildSearchIndexRestoresBothIndexes() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Zebra Tales"), QStringLiteral("Ann Author"), {QStringLiteral("The marmot burrows deep.")});
+    const qint64 b = addSimple(e, QStringLiteral("Quartz Notes"), QStringLiteral("Bob Writer"), {QStringLiteral("A marmot whistles.")});
+    const QString dbPath = e.dir + QStringLiteral("/library.db");
+    {
+      const QString conn = QStringLiteral("zr-wipe-%1").arg(seq_);
+      {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+        db.setDatabaseName(dbPath);
+        QVERIFY(db.open());
+        QSqlQuery q(db);
+        QVERIFY(q.exec(QStringLiteral("DELETE FROM books_fts")));
+        QVERIFY(q.exec(QStringLiteral("DELETE FROM book_text_fts")));
+      }
+      QSqlDatabase::removeDatabase(conn);
+    }
+    QVERIFY(e.lib->listBooks(searchOpt(QStringLiteral("Zebra"))).isEmpty());
+    QVERIFY(e.lib->searchInBook(a, QStringLiteral("marmot")).isEmpty());
+    QList<int> seen;
+    const int n = e.lib->rebuildSearchIndex([&](int done, int total, const QString&) {
+      QCOMPARE(total, 2);
+      seen << done;
+    });
+    QCOMPARE(n, 2);
+    QCOMPARE(seen, (QList<int>{0, 1, 2}));
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Zebra")))), QStringList{QStringLiteral("Zebra Tales")});
+    QVERIFY(!e.lib->searchInBook(a, QStringLiteral("marmot")).isEmpty());
+    QVERIFY(!e.lib->searchInBook(b, QStringLiteral("marmot")).isEmpty());
+    // Rebuilding twice does not duplicate hits.
+    const int hits = int(e.lib->searchInBook(a, QStringLiteral("marmot")).size());
+    QCOMPARE(e.lib->rebuildSearchIndex(), 2);
+    QCOMPARE(int(e.lib->searchInBook(a, QStringLiteral("marmot")).size()), hits);
+    // A book whose file is gone keeps its text index and still has a title entry.
+    QVERIFY(QFile::remove(e.lib->book(b)->filePath));
+    QCOMPARE(e.lib->rebuildSearchIndex(), 2);
+    QVERIFY(!e.lib->searchInBook(b, QStringLiteral("marmot")).isEmpty());
+    QCOMPARE(titles(e.lib->listBooks(searchOpt(QStringLiteral("Quartz")))), QStringList{QStringLiteral("Quartz Notes")});
+  }
+
+  void statisticsCountsEverything() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Stat A"), QStringLiteral("Ann Author"));
+    const qint64 b = addSimple(e, QStringLiteral("Stat B"), QString());
+    addSimple(e, QStringLiteral("Stat C"), QString());
+    e.lib->createCollection(QStringLiteral("t1"), CollectionKind::Tag);
+    e.lib->createCollection(QStringLiteral("t2"), CollectionKind::Tag);
+    e.lib->createCollection(QStringLiteral("s1"), CollectionKind::Shelf);
+    ReadingState rs;
+    rs.bookId = a;
+    rs.spineHref = QStringLiteral("ch1.xhtml");
+    QVERIFY(e.lib->saveReadingState(rs));
+    rs.bookId = b;
+    rs.finished = true;
+    QVERIFY(e.lib->saveReadingState(rs));
+    Bookmark bm;
+    bm.bookId = a;
+    bm.spineHref = QStringLiteral("ch1.xhtml");
+    QVERIFY(e.lib->addBookmark(bm) > 0);
+    QVERIFY(e.lib->addWatchFolder(e.srcDir) > 0);
+    QVERIFY(QFile::remove(e.lib->book(b)->filePath));
+    e.lib->refreshMissing();
+    const LibraryStats st = e.lib->statistics();
+    QCOMPARE(st.books, 3);
+    QCOMPARE(st.missing, 1);
+    QCOMPARE(st.inProgress, 1);
+    QCOMPARE(st.finished, 1);
+    QCOMPARE(st.tags, 2);
+    QCOMPARE(st.shelves, 1);
+    QCOMPARE(st.bookmarks, 1);
+    QCOMPARE(st.watchFolders, 1);
+    QVERIFY(st.authors >= 1);
+    QVERIFY(st.booksBytes > 0);
+    QVERIFY(st.indexedChunks >= 3);
+    QVERIFY(st.databaseBytes > 0);
+    QCOMPARE(st.schemaVersion, e.lib->schemaVersion());
+  }
+
   void persistsAcrossReopen() {
     Env e = makeLibrary();
     const ImportResult r = e.lib->importBook(writeEpub3Full(e.srcDir));

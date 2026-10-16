@@ -6,7 +6,10 @@
 #include <QTreeWidget>
 #include <QWidget>
 
+#include <memory>
+
 class QLabel;
+class QMenu;
 class QListView;
 class QStackedWidget;
 class QTableView;
@@ -65,6 +68,13 @@ class LibraryWidget : public QWidget {
   bool addBooksToCollection(const QList<qint64>& bookIds, qint64 collectionId);
   qint64 createCollection(const QString& name, CollectionKind kind);
   bool removeFromLibrary(const QList<qint64>& bookIds, bool askConfirmation = true);
+  // The right-click menu for these books (public so tests and screenshots can look at it). `inMainView` is
+  // false for the Continue Reading shelf.
+  std::unique_ptr<QMenu> bookContextMenu(const QList<qint64>& bookIds, bool inMainView = true);
+  // Opens the folder holding the book's file in the file manager.
+  void showFileInFolder(qint64 bookId);
+  // The right-click menu for a sidebar entry (null item = empty area).
+  std::unique_ptr<QMenu> sidebarContextMenu(QTreeWidgetItem* item);
   // Selects a sidebar entry.
   void showAllBooks();
   void showContinueReading();

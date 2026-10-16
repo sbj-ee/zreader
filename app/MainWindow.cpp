@@ -3,6 +3,7 @@
 #include "AppIcon.hpp"
 #include "AppearanceDialog.hpp"
 #include "InfinitySpinner.hpp"
+#include "PreferencesDialog.hpp"
 #include "ReaderTheme.hpp"
 #include "ReaderWidget.hpp"
 #include "Version.hpp"
@@ -14,7 +15,11 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDialog>
+#include <QDesktopServices>
 #include <QDirIterator>
+#include <QFormLayout>
+#include <QLocale>
+#include <QDialogButtonBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
@@ -26,10 +31,12 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPixmap>
+#include <QMenu>
 #include <QPushButton>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QUrl>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -84,6 +91,9 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   });
   connect(service_.get(), &LibraryService::importFinished, this, &MainWindow::onImportFinished);
   connect(service_.get(), &LibraryService::scanFinished, this, &MainWindow::onScanFinished);
+  connect(service_.get(), &LibraryService::indexRebuilt, this, [this](int n, const QString& error) {
+    showMessage(n >= 0 ? tr("Search index rebuilt for %n book(s).", nullptr, n) : tr("Could not rebuild the search index: %1").arg(error));
+  });
   connect(service_.get(), &LibraryService::libraryChanged, this, [this] {
     libraryWidget_->reload();
     updateCountLabel();
@@ -118,6 +128,9 @@ MainWindow::MainWindow(Options options, QWidget* parent)
     if (appearance_) {
       appearance_->setSettings(s);
     }
+    if (preferences_) {
+      preferences_->setReaderSettings(s);
+    }
     syncPagedActions();
   });
 
@@ -129,8 +142,8 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   showPage(false);
   updateCountLabel();
   updateWindowTitle();
-  if (options_.startScanner) {
-    service_->startScanning(options_.scanIntervalMs);
+  if (options_.startScanner && scanIntervalMs() > 0) {
+    service_->startScanning(scanIntervalMs());
   }
 }
 
@@ -142,23 +155,68 @@ MainWindow::~MainWindow() {
 
 bool MainWindow::readerShown() const { return stack_ && stack_->currentWidget() == reader_; }
 
+QMenu* MainWindow::menu(const QString& objectName) const {
+  return menuBar()->findChild<QMenu*>(objectName);
+}
+
 void MainWindow::buildMenus() {
-  QMenu* file = menuBar()->addMenu(tr("&File"));
-  importAction_ = file->addAction(tr("&Import ePubs…"));
+  // On macOS the menu bar is the native one at the top of the screen; About, Preferences and Quit carry the
+  // roles that make Qt move them into the application menu. Elsewhere it sits in the window.
+  menuBar()->setNativeMenuBar(true);
+  auto addMenu = [this](const QString& title, const QString& name) {
+    QMenu* m = menuBar()->addMenu(title);
+    m->setObjectName(name);
+    return m;
+  };
+
+  // ---- File ----
+  QMenu* file = addMenu(tr("&File"), QStringLiteral("fileMenu"));
+  importAction_ = file->addAction(tr("Import &ePubs…"));
   importAction_->setShortcut(QKeySequence::Open);
+  importAction_->setStatusTip(tr("Copy ePub files into the library"));
   connect(importAction_, &QAction::triggered, this, &MainWindow::importDialog);
-  addWatchAction_ = file->addAction(tr("Add &watch folder…"));
+  importFolderAction_ = file->addAction(tr("Import &Folder…"));
+  importFolderAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+  importFolderAction_->setStatusTip(tr("Import every ePub in a folder, including sub-folders"));
+  connect(importFolderAction_, &QAction::triggered, this, &MainWindow::importFolderDialog);
+  file->addSeparator();
+  addWatchAction_ = file->addAction(tr("Add &Watch Folder…"));
   connect(addWatchAction_, &QAction::triggered, this, &MainWindow::addWatchFolder);
-  watchFoldersAction_ = file->addAction(tr("Watch f&olders…"));
+  watchFoldersAction_ = file->addAction(tr("&Open Watch Folders…"));
   connect(watchFoldersAction_, &QAction::triggered, this, &MainWindow::showWatchFolders);
   file->addSeparator();
-  QAction* quit = file->addAction(tr("&Quit"));
-  quit->setShortcut(QKeySequence::Quit);
-  connect(quit, &QAction::triggered, this, &QWidget::close);
+  preferencesAction_ = file->addAction(tr("&Preferences…"));
+  preferencesAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
+  preferencesAction_->setMenuRole(QAction::PreferencesRole);
+  connect(preferencesAction_, &QAction::triggered, this, [this] { showPreferences(0); });
+  file->addSeparator();
+  quitAction_ = file->addAction(tr("&Quit"));
+  quitAction_->setShortcut(QKeySequence::Quit);
+  quitAction_->setMenuRole(QAction::QuitRole);
+  connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
-  QMenu* view = menuBar()->addMenu(tr("&View"));
+  // ---- Library ----
+  QMenu* lib = addMenu(tr("&Library"), QStringLiteral("libraryMenu"));
+  rescanAction_ = lib->addAction(tr("&Rescan Watch Folders Now"));
+  rescanAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
+  connect(rescanAction_, &QAction::triggered, this, &MainWindow::rescanNow);
+  rebuildIndexAction_ = lib->addAction(tr("Rebuild Search &Index"));
+  rebuildIndexAction_->setStatusTip(tr("Re-read every book and rebuild the title, author and full-text search index"));
+  connect(rebuildIndexAction_, &QAction::triggered, this, &MainWindow::rebuildIndex);
+  removeMissingAction_ = lib->addAction(tr("Remove &Missing Books…"));
+  removeMissingAction_->setStatusTip(tr("Remove library entries whose file has disappeared"));
+  connect(removeMissingAction_, &QAction::triggered, this, [this] { removeMissingBooks(true); });
+  lib->addSeparator();
+  showFolderAction_ = lib->addAction(tr("Show Library &Folder"));
+  showFolderAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
+  connect(showFolderAction_, &QAction::triggered, this, &MainWindow::showLibraryFolder);
+  statisticsAction_ = lib->addAction(tr("Library &Statistics…"));
+  connect(statisticsAction_, &QAction::triggered, this, &MainWindow::showStatistics);
+
+  // ---- View ----
+  QMenu* view = addMenu(tr("&View"), QStringLiteral("viewMenu"));
   viewGroup_ = new QActionGroup(this);
-  gridAction_ = view->addAction(tr("Cover &grid"));
+  gridAction_ = view->addAction(tr("Cover &Grid"));
   gridAction_->setCheckable(true);
   gridAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
   listAction_ = view->addAction(tr("&List"));
@@ -170,23 +228,57 @@ void MainWindow::buildMenus() {
   connect(gridAction_, &QAction::triggered, this, [this] { setViewMode(LibraryWidget::ViewMode::Grid); });
   connect(listAction_, &QAction::triggered, this, [this] { setViewMode(LibraryWidget::ViewMode::List); });
 
-  QMenu* themeMenu = view->addMenu(tr("&Theme"));
-  themeGroup_ = new QActionGroup(this);
-  for (const ReaderTheme& t : readerThemes()) {
-    QAction* a = themeMenu->addAction(t.name);
+  QMenu* sortMenu = view->addMenu(tr("&Sort By"));
+  sortMenu->setObjectName(QStringLiteral("sortMenu"));
+  sortGroup_ = new QActionGroup(this);
+  const std::pair<SortField, QString> fields[] = {{SortField::Title, tr("&Title")},
+                                                  {SortField::Author, tr("&Author")},
+                                                  {SortField::DateAdded, tr("Date A&dded")},
+                                                  {SortField::LastOpened, tr("Last &Opened")}};
+  for (const auto& f : fields) {
+    QAction* a = sortMenu->addAction(f.second);
     a->setCheckable(true);
-    a->setData(t.id);
-    themeGroup_->addAction(a);
-    const QString id = t.id;
-    connect(a, &QAction::triggered, this, [this, id] { setThemeId(id); });
+    sortGroup_->addAction(a);
+    sortActions_.insert(int(f.first), a);
+    const int field = int(f.first);
+    connect(a, &QAction::triggered, this, [this, field] {
+      sortCombo_->setCurrentIndex(std::max(0, sortCombo_->findData(field)));
+    });
   }
-  view->addSeparator();
-  pagedAction_ = view->addAction(tr("&Paged reading"));
+  sortMenu->addSeparator();
+  orderGroup_ = new QActionGroup(this);
+  ascendingAction_ = sortMenu->addAction(tr("A&scending"));
+  descendingAction_ = sortMenu->addAction(tr("D&escending"));
+  for (QAction* a : {ascendingAction_, descendingAction_}) {
+    a->setCheckable(true);
+    orderGroup_->addAction(a);
+  }
+  connect(ascendingAction_, &QAction::triggered, this, [this] {
+    if (sortOrder_ != Qt::AscendingOrder) {
+      orderButton_->click();
+    }
+  });
+  connect(descendingAction_, &QAction::triggered, this, [this] {
+    if (sortOrder_ != Qt::DescendingOrder) {
+      orderButton_->click();
+    }
+  });
+
+  QMenu* modeMenu = view->addMenu(tr("&Reading Mode"));
+  modeMenu->setObjectName(QStringLiteral("readingModeMenu"));
+  continuousAction_ = modeMenu->addAction(tr("&Continuous Scrolling"));
+  continuousAction_->setCheckable(true);
+  pagedAction_ = modeMenu->addAction(tr("&Paged"));
   pagedAction_->setCheckable(true);
   pagedAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
   pagedAction_->setToolTip(tr("Turn pages instead of scrolling"));
-  twoPageAction_ = view->addAction(tr("&Two pages side by side"));
+  twoPageAction_ = modeMenu->addAction(tr("&Two Pages Side by Side"));
   twoPageAction_->setCheckable(true);
+  connect(continuousAction_, &QAction::triggered, this, [this] {
+    ReaderSettings s = readerSettings_;
+    s.paged = false;
+    applyReaderSettings(s);
+  });
   connect(pagedAction_, &QAction::triggered, this, [this](bool on) {
     ReaderSettings s = readerSettings_;
     s.paged = on;
@@ -197,14 +289,34 @@ void MainWindow::buildMenus() {
     s.columns = on ? 2 : 1;
     applyReaderSettings(s);
   });
-  view->addSeparator();
 
-  QMenu* readerMenu = menuBar()->addMenu(tr("&Reader"));
+  QMenu* themeMenu = view->addMenu(tr("&Theme"));
+  themeMenu->setObjectName(QStringLiteral("themeMenu"));
+  themeGroup_ = new QActionGroup(this);
+  for (const ReaderTheme& t : readerThemes()) {
+    QAction* a = themeMenu->addAction(t.name);
+    a->setCheckable(true);
+    a->setData(t.id);
+    themeGroup_->addAction(a);
+    const QString id = t.id;
+    connect(a, &QAction::triggered, this, [this, id] { setThemeId(id); });
+  }
+
+  QMenu* zoomMenu = view->addMenu(tr("&Zoom"));
+  zoomMenu->setObjectName(QStringLiteral("zoomMenu"));
+  zoomMenu->addAction(reader_->biggerTextAction());
+  zoomMenu->addAction(reader_->smallerTextAction());
+  zoomMenu->addAction(reader_->resetTextSizeAction());
+  view->addSeparator();
+  view->addAction(reader_->appearanceAction());
+
+  // ---- Reader ----
+  QMenu* readerMenu = addMenu(tr("&Reader"), QStringLiteral("readerMenu"));
   // The reader's own actions (also on its toolbar).
   readerActions_ = {reader_->backAction(),     reader_->previousAction(),     reader_->nextAction(),
                     reader_->contentsAction(), reader_->bookmarkAction(),     reader_->searchAction(),
                     reader_->findNextAction(), reader_->findPreviousAction(), reader_->appearanceAction(),
-                    reader_->biggerTextAction(), reader_->smallerTextAction()};
+                    reader_->biggerTextAction(), reader_->smallerTextAction(), reader_->resetTextSizeAction()};
   readerMenu->addAction(reader_->backAction());
   readerMenu->addSeparator();
   readerMenu->addAction(reader_->previousAction());
@@ -215,16 +327,18 @@ void MainWindow::buildMenus() {
   readerMenu->addAction(reader_->searchAction());
   readerMenu->addAction(reader_->findNextAction());
   readerMenu->addAction(reader_->findPreviousAction());
-  readerMenu->addSeparator();
-  readerMenu->addAction(reader_->appearanceAction());
-  readerMenu->addAction(reader_->biggerTextAction());
-  readerMenu->addAction(reader_->smallerTextAction());
-  view->addAction(reader_->appearanceAction());
 
-  QMenu* help = menuBar()->addMenu(tr("&Help"));
-  QAction* about = help->addAction(tr("&About zreader"));
-  connect(about, &QAction::triggered, this, &MainWindow::showAbout);
+  // ---- Help ----
+  // No "Check for Updates": zreader is local only (no network access, no telemetry), so there is nothing to ask.
+  QMenu* help = addMenu(tr("&Help"), QStringLiteral("helpMenu"));
+  aboutAction_ = help->addAction(tr("&About zreader"));
+  aboutAction_->setMenuRole(QAction::AboutRole);
+  connect(aboutAction_, &QAction::triggered, this, &MainWindow::showAbout);
+  shortcutsHelpAction_ = help->addAction(tr("&Keyboard Shortcuts…"));
+  shortcutsHelpAction_->setMenuRole(QAction::NoRole);
+  connect(shortcutsHelpAction_, &QAction::triggered, this, [this] { showPreferences(PreferencesDialog::Shortcuts); });
   QAction* aboutQt = help->addAction(tr("About &Qt"));
+  aboutQt->setMenuRole(QAction::AboutQtRole);
   connect(aboutQt, &QAction::triggered, qApp, &QApplication::aboutQt);
 }
 
@@ -320,7 +434,6 @@ void MainWindow::setBusy(const QString& key, bool on, const QString& message) {
     spinner_->stop();
     busyLabel_->clear();
     busyText_.clear();
-    statusBar()->clearMessage();
   } else {
     spinner_->start();
   }
@@ -349,6 +462,8 @@ void MainWindow::showPage(bool readerPage) {
   gridAction_->setEnabled(!readerPage);
   listAction_->setEnabled(!readerPage);
   findLibraryAction_->setEnabled(!readerPage);
+  sortGroup_->setEnabled(!readerPage);
+  orderGroup_->setEnabled(!readerPage);
   for (QAction* a : std::as_const(readerActions_)) {
     a->setEnabled(readerPage);
   }
@@ -409,6 +524,9 @@ void MainWindow::applyReaderSettings(const ReaderSettings& settings) {
   if (appearance_) {
     appearance_->setSettings(s);
   }
+  if (preferences_) {
+    preferences_->setReaderSettings(s);
+  }
   syncPagedActions();
   s.save(*settings_);
 }
@@ -419,6 +537,8 @@ void MainWindow::syncPagedActions() {
   }
   QSignalBlocker b1(pagedAction_);
   QSignalBlocker b2(twoPageAction_);
+  QSignalBlocker b3(continuousAction_);
+  continuousAction_->setChecked(!readerSettings_.paged);
   pagedAction_->setChecked(readerSettings_.paged);
   twoPageAction_->setChecked(readerSettings_.columns == 2);
   twoPageAction_->setEnabled(readerSettings_.paged);
@@ -430,9 +550,27 @@ void MainWindow::applySort() {
   libraryWidget_->setSort(field, sortOrder_);
   settings_->setValue(QStringLiteral("ui/sortField"), sortCombo_->currentData().toInt());
   settings_->setValue(QStringLiteral("ui/sortOrder"), int(sortOrder_));
+  syncSortActions();
+}
+
+void MainWindow::syncSortActions() {
+  if (!ascendingAction_) {
+    return;
+  }
+  const int field = sortCombo_->currentData().toInt();
+  for (auto it = sortActions_.cbegin(); it != sortActions_.cend(); ++it) {
+    QSignalBlocker b(it.value());
+    it.value()->setChecked(it.key() == field);
+  }
+  QSignalBlocker b1(ascendingAction_);
+  QSignalBlocker b2(descendingAction_);
+  ascendingAction_->setChecked(sortOrder_ == Qt::AscendingOrder);
+  descendingAction_->setChecked(sortOrder_ == Qt::DescendingOrder);
 }
 
 void MainWindow::loadSettings() {
+  registerShortcuts();
+  shortcuts_.load(*settings_);
   restoreGeometry(settings_->value(QStringLiteral("window/geometry")).toByteArray());
   restoreState(settings_->value(QStringLiteral("window/state")).toByteArray());
   const bool list = settings_->value(QStringLiteral("ui/viewMode")).toString() == QLatin1String("list");
@@ -568,6 +706,216 @@ void MainWindow::addWatchFolder() {
   } else {
     showMessage(tr("Could not add the watch folder: %1").arg(library_.lastError()));
   }
+}
+
+// ---- Library menu ----
+
+int MainWindow::scanIntervalMs() const {
+  if (settings_->contains(QStringLiteral("library/scanMinutes"))) {
+    return std::max(0, settings_->value(QStringLiteral("library/scanMinutes")).toInt()) * 60 * 1000;
+  }
+  return options_.scanIntervalMs;
+}
+
+int MainWindow::scanMinutes() const {
+  if (settings_->contains(QStringLiteral("library/scanMinutes"))) {
+    return std::max(0, settings_->value(QStringLiteral("library/scanMinutes")).toInt());
+  }
+  return std::max(1, int((options_.scanIntervalMs + 30000) / 60000));
+}
+
+void MainWindow::setScanMinutes(int minutes) {
+  minutes = std::clamp(minutes, 0, 24 * 60);
+  settings_->setValue(QStringLiteral("library/scanMinutes"), minutes);
+  if (!options_.startScanner) {
+    return;
+  }
+  service_->stopScanning();
+  if (minutes > 0) {
+    service_->startScanning(minutes * 60 * 1000);
+  }
+}
+
+void MainWindow::rescanNow() {
+  if (!libraryOpened_) {
+    return;
+  }
+  showMessage(tr("Rescanning watch folders…"));
+  service_->scanNow();
+}
+
+void MainWindow::rebuildIndex() {
+  if (!libraryOpened_) {
+    return;
+  }
+  service_->rebuildIndex();
+}
+
+int MainWindow::removeMissingBooks(bool askConfirmation) {
+  if (!libraryOpened_) {
+    return 0;
+  }
+  library_.refreshMissing();
+  QList<BookRecord> missing;
+  for (const BookRecord& b : library_.listBooks()) {
+    if (b.missing) {
+      missing.append(b);
+    }
+  }
+  if (missing.isEmpty()) {
+    showMessage(tr("No books are missing."));
+    return 0;
+  }
+  if (askConfirmation && dialogsEnabled()) {
+    QStringList names;
+    for (int i = 0; i < missing.size() && i < 8; ++i) {
+      names << QStringLiteral("• ") + missing.at(i).title;
+    }
+    if (missing.size() > 8) {
+      names << tr("… and %n more", nullptr, int(missing.size() - 8));
+    }
+    const auto answer = QMessageBox::question(
+        this, tr("Remove missing books"),
+        tr("These %n book(s) are in the library but their file has disappeared:\n\n%1\n\nRemove them from the "
+           "library? Their bookmarks and reading positions go with them.",
+           nullptr, int(missing.size()))
+            .arg(names.join(QLatin1Char('\n'))),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes) {
+      return 0;
+    }
+  }
+  const int removed = library_.removeMissingBooks();
+  libraryWidget_->reload();
+  updateCountLabel();
+  showMessage(tr("Removed %n missing book(s) from the library.", nullptr, removed));
+  return removed;
+}
+
+QString MainWindow::libraryFolderPath() const { return QFileInfo(library_.dbPath()).absolutePath(); }
+
+void MainWindow::showLibraryFolder() {
+  const QString path = libraryFolderPath();
+  if (!dialogsEnabled()) {
+    showMessage(tr("Library folder: %1").arg(path));  // headless runs do not launch a file manager
+    return;
+  }
+  if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+    showMessage(tr("Could not open %1.").arg(path));
+  }
+}
+
+QDialog* MainWindow::buildStatisticsDialog() {
+  const LibraryStats st = library_.statistics();
+  auto* dlg = new QDialog(this);
+  dlg->setObjectName(QStringLiteral("statisticsDialog"));
+  dlg->setWindowTitle(tr("Library Statistics"));
+  auto* form = new QFormLayout;
+  auto row = [&](const QString& label, const QString& value, const QString& name) {
+    auto* l = new QLabel(value, dlg);
+    l->setObjectName(name);
+    l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    form->addRow(label, l);
+  };
+  const QLocale loc;
+  row(tr("Books"), loc.toString(st.books), QStringLiteral("statBooks"));
+  row(tr("Missing files"), loc.toString(st.missing), QStringLiteral("statMissing"));
+  row(tr("In progress"), loc.toString(st.inProgress), QStringLiteral("statInProgress"));
+  row(tr("Finished"), loc.toString(st.finished), QStringLiteral("statFinished"));
+  row(tr("Authors"), loc.toString(st.authors), QStringLiteral("statAuthors"));
+  row(tr("Tags"), loc.toString(st.tags), QStringLiteral("statTags"));
+  row(tr("Shelves"), loc.toString(st.shelves), QStringLiteral("statShelves"));
+  row(tr("Bookmarks"), loc.toString(st.bookmarks), QStringLiteral("statBookmarks"));
+  row(tr("Watch folders"), loc.toString(st.watchFolders), QStringLiteral("statWatchFolders"));
+  row(tr("Size of the book copies"), loc.formattedDataSize(st.booksBytes), QStringLiteral("statBooksSize"));
+  row(tr("Text search index"), tr("%n paragraph block(s)", nullptr, int(st.indexedChunks)), QStringLiteral("statIndex"));
+  row(tr("Database size"), loc.formattedDataSize(st.databaseBytes), QStringLiteral("statDbSize"));
+  row(tr("Database version"), QString::number(st.schemaVersion), QStringLiteral("statSchema"));
+  row(tr("Location"), libraryFolderPath(), QStringLiteral("statLocation"));
+  auto* layout = new QVBoxLayout(dlg);
+  layout->addLayout(form);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dlg);
+  connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::accept);
+  layout->addWidget(buttons);
+  return dlg;
+}
+
+void MainWindow::showStatistics() {
+  if (!libraryOpened_) {
+    return;
+  }
+  QDialog* dlg = buildStatisticsDialog();
+  if (dialogsEnabled()) {
+    dlg->exec();
+  }
+  dlg->deleteLater();
+}
+
+void MainWindow::importFolderDialog() {
+  const QString dir = QFileDialog::getExistingDirectory(this, tr("Import Folder"), QString(),
+                                                        QFileDialog::ShowDirsOnly | QFileDialog::ReadOnly);
+  if (!dir.isEmpty()) {
+    importPaths({dir});
+  }
+}
+
+void MainWindow::showPreferences(int tab) {
+  if (!libraryOpened_) {
+    return;
+  }
+  if (!preferences_) {
+    PreferencesDialog::Init init;
+    init.reader = readerSettings_;
+    init.dataDir = libraryFolderPath();
+    init.booksDir = library_.booksDir();
+    init.settingsPath = settings_->fileName();
+    init.scanMinutes = scanMinutes();
+    init.settings = settings_.get();
+    init.shortcuts = &shortcuts_;
+    preferences_ = new PreferencesDialog(init, this);
+    connect(preferences_, &PreferencesDialog::readerSettingsChanged, this, &MainWindow::applyReaderSettings);
+    connect(preferences_, &PreferencesDialog::scanMinutesChanged, this, &MainWindow::setScanMinutes);
+    connect(preferences_, &PreferencesDialog::watchFoldersRequested, this, &MainWindow::showWatchFolders);
+    connect(preferences_, &PreferencesDialog::showLibraryFolderRequested, this, &MainWindow::showLibraryFolder);
+  } else {
+    preferences_->setReaderSettings(readerSettings_);
+  }
+  preferences_->showTab(PreferencesDialog::Tab(tab));
+  preferences_->show();
+  preferences_->raise();
+}
+
+void MainWindow::registerShortcuts() {
+  const ShortcutScope G = ShortcutScope::Global, L = ShortcutScope::Library, R = ShortcutScope::Reader;
+  shortcuts_.add(importAction_, QStringLiteral("file.import"), G);
+  shortcuts_.add(importFolderAction_, QStringLiteral("file.importFolder"), G);
+  shortcuts_.add(addWatchAction_, QStringLiteral("file.addWatchFolder"), G);
+  shortcuts_.add(watchFoldersAction_, QStringLiteral("file.watchFolders"), G);
+  shortcuts_.add(preferencesAction_, QStringLiteral("file.preferences"), G);
+  shortcuts_.add(quitAction_, QStringLiteral("file.quit"), G);
+  shortcuts_.add(rescanAction_, QStringLiteral("library.rescan"), G);
+  shortcuts_.add(rebuildIndexAction_, QStringLiteral("library.rebuildIndex"), G);
+  shortcuts_.add(removeMissingAction_, QStringLiteral("library.removeMissing"), G);
+  shortcuts_.add(showFolderAction_, QStringLiteral("library.showFolder"), G);
+  shortcuts_.add(statisticsAction_, QStringLiteral("library.statistics"), G);
+  shortcuts_.add(findLibraryAction_, QStringLiteral("library.find"), L);
+  shortcuts_.add(gridAction_, QStringLiteral("view.grid"), L);
+  shortcuts_.add(listAction_, QStringLiteral("view.list"), L);
+  shortcuts_.add(continuousAction_, QStringLiteral("view.continuous"), G);
+  shortcuts_.add(pagedAction_, QStringLiteral("view.paged"), G);
+  shortcuts_.add(twoPageAction_, QStringLiteral("view.twoPages"), G);
+  shortcuts_.add(reader_->backAction(), QStringLiteral("reader.back"), R);
+  shortcuts_.add(reader_->previousAction(), QStringLiteral("reader.previousChapter"), R);
+  shortcuts_.add(reader_->nextAction(), QStringLiteral("reader.nextChapter"), R);
+  shortcuts_.add(reader_->contentsAction(), QStringLiteral("reader.contents"), R);
+  shortcuts_.add(reader_->bookmarkAction(), QStringLiteral("reader.bookmark"), R);
+  shortcuts_.add(reader_->searchAction(), QStringLiteral("reader.search"), R);
+  shortcuts_.add(reader_->findNextAction(), QStringLiteral("reader.findNext"), R);
+  shortcuts_.add(reader_->findPreviousAction(), QStringLiteral("reader.findPrevious"), R);
+  shortcuts_.add(reader_->appearanceAction(), QStringLiteral("reader.appearance"), R);
+  shortcuts_.add(reader_->biggerTextAction(), QStringLiteral("reader.biggerText"), R);
+  shortcuts_.add(reader_->smallerTextAction(), QStringLiteral("reader.smallerText"), R);
+  shortcuts_.add(reader_->resetTextSizeAction(), QStringLiteral("reader.actualSize"), R);
 }
 
 // ---- about ----

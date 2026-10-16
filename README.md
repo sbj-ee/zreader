@@ -27,12 +27,28 @@ the rest run on the offscreen platform.
 
 ## Reading
 
-- Continuous scroll or **paged** reading (View ▸ Paged reading, Ctrl+P; one page or a two-page spread). In paged
+- Continuous scroll or **paged** reading (View ▸ Reading Mode ▸ Paged, Ctrl+P; one page or a two-page spread). In paged
   mode: arrows, space / shift-space, PgUp / PgDn, Home / End and the mouse wheel turn pages. In continuous mode
   Left / Right still go to the previous / next chapter. Ctrl+Left / Ctrl+Right and `[` / `]` always do.
 - Appearance (View ▸ Appearance…): theme, font family (Serif, Sans-serif, Monospace, then the installed
   proportional fonts), size, line height, margins, publisher styles, paged mode. Remembered between runs.
 - Equations: MathML is typeset offline with the bundled MathJax (see `third_party/mathjax/README.md`).
+
+## Menus and preferences
+
+- **File**: Import ePubs… (Ctrl+O), Import Folder… (Ctrl+Shift+O), Add / Open Watch Folders…, Preferences… (Ctrl+,),
+  Quit (Ctrl+Q).
+- **Library**: Rescan Watch Folders Now (Ctrl+R), Rebuild Search Index, Remove Missing Books…, Show Library Folder,
+  Library Statistics….
+- **View**: Cover Grid / List (Ctrl+1 / Ctrl+2), Sort By, Reading Mode (continuous, paged, two pages), Theme, Zoom
+  (Ctrl+= / Ctrl+- / Ctrl+0), Appearance…. **Reader**: the reading actions. **Help**: About, Keyboard Shortcuts…,
+  About Qt. There is no "Check for Updates": zreader never touches the network.
+- Right-click a book (Open, Show File in Folder, Add to collection, Remove…) or a tag / shelf in the sidebar.
+- **Preferences** (File ▸ Preferences…): General (library location, import behaviour, watch-folder interval),
+  Reading (the appearance controls) and Shortcuts (every menu action can be re-keyed; conflicts are refused). Changes
+  apply at once and are kept in the settings file (`~/.config/sbj-ee/` on Linux). The library location is shown but
+  fixed for now (start with `--data-dir` to use another), and books are always copied into the library on import.
+- On macOS the menu bar is the native one and About / Preferences / Quit sit in the application menu.
 
 ## Install layout (.deb)
 

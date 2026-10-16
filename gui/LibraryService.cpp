@@ -79,6 +79,20 @@ class LibraryWorker : public QObject {
     emit scanDone(report);
     emit jobDone();
   }
+  void rebuildIndex() {
+    if (!library_) {
+      emit indexDone(-1, QStringLiteral("library not open"));
+      emit jobDone();
+      return;
+    }
+    const int n = library_->rebuildSearchIndex([this](int done, int total, const QString& title) {
+      if (!title.isEmpty()) {
+        emit status(QStringLiteral("Rebuilding search index: %1 (%2 of %3)…").arg(title).arg(done + 1).arg(total));
+      }
+    });
+    emit indexDone(n, n < 0 ? library_->lastError() : QString());
+    emit jobDone();
+  }
   void timerScan() {
     emit jobBegan(QStringLiteral("Scanning watch folders…"));
     scan();
@@ -106,6 +120,7 @@ class LibraryWorker : public QObject {
   void jobDone();
   void importDone(const zreader::ImportSummary& summary);
   void scanDone(const zreader::ScanReport& report);
+  void indexDone(int books, const QString& error);
 
  private:
   Library::Options options_;
@@ -141,6 +156,7 @@ LibraryService::LibraryService(Library::Options options, QObject* parent) : QObj
       emit libraryChanged();
     }
   });
+  connect(worker_, &LibraryWorker::indexDone, this, [this](int n, const QString& e) { emit indexRebuilt(n, e); });
   thread_.setObjectName(QStringLiteral("zreader-library-worker"));
   thread_.start();
   QMetaObject::invokeMethod(worker_, &LibraryWorker::init, Qt::QueuedConnection);
@@ -187,6 +203,11 @@ void LibraryService::importFiles(const QStringList& paths) {
 void LibraryService::scanNow() {
   jobStarted(QStringLiteral("Scanning watch folders…"));
   QMetaObject::invokeMethod(worker_, [w = worker_] { w->scan(); }, Qt::QueuedConnection);
+}
+
+void LibraryService::rebuildIndex() {
+  jobStarted(QStringLiteral("Rebuilding search index…"));
+  QMetaObject::invokeMethod(worker_, [w = worker_] { w->rebuildIndex(); }, Qt::QueuedConnection);
 }
 
 void LibraryService::startScanning(int intervalMs) {
