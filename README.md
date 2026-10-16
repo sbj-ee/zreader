@@ -149,6 +149,6 @@ commit. Where the commit comes from, first match wins:
 
 Help > About (`app/AboutDialog.cpp`) shows the name, version and commit, copyright, the repository (a private Gitea on
 the home LAN), and two scrollable tabs: **License** and **Third-party notices**. Both are compiled in from
-`LICENSE` (or, until a license is chosen, the marked placeholder `app/about/LICENSE.placeholder.txt`) and
+`LICENSE` (MIT) and
 `THIRD_PARTY_NOTICES.md`. Tests: `tst_buildinfo`, `buildinfo_script`, `tst_about`; screenshots:
 `zreader_about_shots OUTDIR [theme ...]` (run under `~/bin/zr-headless`).

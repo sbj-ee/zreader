@@ -12,7 +12,7 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt`.
   (`.gitattributes` `export-subst`). `zreader --version` prints the same value.
 - **Help > About** now shows the version and commit (same text as the title), copyright, the repository (a private Gitea
   on the home LAN), and scrollable **License** and **Third-party notices** tabs, loaded from compiled-in resources.
-  There is no `LICENSE` file yet, so the License tab shows a clearly marked placeholder until one is added.
+  The License tab shows the repository's `LICENSE` (MIT, Copyright (c) 2026 Stephen B. Johnson).
 - `THIRD_PARTY_NOTICES.md` rewritten from what is really in the tree: MathJax (bundled), Qt (LGPL v3, dynamic),
   Qt WebEngine/Chromium, libzip (BSD-3-Clause) and SQLite (public domain, via Qt's driver).
 - Tests: `tst_buildinfo` (formatting, dirty and tarball cases), `buildinfo_script` (override, git, git archive, no git,
