@@ -61,6 +61,9 @@ class BookListModel : public QAbstractTableModel {
   std::optional<BookRecord> recordAt(const QModelIndex& index) const;
   QModelIndex indexOfBook(qint64 bookId) const;
   int bookCount() const { return int(books_.size()); }
+  const QList<BookRecord>& books() const { return books_; }
+  // Reading progress 0..1 of the book (0 when never opened).
+  double progressOfBook(qint64 bookId) const { return progress_.value(bookId, 0.0); }
 
   // QAbstractItemModel
   int rowCount(const QModelIndex& parent = {}) const override;

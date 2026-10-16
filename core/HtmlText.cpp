@@ -417,4 +417,23 @@ QList<TextChunk> chunkText(const QString& text, int minChars, int maxChars) {
   return chunks;
 }
 
+qint64 countWords(const QString& text) {
+  qint64 words = 0;
+  bool in = false;
+  for (qsizetype i = 0; i < text.size(); ++i) {
+    const QChar c = text.at(i);
+    const bool joiner = in && (c == QLatin1Char('\'') || c == QLatin1Char('-') || c == QChar(0x2019)) &&
+                        i + 1 < text.size() && text.at(i + 1).isLetterOrNumber();
+    if (c.isLetterOrNumber() || joiner) {
+      if (!in) {
+        ++words;
+        in = true;
+      }
+    } else {
+      in = false;
+    }
+  }
+  return words;
+}
+
 }  // namespace zreader

@@ -2,6 +2,7 @@
 
 #include "CoverDelegate.hpp"
 #include "MetadataDialog.hpp"
+#include "ShelfView.hpp"
 
 #include <QAction>
 #include <QDesktopServices>
@@ -204,6 +205,11 @@ void LibraryWidget::buildUi() {
   table_->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
   viewStack_->addWidget(table_);
 
+  spines_ = new SpineShelfView(viewStack_);
+  spines_->setModel(model_);
+  spines_->setContextMenuPolicy(Qt::CustomContextMenu);
+  viewStack_->addWidget(spines_);
+
   emptyLabel_ = new QLabel(contentStack_);
   emptyLabel_->setAlignment(Qt::AlignCenter);
   emptyLabel_->setWordWrap(true);
@@ -223,6 +229,12 @@ void LibraryWidget::buildUi() {
       emit openBookRequested(id);
     }
   });
+  connect(spines_, &QAbstractItemView::activated, this, [this](const QModelIndex& i) {
+    const qint64 id = model_->bookIdAt(i);
+    if (id > 0) {
+      emit openBookRequested(id);
+    }
+  });
   connect(shelf_, &QAbstractItemView::activated, this, [this](const QModelIndex& i) {
     const qint64 id = shelfModel_->bookIdAt(i);
     if (id > 0) {
@@ -233,6 +245,8 @@ void LibraryWidget::buildUi() {
           [this](const QPoint& p) { showBookContextMenu(p, grid_); });
   connect(table_, &QWidget::customContextMenuRequested, this,
           [this](const QPoint& p) { showBookContextMenu(p, table_); });
+  connect(spines_, &QWidget::customContextMenuRequested, this,
+          [this](const QPoint& p) { showBookContextMenu(p, spines_); });
   connect(shelf_, &QWidget::customContextMenuRequested, this,
           [this](const QPoint& p) { showBookContextMenu(p, shelf_); });
   shelf_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -258,9 +272,23 @@ void LibraryWidget::buildUi() {
   setViewMode(ViewMode::Grid);
 }
 
+QAbstractItemView* LibraryWidget::currentView() const {
+  switch (mode_) {
+    case ViewMode::List:
+      return table_;
+    case ViewMode::Shelf:
+      return spines_;
+    case ViewMode::Grid:
+      break;
+  }
+  return grid_;
+}
+
+void LibraryWidget::setThemeId(const QString& themeId) { spines_->setThemeId(themeId); }
+
 void LibraryWidget::setViewMode(ViewMode mode) {
   mode_ = mode;
-  viewStack_->setCurrentWidget(mode == ViewMode::Grid ? static_cast<QWidget*>(grid_) : table_);
+  viewStack_->setCurrentWidget(currentView());
 }
 
 void LibraryWidget::setSearchText(const QString& text) {
@@ -302,8 +330,7 @@ void LibraryWidget::reload() {
   rebuildSidebar();
   updateShelfAndEmptyState();
   if (!keep.isEmpty()) {
-    QAbstractItemView* view = mode_ == ViewMode::Grid ? static_cast<QAbstractItemView*>(grid_)
-                                                      : static_cast<QAbstractItemView*>(table_);
+    QAbstractItemView* view = currentView();
     QItemSelection sel;
     for (int r = 0; r < model_->rowCount(); ++r) {
       if (keep.contains(model_->bookIdAt(model_->index(r, 0)))) {
@@ -574,12 +601,11 @@ bool LibraryWidget::editCell(qint64 bookId, int column) {
 }
 
 QList<qint64> LibraryWidget::selectedBookIds() const {
-  QAbstractItemView* view = mode_ == ViewMode::Grid ? static_cast<QAbstractItemView*>(grid_)
-                                                    : static_cast<QAbstractItemView*>(table_);
+  QAbstractItemView* view = currentView();
   QList<qint64> ids;
   const QModelIndexList rows = view->selectionModel()->selectedRows();
   QModelIndexList idx = rows;
-  if (mode_ == ViewMode::Grid || idx.isEmpty()) {
+  if (mode_ != ViewMode::List || idx.isEmpty()) {
     idx = view->selectionModel()->selectedIndexes();
   }
   for (const QModelIndex& i : std::as_const(idx)) {
@@ -592,8 +618,7 @@ QList<qint64> LibraryWidget::selectedBookIds() const {
 }
 
 qint64 LibraryWidget::currentBookId() const {
-  QAbstractItemView* view = mode_ == ViewMode::Grid ? static_cast<QAbstractItemView*>(grid_)
-                                                    : static_cast<QAbstractItemView*>(table_);
+  QAbstractItemView* view = currentView();
   return model_->bookIdAt(view->currentIndex());
 }
 

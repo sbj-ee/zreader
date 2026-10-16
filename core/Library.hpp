@@ -41,6 +41,7 @@ struct BookRecord {
   std::optional<double> seriesIndex;   // position in the series (2, 2.5 ...)
   bool edited = false;                 // metadata or cover differs from the ePub's own (see resetMetadata)
   bool coverCustom = false;            // the cover was chosen by the user
+  qint64 wordCount = 0;                // words in the book (0 = not measured yet); sets a spine's thickness
 };
 
 // The metadata a user can edit. Stored in the library database only; the ePub copy is never modified.
@@ -265,6 +266,12 @@ class Library {
   std::optional<BookRecord> bookByHash(const QString& contentHash) const;
   QList<BookRecord> listBooks(const ListOptions& options = {}) const;
   int bookCount() const;
+  // Word counts for the shelf view. Books imported before schema 4 have none; this measures them from their
+  // files (at most `limit` books, -1 = all) and returns how many it measured. A book whose file is missing or
+  // unreadable is skipped. `progress(done, total)` may return false to stop early.
+  int backfillWordCounts(int limit = -1, const std::function<bool(int, int)>& progress = {});
+  int booksWithoutWordCount() const;
+  bool setWordCount(qint64 bookId, qint64 words);
   QByteArray cover(qint64 id) const;  // JPEG/PNG bytes (never empty for a stored book)
   // "Continue reading": unfinished books with a saved position, most recent first.
   QList<BookRecord> continueReading(int limit = 20) const;

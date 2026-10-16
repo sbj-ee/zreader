@@ -9,6 +9,9 @@ add_library(zreader_gui STATIC
   LibraryService.cpp LibraryService.hpp
   BookListModel.cpp BookListModel.hpp
   CoverDelegate.cpp CoverDelegate.hpp
+  StyleTokens.cpp StyleTokens.hpp
+  ShelfLayout.cpp ShelfLayout.hpp
+  ShelfView.cpp ShelfView.hpp
   LibraryWidget.cpp LibraryWidget.hpp
   MetadataDialog.cpp MetadataDialog.hpp
   WatchFoldersDialog.cpp WatchFoldersDialog.hpp

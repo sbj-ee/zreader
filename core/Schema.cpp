@@ -153,6 +153,12 @@ const QList<Migration>& libraryMigrations() {
                   "CREATE VIRTUAL TABLE annotation_fts USING fts5("
                   " note, quote, tokenize = 'unicode61 remove_diacritics 2')"),
           }},
+      // Version 4: word count per book, for the shelf view (a spine's thickness follows the book's length). The
+      // importer already extracts every chapter's text for the search index, so counting costs nothing there;
+      // 0 means "not measured yet" (books imported before this version are measured in the background).
+      {4, {
+              QStringLiteral("ALTER TABLE books ADD COLUMN word_count INTEGER NOT NULL DEFAULT 0"),
+          }},
   };
   return migrations;
 }
