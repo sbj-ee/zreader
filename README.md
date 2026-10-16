@@ -52,25 +52,35 @@ the rest run on the offscreen platform.
 
 ## Shelf view
 
-View ▸ **Shelf** (Ctrl+3, or the toolbar button) shows the library as books standing on shelf rows, next to the
-cover grid and the list. The choice is remembered.
+View ▸ **Shelf** (Ctrl+3, or the toolbar button) shows the library as a wall of dark mahogany bays, in the "Long Room"
+style, next to the cover grid and the list. The choice is remembered.
 
-- A spine is 22–44 px wide, by length (about 22 + pages / 20; a page is 300 words), and 150–190 px tall (a fixed
-  pick per book, so a book always looks the same). Its colour is one of eight muted ones chosen from the book's id.
-  The title runs down the spine in a serif face (over two lines on a wide spine), the author sits near the foot in
-  small capitals, and one book in four wears two thin brass bands. A series is kept together in number order, with
-  its number at the top of each spine.
-- A 3 px bar at the foot shows reading progress: none for a book you have not started, a track and a green fill
-  while you read it, a full bar and a dot when it is finished.
-- Hover pulls a book 6 px toward you and shows its title, author, series and progress. Click, Ctrl/Shift-click,
-  double-click or Enter (open), arrow keys / Home / End / PgUp / PgDn, drag to a collection and the right-click menu
-  work exactly as in the other two views.
-- The wood, wall and spines follow the theme (light, sepia, dark; zterminal gets a flat dark slab with outlined
-  panels and no wood). Every colour and size is in one place, `gui/StyleTokens.cpp`.
-- It stays quick with thousands of books: only the visible rows are painted, from a bounded cache of spine pixmaps
-  (5,000 books: the first screen in about 20 ms, scrolling about 6 ms a frame). Lengths come from a word count taken at import;
-  books imported earlier are measured once in the background the first time the Shelf is shown.
-- Screenshots: `zreader_shelf_shots OUTDIR [--real FILE]...` (a manual tool, run under xvfb; temporary library only).
+- **The wall.** Bays 480–560 px wide (two to four across, by window width, sharing 28 px uprights), each with 4–6
+  shelves of 120–150 px that share the window's height. A gold row letter on each bay's left upright marks every
+  shelf, **a** at the bottom of a stack and going up (a–n, then aa, ab…); **click a letter to jump to that shelf**.
+- **Spines.** Tightly packed (0–1 px apart), 14–38 px wide by length (14 + pages / 25; a page is 300 words), in five
+  height steps (70–100 % of the shelf), at most one leaning book on a shelf with room. Colour is one of ten leather
+  tones chosen from the book's id (never three of one colour in a row); wear is seeded from the id too: rubbed ends,
+  2–4 raised bands, grain, a rubbed patch on about one book in three. Thin gold bands, a gold small-caps title running
+  down the spine (and the author under it on a wide spine), a dark label panel behind it on about 40 % of books, and a
+  series number at the top.
+- **Progress.** A 3 px gold bar at the foot (none for a book you have not started, a track and a fill while you read it,
+  a full bar plus a 4 px gold band at the top once finished).
+- **Light.** A warm amber light falls on each bay from above, with a soft vignette at the edges of the view.
+- **Hover** pulls a book 8 px toward you (slightly larger, brighter) and shows a card with its title, author and
+  percent read. Click, Ctrl/Shift-click, double-click or Enter (open), arrow keys / Home / End / PgUp / PgDn, drag to a
+  collection and the right-click menu work exactly as in the other two views.
+- **Props.** View ▸ **Shelf Props** (on by default) lets a dark bronze statue of Atlas, kneeling with the globe on his
+  shoulders, stand at the far left of the bottom shelf: on a wall of three or more bays, and on an empty library
+  ("No books yet"). At most one, never over a book, and none in zterminal.
+- The wall and spines follow the theme: light (daylit mahogany), sepia, dark; zterminal gets flat dark slabs with
+  green outlines, monospace titles, and no wood, leather, gold, amber or props (green is zterminal's alone). Every
+  colour and size is in one place, `gui/StyleTokens.cpp`.
+- It stays quick with thousands of books: only the visible shelves are painted, from a bounded cache of spine pixmaps
+  (5,000 books: first screen about 30 ms, scrolling about 8 ms a frame). Lengths come from a word count taken at
+  import; books imported earlier are measured once in the background the first time the Shelf is shown.
+- Screenshots: `zreader_shelf_shots OUTDIR [--real FILE]...` (a manual tool, run under a headless display; temporary
+  library only).
 
 ## Page turn
 

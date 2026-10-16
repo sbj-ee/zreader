@@ -8,85 +8,119 @@
 namespace zreader {
 
 // Every colour and dimension of the Shelf view lives here, per theme, so the look can be changed in one place
-// (the painting code in ShelfView.cpp uses nothing but these). Values follow the style spec
-// "zreader Shelf view + page-turn style spec"; all lengths are 1x pixels (Qt scales them by the device pixel
-// ratio). Warm, matte and quiet: no ornament, and never pure black or white.
+// (the painting code in ShelfView.cpp uses nothing but these). Values follow the Designer's final v2 "Long Room"
+// spec (zreader-shelf-pageturn-style-spec.md, sections 1 and 3); all lengths are 1x pixels (Qt scales them by the
+// device pixel ratio). Dark mahogany, tightly packed aged leather, warm amber light, restrained gold: matte and
+// quiet, no ornament, and never pure black or white. Green (#00CD00) belongs to the zterminal theme alone.
 struct ShelfTokens {
   QString themeId;
-  bool wood = true;  // false: a flat slab (the zterminal theme has no wood)
+  // false: the zterminal materials (flat slabs, outlined panels, monospace, no leather, gold, amber or props)
+  bool wood = true;
 
-  // ---- geometry ----
-  int lipHeight = 16;          // shelf board front lip
-  int lipRadius = 2;
-  int topSurface = 8;          // the shelf's top surface, seen slightly from above, above the lip
-  int minGapAbove = 28;        // from the top of the tallest book to the shelf above
-  int surfaceInset = 2;        // books stand this far in front of the back wall (on the surface's back edge)
-  int spineGap = 4;            // between spines
-  int marginLeft = 24;
-  int marginRight = 24;
-  int widthMin = 22;           // spine width 22 + pages/20, clamped
-  int widthMax = 44;
-  int pagesPerWidthPx = 20;
+  // ---- the wall of bays ----
+  int uprightWidth = 28;
+  int bayMin = 480;            // a bay (the opening between two uprights) is 480-560 px wide when it can be
+  int bayMax = 560;
+  int maxBays = 4;             // 2-4 across by window width (1 on a narrow one), sharing uprights
+  int minSectionRows = 4;      // each bay holds 4-6 shelf rows
+  int maxSectionRows = 6;
+  int rowHeight = 150;         // one shelf row at most: the opening above the board, its top surface and its front edge
+  int rowHeightMin = 120;      // rows are 120-150 px: the wall's rows share the view's height, in steps of ...
+  int rowHeightStep = 10;      // ... this many px, so that dragging a window edge does not redraw every spine
+  int headroom = 6;            // above the tallest book
+  int boardTop = 6;            // the board's top surface strip
+  int boardFront = 12;         // its front edge
+  int boardShadow = 10;        // shadow below the board
+  int panelInnerShadowHeight = 40;
+  int slotPad = 6;             // between an upright and the first / last book of a shelf
+  int baseInset = 2;           // books stand this far onto the board's top surface
+
+  // ---- spines ----
+  // heights are fractions (5 steps, bottom-aligned) of the opening above a board less the headroom: 126 px in a 150 px row
+  QList<double> heightSteps = {0.70, 0.775, 0.85, 0.925, 1.0};
+  int widthMin = 14;           // width 14 + pages / 25, clamped to 14..38
+  int widthMax = 38;
+  int pagesPerWidthPx = 25;
   int wordsPerPage = 300;      // a page is taken as this many words (page counts are not stored)
-  int heightMin = 150;
-  int heightMax = 190;
-  int heightNoData = 168;      // a book with nothing to measure
-  int cornerTop = 2;
-  int cornerBottom = 1;
-  int titlePx = 12;            // minimum 10 (the font shrinks to fit narrow spines)
-  int titleMinPx = 10;
-  int authorPx = 9;
+  int gapMax = 1;              // 0 or 1 px between books (random per book)
+  int leanOneIn = 3;           // a shelf with room at its end leans its last book against the one before, one shelf in this many
+  double leanMinDeg = 5;
+  double leanMaxDeg = 7;
+  int cornerTop = 1;
+  int cornerBottom = 0;
+  int titlePx = 11;            // 11 px at 1x, minimum 9
+  int titleMinPx = 9;
+  int authorPx = 8;
+  int wideSpine = 28;          // wider than this: an author line under the title
+  int narrowSpine = 20;        // narrower than this: the title only
+  int labelPercent = 40;       // about this share of books get a dark label panel behind the title
   int progressBar = 3;
-  int hoverLift = 6;
-  double hoverScale = 1.03;
+  int finishedBand = 4;
+  int hoverLift = 8;           // pulled 8 px toward the viewer (up the page, about its base) and scaled
+  double hoverScale = 1.04;
   int hoverMs = 140;
-  int brassBand = 3;
-  int brassOneIn = 4;          // at most one book in this many carries the two thin brass bands
-  int shadowMarginRight = 16;  // room around a spine pixmap for its cast shadow
-  int shadowMarginBottom = 8;
+  double hoverBrighten = 0.12;
+  int hoverShadowBlur = 14;
+  int contactShadowPx = 3;
+  int shadowMarginBottom = 4;  // room under a spine pixmap for its contact shadow
+  int letterPx = 12;
+  int propWidth = 100;         // room kept on the bottom shelf, far left, for the prop
+  int propHeight = 132;        // about 140 px tall in the spec; it must fit the shelf row
 
-  // ---- colours ----
+  // ---- colours: the wall ----
   QColor appBackground;
-  QColor wallTop, wallBottom;       // back wall behind the books
-  QColor wallInnerShadow;           // over the first 40 px beneath each shelf above
-  int wallInnerShadowHeight = 40;
-  QColor shelfTopBack, shelfTopFront;  // top surface, lighter toward the front
-  QColor lip, lipTopEdge, lipBottomEdge;
-  QColor lipGlow;                   // zterminal only (alpha 0 elsewhere)
-  QColor underShadow = QColor(0, 0, 0, 89);  // 10 px below the lip, alpha .35 fading to 0
-  int underShadowHeight = 10;
-  QColor grainLight = QColor(0xA9, 0x74, 0x4A), grainDark = QColor(0x1C, 0x0F, 0x06);
-  double grainAlpha = 0.06;         // wood grain overlay (horizontal, stretched 12:1); 0 = none
-  double wallNoiseAlpha = 0.04;     // fine paper/linen noise on the wall
+  QColor panelTop, panelBottom;       // inside back panel
+  QColor panelInnerShadow;            // over the first 40 px under each board
+  QColor uprightFace, uprightHighlight, uprightEdge;  // edge: zterminal's 1 px outline on both sides
+  QColor uprightShadow = QColor(0, 0, 0, 115);        // 3 px on the right, .45
+  double uprightGrainAlpha = 0.05;
+  double uprightLighten = 104;        // top-to-bottom: lighten 4 % to darken 8 %
+  double uprightDarken = 108;
+  QColor boardTopSurface, boardFrontColor, boardHighlight, boardBottomEdge;
+  QColor boardGlow;                   // zterminal only (alpha 0 elsewhere)
+  QColor boardShadowColor = QColor(0, 0, 0, 102);     // .40
+  QColor topLight;                    // warm amber (zterminal: faint green), radial from the top centre of each bay
+  double topLightFraction = 0.35;     // fades to nothing over this share of the bay's height
+  double vignette = 0.35;             // edges of the whole view
+  QColor warmWash;                    // multiply over all spines (alpha 0 = none)
 
-  QList<QColor> spines;             // fills, picked by a hash of the book id
-  QList<bool> spineTextDark;        // true: use textOnLight on this fill
-  QColor textOnDark;                // text on the dark fills
-  QColor textOnLight;               // text on the tan and cream fills
-  QColor authorOnDark, authorOnLight;
+  // ---- colours: spines ----
+  QList<QColor> spines;               // the palette, picked by a hash of the book id (never 3 of one colour in a row)
+  int vellumIndex = -1;               // the pale one: its title uses titleOnVellum
+  QColor gold, goldShadow;            // thin bands, stamped titles, progress, row letters
+  double goldBandAlpha = 0.75;
+  QColor titleOnVellum;
+  QColor labelPanel, labelBorder;
+  QColor authorColor;
   double authorOpacity = 0.70;
-  QColor spineOutline;              // zterminal panel outline (alpha 0 elsewhere)
-  QColor brass = QColor(0xB9, 0x8A, 0x2E);
-  QColor spineLeftHighlight = QColor(255, 255, 255, 31);  // 2 px, .12
-  QColor spineRightShadow = QColor(0, 0, 0, 71);          // 3 px, .28
+  QColor rowLetter;                   // includes its alpha
+  QColor spineOutline;                // zterminal panel outline (alpha 0 elsewhere)
+  QColor bandLine;                    // zterminal's 1 px lines at 12 % and 88 % (alpha 0 elsewhere)
+  QColor rubbedEnds = QColor(0, 0, 0, 64);                 // top 4 px and bottom 4 px, .25
+  QColor ridgeLight = QColor(255, 235, 190, 26);           // raised bands: 1 px light over 1 px dark
+  QColor ridgeDark = QColor(0, 0, 0, 71);
+  double grainAlpha = 0.05;           // noise, multiplied
+  QColor rubbedPatch = QColor(255, 220, 160, 26);
+  QColor spineLeftHighlight = QColor(255, 235, 190, 31);   // 2 px, .12
+  QColor spineRightShadow = QColor(0, 0, 0, 89);           // 3 px, .35
   int spineLeftHighlightPx = 2;
   int spineRightShadowPx = 3;
-  double lightenTop = 106;          // % : face gradient from lighter(106) at the top ...
-  double darkenBottom = 110;        // ... to darker(110) at the bottom
-  QColor contactShadow = QColor(0, 0, 0, 89);   // under each book on the shelf top, alpha .35
-  QColor castShadow = QColor(40, 22, 10, 71);   // on the back wall, x +5, blur 10, alpha .28
-  int castShadowDx = 5;
-  int castShadowBlur = 10;
-  QColor hoverShadow = QColor(0, 0, 0, 89);     // wider while pulled forward (blur 14, alpha .35)
-  int hoverShadowBlur = 14;
-  QColor progressTrack = QColor(0, 0, 0, 64);   // alpha .25
-  QColor progressFill = QColor(0x00, 0xCD, 0x00);  // the family accent, all themes
-  QColor selectionOutline;          // the theme's accent
-  QColor selectionRing;             // a thin light ring outside it, so a selected dark spine stands out on the wall
-  QStringList titleFonts;           // families, first available wins
-  bool titleUppercase = false;
-  bool authorUppercase = true;
+  double lightenTop = 105;            // face gradient: lighten 5 % at the top ...
+  double darkenBottom = 112;          // ... darken 12 % at the bottom
+  QColor contactShadow = QColor(0, 0, 0, 102);             // .40
+  QColor hoverShadow = QColor(0, 0, 0, 128);               // .50
+  QColor progressTrack = QColor(0, 0, 0, 89);              // .35
+  QColor progressFill;                // gold (zterminal: #00CD00)
+  QColor selectionOutline;            // gold at 80 % (zterminal: #00CD00)
+  QColor tipBackground, tipText, tipBorder;
+  QColor emptyText;
+  QStringList titleFonts;             // families, first available wins
+  bool titleUppercase = false;        // (zterminal) otherwise small caps
   bool monospace = false;
+
+  // ---- the Atlas prop (bronze, matte) ----
+  bool props = true;                  // false: the theme has none
+  QColor bronze, bronzeHighlight, bronzeShadow, pedestal;
 };
 
 // The tokens of a theme id ("light", "sepia", "dark", "zterminal"); light when unknown.

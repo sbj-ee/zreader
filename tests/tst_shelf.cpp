@@ -21,6 +21,8 @@
 #include <QTimer>
 #include <QtTest>
 
+#include <algorithm>
+#include <cmath>
 #include <set>
 
 using namespace zreader;
@@ -88,107 +90,281 @@ class TstShelf : public QObject {
   void initTestCase() { QVERIFY(dir_.isValid()); }
 
   // ---------- tokens ----------
+  static QStringList hexes(const QList<QColor>& colors) {
+    QStringList out;
+    for (const QColor& c : colors) {
+      out << c.name().toUpper();
+    }
+    return out;
+  }
+
   void everyThemeHasTokensFromTheSpec() {
     for (const char* id : {"light", "sepia", "dark", "zterminal"}) {
       const ShelfTokens& t = shelfTokens(id);
       QCOMPARE(t.themeId, QLatin1String(id));
-      QCOMPARE(t.spines.size(), t.spineTextDark.size());
       QVERIFY(t.spines.size() >= 6);
-      QCOMPARE(t.progressFill, QColor(QStringLiteral("#00CD00")));  // the family accent, in every theme
-      QCOMPARE(t.progressBar, 3);
-      QCOMPARE(t.hoverLift, 6);
-      QCOMPARE(t.hoverMs, 140);
       // never pure black or white
       QList<QColor> all = t.spines;
-      all << t.appBackground << t.wallTop << t.wallBottom << t.shelfTopBack << t.shelfTopFront << t.lip << t.lipTopEdge
-          << t.lipBottomEdge << t.textOnDark << t.textOnLight << t.authorOnDark << t.authorOnLight << t.brass;
+      all << t.appBackground << t.panelTop << t.panelBottom << t.uprightFace << t.boardTopSurface << t.boardFrontColor
+          << t.boardBottomEdge << t.gold << t.progressFill << t.tipBackground << t.tipText << t.emptyText << t.labelPanel;
       for (const QColor& c : std::as_const(all)) {
+        if (c.alpha() == 0) {
+          continue;
+        }
         QVERIFY2(!pureBlackOrWhite(c), qPrintable(QStringLiteral("%1: %2").arg(QLatin1String(id), c.name())));
       }
+      // geometry and motion are the same in every theme (spec section 1)
+      QCOMPARE(t.uprightWidth, 28);
+      QCOMPARE(t.bayMin, 480);
+      QCOMPARE(t.bayMax, 560);
+      QCOMPARE(t.progressBar, 3);
+      QCOMPARE(t.finishedBand, 4);
+      QCOMPARE(t.hoverLift, 8);
+      QCOMPARE(t.hoverMs, 140);
+      QCOMPARE(t.widthMin, 14);
+      QCOMPARE(t.widthMax, 38);
+      QCOMPARE(t.heightSteps.size(), 5);
+      QCOMPARE(t.letterPx, 12);
     }
     QCOMPARE(shelfTokens("nope").themeId, QStringLiteral("light"));  // unknown: light
-    const ShelfTokens& light = shelfTokens("light");
-    QCOMPARE(light.spines.size(), 8);
-    QCOMPARE(light.spines[0], QColor(QStringLiteral("#7A2E2E")));
-    QCOMPARE(light.spines[6], QColor(QStringLiteral("#E6D5A8")));
-    QCOMPARE(light.shelfTopFront, QColor(QStringLiteral("#7A4E2D")));
-    QCOMPARE(light.lip, QColor(QStringLiteral("#4E3019")));
-    QCOMPARE(light.wallTop, QColor(QStringLiteral("#D2BC91")));
-    QCOMPARE(light.lipHeight, 16);
-    QCOMPARE(light.topSurface, 8);
-    QCOMPARE(light.spineGap, 4);
-    QCOMPARE(shelfTokens("dark").spines[2], QColor(QStringLiteral("#243248")));
-    QCOMPARE(shelfTokens("sepia").lip, QColor(QStringLiteral("#45291A")));
-    const ShelfTokens& z = shelfTokens("zterminal");
-    QVERIFY(!z.wood);  // no wood on zterminal
-    QCOMPARE(z.grainAlpha, 0.0);
-    QCOMPARE(z.brassOneIn, 0);
-    QCOMPARE(z.spines.size(), 6);
-    QCOMPARE(z.textOnDark, QColor(QStringLiteral("#00CD00")));
-    QVERIFY(shelfTokens("light").wood);
   }
 
-  // ---------- spine width, height, colour ----------
+  void perThemePalettesAreTheSpecHexes() {
+    const ShelfTokens& light = shelfTokens("light");
+    QCOMPARE(hexes(light.spines), (QStringList{"#B88458", "#9E6238", "#C99C6A", "#5E3A22", "#7B4A2B",
+                                               "#6A2A28", "#D8C494", "#6B5A36", "#9C5A36", "#4A2E1C"}));
+    QCOMPARE(light.gold, QColor(QStringLiteral("#D4AE55")));
+    QCOMPARE(light.uprightFace, QColor(QStringLiteral("#6B4630")));
+    QCOMPARE(light.uprightHighlight, QColor(QStringLiteral("#8A5E3A")));
+    QCOMPARE(light.boardTopSurface, QColor(QStringLiteral("#7A5233")));
+    QCOMPARE(light.boardFrontColor, QColor(QStringLiteral("#5A3A22")));
+    QCOMPARE(light.panelTop, QColor(QStringLiteral("#4A3222")));
+    QCOMPARE(light.panelBottom, QColor(QStringLiteral("#5A3E2A")));
+    QCOMPARE(light.appBackground, QColor(QStringLiteral("#EFE6D2")));
+    QCOMPARE(light.rowLetter.name().toUpper(), QStringLiteral("#E3C878"));
+    QCOMPARE(light.topLight, QColor(255, 196, 110, 51));
+    QCOMPARE(light.vignette, 0.18);
+    QCOMPARE(light.vellumIndex, 6);
+
+    const ShelfTokens& sepia = shelfTokens("sepia");
+    QCOMPARE(hexes(sepia.spines), (QStringList{"#A3825A", "#85583A", "#AD8C62", "#51361F", "#66432A",
+                                               "#55302A", "#CDBA8E", "#5F5233", "#84533A", "#3F2B1B"}));
+    QCOMPARE(sepia.gold, QColor(QStringLiteral("#BE9B4E")));
+    QCOMPARE(sepia.uprightFace, QColor(QStringLiteral("#5A3A22")));
+    QCOMPARE(sepia.boardTopSurface, QColor(QStringLiteral("#5F3E24")));
+    QCOMPARE(sepia.boardFrontColor, QColor(QStringLiteral("#402614")));
+    QCOMPARE(sepia.panelTop, QColor(QStringLiteral("#3E2817")));
+    QCOMPARE(sepia.panelBottom, QColor(QStringLiteral("#4C321D")));
+    QCOMPARE(sepia.appBackground, QColor(QStringLiteral("#E2D2AC")));
+
+    const ShelfTokens& dark = shelfTokens("dark");
+    QCOMPARE(hexes(dark.spines), (QStringList{"#8A5F3B", "#70431F", "#94704A", "#3E2414", "#55311A",
+                                              "#471B19", "#A8956C", "#4A3C22", "#6F3A21", "#2B1A0F"}));
+    QCOMPARE(dark.gold, QColor(QStringLiteral("#B8933F")));
+    QCOMPARE(dark.titleOnVellum, QColor(QStringLiteral("#4A3312")));
+    QCOMPARE(dark.rowLetter.name().toUpper(), QStringLiteral("#D9B860"));
+    QCOMPARE(dark.uprightFace, QColor(QStringLiteral("#2A180D")));
+    QCOMPARE(dark.uprightHighlight, QColor(QStringLiteral("#4A2E1A")));
+    QCOMPARE(dark.boardTopSurface, QColor(QStringLiteral("#3A2212")));
+    QCOMPARE(dark.boardFrontColor, QColor(QStringLiteral("#26150A")));
+    QCOMPARE(dark.panelTop, QColor(QStringLiteral("#130B06")));
+    QCOMPARE(dark.panelBottom, QColor(QStringLiteral("#1C110A")));
+    QCOMPARE(dark.vignette, 0.45);
+    QCOMPARE(dark.appBackground, QColor(QStringLiteral("#130B06")));
+
+    // what every wood theme shares from the spec's "Library" base: 10 colours, the label panel, the Atlas bronze, the tip card
+    for (const ShelfTokens* t : {&light, &sepia, &dark}) {
+      QCOMPARE(t->spines.size(), 10);
+      QVERIFY(t->wood && t->props);
+      QCOMPARE(t->labelPanel, QColor(QStringLiteral("#2E1A0E")));
+      QCOMPARE(t->bronze, QColor(QStringLiteral("#7A5A2E")));
+      QCOMPARE(t->bronzeHighlight, QColor(QStringLiteral("#B08A4A")));
+      QCOMPARE(t->bronzeShadow, QColor(QStringLiteral("#2E1F0E")));
+      QCOMPARE(t->pedestal, QColor(QStringLiteral("#2E1A0E")));
+      QCOMPARE(t->tipBackground, QColor(QStringLiteral("#2A180D")));
+      QCOMPARE(t->tipText, QColor(QStringLiteral("#EAD9A8")));
+      QCOMPARE(t->progressFill, t->gold);  // gold bars ...
+      QVERIFY(t->progressFill != QColor(QStringLiteral("#00CD00")));  // ... never the family green
+    }
+    QCOMPARE(light.titleOnVellum, QColor(QStringLiteral("#6B4A1C")));
+    QCOMPARE(light.gold.name().toUpper(), QStringLiteral("#D4AE55"));
+
+    // zterminal: flat dark slabs, green outlines, no wood, leather, gold, amber or props
+    const ShelfTokens& z = shelfTokens("zterminal");
+    QVERIFY(!z.wood);
+    QVERIFY(!z.props);
+    QVERIFY(z.monospace);
+    QCOMPARE(hexes(z.spines), (QStringList{"#141B24", "#1C2733", "#162A1E", "#1F2A36", "#1A2430", "#1B3326"}));
+    QCOMPARE(z.progressFill, QColor(QStringLiteral("#00CD00")));  // green is for zterminal only
+    QCOMPARE(z.selectionOutline, QColor(QStringLiteral("#00CD00")));
+    QCOMPARE(z.appBackground, QColor(QStringLiteral("#0D1117")));
+    QCOMPARE(z.uprightFace, QColor(QStringLiteral("#10161E")));
+    QCOMPARE(z.boardTopSurface, QColor(QStringLiteral("#1B2230")));
+    QCOMPARE(z.boardFrontColor, QColor(QStringLiteral("#0A0E11")));
+    QCOMPARE(z.panelTop, QColor(QStringLiteral("#0A0E11")));
+    QCOMPARE(z.panelBottom, QColor(QStringLiteral("#0D1117")));
+    QCOMPARE(z.grainAlpha, 0.0);
+    QCOMPARE(z.labelPercent, 0);
+    QCOMPARE(z.bandLine.alpha(), 128);  // rgba(0,205,0,.5)
+    QCOMPARE(z.spineOutline.alpha(), 89);
+    QVERIFY(z.titleUppercase);
+    // and no green anywhere in the wood themes
+    for (const ShelfTokens* t : {&light, &sepia, &dark}) {
+      for (const QColor& c : {t->gold, t->progressFill, t->selectionOutline, t->rowLetter, t->topLight, t->boardHighlight}) {
+        QVERIFY2(!(c.green() > c.red() && c.green() > c.blue()), qPrintable(c.name()));
+      }
+    }
+  }
+
+  // ---------- spine width, height, colour, wear ----------
   void widthFollowsLengthAndIsClamped() {
     const ShelfTokens& t = shelfTokens("light");
-    QCOMPARE(shelf::spineWidth(book(1, 300 * 20 * 10), t), 22 + 10);  // 200 pages
-    QCOMPARE(shelf::spineWidth(book(1, 3000), t), 22);                // tiny: the minimum
-    QCOMPARE(shelf::spineWidth(book(1, 300 * 20 * 22), t), 44);       // exactly the maximum
-    QCOMPARE(shelf::spineWidth(book(1, 300 * 20 * 500), t), 44);      // huge: clamped
+    QCOMPARE(shelf::spineWidth(book(1, 300 * 200), t), 14 + 8);   // 200 pages: 14 + 200/25
+    QCOMPARE(shelf::spineWidth(book(1, 3000), t), 14);           // tiny: the minimum
+    QCOMPARE(shelf::spineWidth(book(1, 300 * 600), t), 38);      // exactly the maximum
+    QCOMPARE(shelf::spineWidth(book(1, 300 * 5000), t), 38);     // huge: clamped
     int last = 0;
     for (qint64 words = 0; words <= 400000; words += 20000) {
       const int w = shelf::spineWidth(book(1, words + 1), t);
-      QVERIFY(w >= 22 && w <= 44);
+      QVERIFY(w >= 14 && w <= 38);
       QVERIFY(w >= last);  // longer books are never thinner
       last = w;
     }
     // not measured yet: falls back to the file size, and a book with nothing at all gets a default
-    QVERIFY(shelf::spineWidth(book(1, 0, 6 * 300 * 20 * 10), t) == 32);
+    QCOMPARE(shelf::spineWidth(book(1, 0, 6 * 300 * 200), t), 14 + 8);
     const int dflt = shelf::spineWidth(book(1, 0, 0), t);
-    QVERIFY(dflt >= 22 && dflt <= 44);
+    QVERIFY(dflt >= 14 && dflt <= 38);
   }
 
-  void heightIsDeterministicAndInRange() {
+  void heightIsOneOfFiveStepsAndDeterministic() {
     const ShelfTokens& t = shelfTokens("light");
-    std::set<int> seen;
-    for (qint64 id = 1; id <= 2000; ++id) {
-      const int h = shelf::spineHeight(book(id, 50000), t);
-      QVERIFY(h >= 150 && h <= 190);
-      QCOMPARE(h, shelf::spineHeight(book(id, 50000), t));  // same book, same height
-      seen.insert(h);
+    for (int rowHeight : {150, 140, 130, 120}) {
+      const int maxH = rowHeight - 6 - 12 - 6;  // the opening above the board less the headroom
+      QCOMPARE(shelf::spineMaxHeight(t, rowHeight), maxH);
+      std::set<int> seen;
+      for (qint64 id = 1; id <= 2000; ++id) {
+        const int h = shelf::spineHeight(book(id, 50000), t, rowHeight);
+        QVERIFY(h >= int(std::lround(maxH * 0.70)) && h <= maxH);  // 70 %..100 % of the row's opening
+        QCOMPARE(h, shelf::spineHeight(book(id, 50000), t, rowHeight));  // same book, same height
+        seen.insert(h);
+      }
+      QCOMPARE(int(seen.size()), 5);  // five discrete steps
+      QCOMPARE(*seen.rbegin(), maxH);
+      QCOMPARE(shelf::spineHeight(book(7, 0, 0), t, rowHeight), shelf::spineHeight(book(8, 0, 0), t, rowHeight));  // nothing to measure
     }
-    QVERIFY(seen.size() > 30);                                // a real spread, not one height
-    QCOMPARE(shelf::spineHeight(book(7, 0, 0), t), 168);      // nothing to measure
-    QCOMPARE(shelf::spineHeight(book(8, 0, 0), t), 168);
+    QCOMPARE(shelf::spineMaxHeight(t, 150), 126);
+    QCOMPARE(shelf::spineHeight(book(1, 50000), t), shelf::spineHeight(book(1, 50000), t, 150));
+    for (qint64 id = 1; id <= 500; ++id) {
+      const int g = shelf::gapAfter(id, t);
+      QVERIFY(g == 0 || g == 1);
+      QCOMPARE(g, shelf::gapAfter(id, t));
+    }
   }
 
   void colourIsDeterministicAndUsesTheWholePalette() {
-    const ShelfTokens& t = shelfTokens("light");
     std::set<int> used;
     for (qint64 id = 1; id <= 400; ++id) {
-      const int i = shelf::paletteIndex(id, 8);
-      QVERIFY(i >= 0 && i < 8);
-      QCOMPARE(i, shelf::paletteIndex(id, 8));
+      const int i = shelf::paletteIndex(id, 10);
+      QVERIFY(i >= 0 && i < 10);
+      QCOMPARE(i, shelf::paletteIndex(id, 10));
       used.insert(i);
     }
-    QCOMPARE(int(used.size()), 8);
+    QCOMPARE(int(used.size()), 10);
     QCOMPARE(shelf::paletteIndex(5, 0), 0);
     // roughly even
-    QVector<int> count(8, 0);
-    for (qint64 id = 1; id <= 8000; ++id) {
-      ++count[shelf::paletteIndex(id, 8)];
+    QVector<int> count(10, 0);
+    for (qint64 id = 1; id <= 10000; ++id) {
+      ++count[shelf::paletteIndex(id, 10)];
     }
     for (int c : std::as_const(count)) {
-      QVERIFY2(c > 700 && c < 1300, qPrintable(QString::number(c)));
+      QVERIFY2(c > 800 && c < 1200, qPrintable(QString::number(c)));
     }
-    // brass trim on about one book in four, never on zterminal
-    int brass = 0;
-    for (qint64 id = 1; id <= 4000; ++id) {
-      brass += shelf::hasBrass(id, t) ? 1 : 0;
-      QCOMPARE(shelf::hasBrass(id, t), shelf::hasBrass(id, t));
-      QVERIFY(!shelf::hasBrass(id, shelfTokens("zterminal")));
+    // the same colour is never used three times in a row
+    for (int n : {10, 6}) {
+      QVector<qint64> ids;
+      for (qint64 id = 1; id <= 6000; ++id) {
+        ids << id;
+      }
+      const QVector<int> seq = shelf::paletteSequence(ids, n);
+      QCOMPARE(seq.size(), ids.size());
+      std::set<int> seen;
+      for (int i = 0; i < seq.size(); ++i) {
+        QVERIFY(seq[i] >= 0 && seq[i] < n);
+        seen.insert(seq[i]);
+        if (i >= 2) {
+          QVERIFY2(!(seq[i] == seq[i - 1] && seq[i] == seq[i - 2]), qPrintable(QString::number(i)));
+        }
+      }
+      QCOMPARE(int(seen.size()), n);
+      QCOMPARE(shelf::paletteSequence(ids, n), seq);  // deterministic
     }
-    QVERIFY2(brass > 800 && brass < 1200, qPrintable(QString::number(brass)));
+    // a run of the very same id (worst case) still never repeats three times
+    const QVector<int> same = shelf::paletteSequence(QVector<qint64>(20, 42), 10);
+    for (int i = 2; i < same.size(); ++i) {
+      QVERIFY(!(same[i] == same[i - 1] && same[i] == same[i - 2]));
+    }
+  }
+
+  void wearIsSeededPerBookAndDeterministic() {
+    const ShelfTokens& light = shelfTokens("light");
+    const ShelfTokens& dark = shelfTokens("dark");
+    int patches = 0;
+    int labels = 0;
+    std::set<quint32> seeds;
+    std::set<int> ridgeCounts;
+    const int n = 6000;
+    for (qint64 id = 1; id <= n; ++id) {
+      const shelf::Wear w = shelf::wearFor(id, light);
+      QVERIFY(w == shelf::wearFor(id, light));                    // same book, same wear
+      QVERIFY(w == shelf::wearFor(id, dark));                     // independent of the colours of the theme
+      QVERIFY(w.ridges >= 2 && w.ridges <= 4);                    // 2-4 raised bands
+      QCOMPARE(int(w.ridgeAt.size()), w.ridges);
+      double prev = 0;
+      for (double at : w.ridgeAt) {
+        QVERIFY(at > 0.05 && at < 0.95);
+        QVERIFY(at > prev);                                       // irregular, but in order
+        prev = at;
+      }
+      QVERIFY(w.bandsTop >= 1 && w.bandsTop <= 2 && w.bandsBottom >= 1 && w.bandsBottom <= 2);
+      QVERIFY(w.bandsTop + w.bandsBottom <= 3);                   // 1-3 gold bands in all
+      QVERIFY(w.bandThickness >= 1 && w.bandThickness <= 2);
+      patches += w.patch ? 1 : 0;
+      labels += w.labelPanel ? 1 : 0;
+      seeds.insert(w.grainSeed);
+      ridgeCounts.insert(w.ridges);
+    }
+    QCOMPARE(int(ridgeCounts.size()), 3);
+    QVERIFY2(patches > n * 0.28 && patches < n * 0.39, qPrintable(QString::number(patches)));  // about 1 in 3
+    QVERIFY2(labels > n * 0.36 && labels < n * 0.44, qPrintable(QString::number(labels)));     // about 40 %
+    QVERIFY(seeds.size() > 5900);  // each book its own grain
+    // neighbouring ids do not wear alike
+    int same = 0;
+    for (qint64 id = 1; id < 500; ++id) {
+      same += shelf::wearFor(id, light) == shelf::wearFor(id + 1, light) ? 1 : 0;
+    }
+    QVERIFY(same < 5);
+    // zterminal has no label panels
+    for (qint64 id = 1; id <= 200; ++id) {
+      QVERIFY(!shelf::wearFor(id, shelfTokens("zterminal")).labelPanel);
+    }
+  }
+
+  // the painted wear is the same on two runs (and in two views): the pixels are seeded, not random
+  void paintedWearIsDeterministic() {
+    Fx f = makeLibrary(QStringLiteral("wear"), 5);
+    BookListModel model(f.lib.get());
+    model.reload();
+    SpineShelfView a;
+    a.setModel(&model);
+    a.resize(600, 500);
+    SpineShelfView b;
+    b.setModel(&model);
+    b.resize(600, 500);
+    for (int r = 0; r < 5; ++r) {
+      QCOMPARE(a.spinePixmap(r).toImage(), b.spinePixmap(r).toImage());
+    }
+    // different books wear differently
+    QVERIFY(a.spinePixmap(0).toImage() != a.spinePixmap(1).toImage());
   }
 
   // ---------- series, progress ----------
@@ -241,72 +417,251 @@ class TstShelf : public QObject {
   }
 
   // ---------- layout ----------
-  void rowHeightAndWrapping() {
+  static QList<shelf::SpineSpec> specsFor(int n, const ShelfTokens& t, int rowHeight, qint64 firstId = 1) {
+    QList<shelf::SpineSpec> specs;
+    for (int i = 0; i < n; ++i) {
+      const BookRecord b = book(firstId + i, 20000 + (i * 7919) % 200000);
+      shelf::SpineSpec s;
+      s.size = QSize(shelf::spineWidth(b, t), shelf::spineHeight(b, t, rowHeight));
+      s.gap = shelf::gapAfter(b.id, t);
+      s.key = shelf::mix(quint64(b.id));
+      specs << s;
+    }
+    return specs;
+  }
+
+  void wallGeometryFollowsTheWindow() {
     const ShelfTokens& t = shelfTokens("light");
-    QCOMPARE(shelf::rowHeight(t), 28 + 190 + 6 + 16);
-    QList<QSize> sizes;
-    for (int i = 0; i < 25; ++i) {
-      sizes << QSize(30, 150 + i);
+    struct Case {
+      int width;
+      int bays;
+    };
+    for (const Case& c : {Case{700, 1}, Case{1100, 2}, Case{1280, 2}, Case{1600, 3}, Case{1920, 3}, Case{2100, 4}, Case{3000, 4}}) {
+      const shelf::WallGeometry g = shelf::wallGeometry(c.width, 800, t);
+      QVERIFY2(g.bays == c.bays, qPrintable(QStringLiteral("%1 px: %2 bays").arg(c.width).arg(g.bays)));
+      QVERIFY2(g.bayWidth >= 480 && g.bayWidth <= 560, qPrintable(QStringLiteral("%1 px: bay %2").arg(c.width).arg(g.bayWidth)));
+      QCOMPARE(g.uprightWidth, 28);
+      QVERIFY(g.wallWidth <= std::max(c.width, 536));
+      QCOMPARE(g.wallWidth, g.bays * g.bayWidth + (g.bays + 1) * 28);
+      QCOMPARE(g.bayLeft(0), g.x0 + 28);
+      QCOMPARE(g.bayLeft(1), g.uprightLeft(1) + 28);  // neighbours share an upright
+      QVERIFY(g.x0 >= 0);
     }
-    // 400 px wide, 24 px margins, 4 px gaps: 10 spines of 30 px fit a row
-    const shelf::Layout l = shelf::layoutSpines(sizes, 400, t);
-    QCOMPARE(l.rowCount, 3);
-    QCOMPARE(l.rowStart, (QList<int>{0, 10, 20}));
-    QCOMPARE(l.rowOf[9], 0);
-    QCOMPARE(l.rowOf[10], 1);
-    QCOMPARE(l.contentHeight, 3 * l.rowHeight);
-    QCOMPARE(l.rects[0].x(), t.marginLeft);
-    QCOMPARE(l.rects[1].x(), t.marginLeft + 30 + t.spineGap);
-    QCOMPARE(l.rects[10].x(), t.marginLeft);
-    for (int i = 0; i < sizes.size(); ++i) {
-      const QRect r = l.rects[i];
-      QCOMPARE(r.size(), sizes[i]);
-      QCOMPARE(r.bottom() + 1, l.rowTop(l.rowOf[i]) + l.baseLine);  // every book stands on its row's shelf
-      QVERIFY(r.right() <= 400 - t.marginRight);
-      QVERIFY(r.top() >= l.rowTop(l.rowOf[i]) + t.minGapAbove - 1);  // at least the gap below the shelf above
+    // narrower than a bay: one bay, shrunk to fit; never zero
+    const shelf::WallGeometry tiny = shelf::wallGeometry(300, 800, t);
+    QCOMPARE(tiny.bays, 1);
+    QVERIFY(tiny.bayWidth > 0 && tiny.bayWidth <= 300);
+    // rows: 4-6 per bay, 120-150 px each in steps of 10, sharing the height of the window
+    for (int h : {0, 200, 480, 560, 600, 640, 700, 800, 900, 940, 1080, 1440, 4000}) {
+      const shelf::WallGeometry g = shelf::wallGeometry(1280, h, t);
+      QVERIFY2(g.sectionRows >= 4 && g.sectionRows <= 6, qPrintable(QString::number(h)));
+      QVERIFY2(g.rowHeight >= 120 && g.rowHeight <= 150 && g.rowHeight % 10 == 0, qPrintable(QString::number(h)));
+      if (h >= 480 && h <= 900) {
+        QVERIFY2(g.sectionRows * g.rowHeight <= h, qPrintable(QString::number(h)));      // the wall fits the window ...
+        QVERIFY2(g.sectionRows * g.rowHeight > h - g.sectionRows * 10, qPrintable(QString::number(h)));  // ... without a gap
+      }
     }
-    // a viewport too narrow for even one spine still puts one in each row
-    const shelf::Layout narrow = shelf::layoutSpines(sizes, 10, t);
-    QCOMPARE(narrow.rowCount, 25);
-    // wider: fewer rows, never overlapping
-    const shelf::Layout wide = shelf::layoutSpines(sizes, 2000, t);
-    QCOMPARE(wide.rowCount, 1);
-    for (int i = 1; i < wide.rects.size(); ++i) {
-      QVERIFY(wide.rects[i].left() >= wide.rects[i - 1].right() + t.spineGap);
+    QCOMPARE(shelf::wallGeometry(1280, 600, t).rowHeight, 150);
+    QCOMPARE(shelf::wallGeometry(1280, 600, t).sectionRows, 4);
+    QCOMPARE(shelf::rowHeight(t), 150);
+  }
+
+  void rowLettersCountUpFromTheBottom() {
+    QCOMPARE(shelf::rowLetter(0), QStringLiteral("a"));
+    QCOMPARE(shelf::rowLetter(1), QStringLiteral("b"));
+    QCOMPARE(shelf::rowLetter(5), QStringLiteral("f"));
+    QCOMPARE(shelf::rowLetter(13), QStringLiteral("n"));  // a..n
+    QCOMPARE(shelf::rowLetter(14), QStringLiteral("aa"));  // then it wraps
+    QCOMPARE(shelf::rowLetter(15), QStringLiteral("ab"));
+    QCOMPARE(shelf::rowLetter(27), QStringLiteral("an"));
+    QCOMPARE(shelf::rowLetter(28), QStringLiteral("ba"));
+    std::set<QString> seen;
+    for (int i = 0; i < 400; ++i) {
+      QVERIFY(seen.insert(shelf::rowLetter(i)).second);  // never the same mark twice
     }
-    QCOMPARE(shelf::layoutSpines({}, 500, t).rowCount, 0);
-    QCOMPARE(shelf::layoutSpines({}, 500, t).contentHeight, 0);
-    // rows in a vertical span
+    const ShelfTokens& t = shelfTokens("light");
+    const shelf::Layout l = shelf::layoutSpines(specsFor(300, t, 150), 1100, 800, t);
+    QVERIFY(l.sections >= 2);
+    QCOMPARE(l.lineCount, l.sections * l.wall.sectionRows);
+    const int rows = l.wall.sectionRows;
+    // the bottom shelf of the first section is "a", ascending upward; the next section carries on
+    QCOMPARE(l.letterOfLine(rows - 1), QStringLiteral("a"));
+    QCOMPARE(l.letterOfLine(0), shelf::rowLetter(rows - 1));
+    QCOMPARE(l.letterOfLine(rows), shelf::rowLetter(2 * rows - 1));
+    QCOMPARE(l.letterOfLine(2 * rows - 1), shelf::rowLetter(rows));
+    std::set<QString> marks;
+    for (int line = 0; line < l.lineCount; ++line) {
+      QVERIFY(marks.insert(l.letterOfLine(line)).second);
+      for (int bay = 0; bay < l.wall.bays; ++bay) {
+        const QRect r = l.letterRect(bay, line);
+        QVERIFY(!r.isEmpty());
+        QVERIFY(r.left() >= l.wall.uprightLeft(bay) && r.right() < l.wall.uprightLeft(bay) + 28);  // on the bay's left upright
+        QVERIFY(r.top() >= l.rowTop(line) && r.bottom() <= l.rowTop(line) + l.rowHeight);          // level with its shelf
+      }
+    }
+  }
+
+  void spinesAreTightlyPackedOnTheShelves() {
+    const ShelfTokens& t = shelfTokens("light");
+    for (int vw : {1100, 1920}) {
+      const int vh = 800;
+      const shelf::WallGeometry g = shelf::wallGeometry(vw, vh, t);
+      const QList<shelf::SpineSpec> specs = specsFor(400, t, g.rowHeight);
+      const shelf::Layout l = shelf::layoutSpines(specs, vw, vh, t, false);
+      QCOMPARE(int(l.rects.size()), 400);
+      QCOMPARE(l.rowHeight, g.rowHeight);
+      QCOMPARE(l.contentHeight, l.lineCount * l.rowHeight);
+      QVERIFY(l.rowCount >= 1);
+      QMap<QPair<int, int>, QList<int>> byShelf;  // (line, bay) -> positions
+      for (int i = 0; i < l.rects.size(); ++i) {
+        byShelf[{l.rowOf[i], l.bayOf[i]}] << i;
+      }
+      for (auto it = byShelf.cbegin(); it != byShelf.cend(); ++it) {
+        const QList<int>& pos = it.value();
+        const int line = it.key().first;
+        const int bay = it.key().second;
+        const int left = l.wall.bayLeft(bay);
+        const int right = left + l.wall.bayWidth;
+        int leaning = 0;
+        for (int k = 0; k < pos.size(); ++k) {
+          const QRect r = l.rects[pos[k]];
+          QCOMPARE(r.size(), specs[pos[k]].size);
+          QCOMPARE(r.bottom() + 1, l.rowTop(line) + l.baseLine);  // every book stands on its shelf
+          QVERIFY(r.left() >= left && r.right() < right);          // between its uprights
+          QVERIFY(r.top() >= l.rowTop(line));                      // under the board above
+          QVERIFY(r.width() >= 14 && r.width() <= 38);
+          const bool leans = l.lean[pos[k]] != 0.0;
+          if (k > 0 && !leans) {  // (a leaning book is given the room of its tilt)
+            const QRect prev = l.rects[pos[k - 1]];
+            const int gap = r.left() - (prev.right() + 1);
+            QVERIFY2(gap == 0 || gap == 1, qPrintable(QString::number(gap)));  // 0-1 px between books
+          }
+          if (l.lean[pos[k]] != 0.0) {
+            ++leaning;
+            QVERIFY(std::abs(l.lean[pos[k]]) >= 5.0 && std::abs(l.lean[pos[k]]) <= 7.0);  // tilt 5-7 degrees
+            QCOMPARE(k, int(pos.size()) - 1);                                              // the last book of its shelf
+            QVERIFY(pos.size() >= 2);                                                      // it has one to lean on
+          }
+        }
+        QVERIFY2(leaning <= 1, "at most one leaning book per shelf");
+      }
+      // some shelves do lean one book, and not every one
+      int leaningShelves = 0;
+      for (auto it = byShelf.cbegin(); it != byShelf.cend(); ++it) {
+        for (int p : it.value()) {
+          leaningShelves += l.lean[p] != 0.0 ? 1 : 0;
+        }
+      }
+      QVERIFY(leaningShelves > 0 && leaningShelves < byShelf.size());
+      // all five heights occur
+      std::set<int> heights;
+      for (const QRect& r : l.rects) {
+        heights.insert(r.height());
+      }
+      QCOMPARE(int(heights.size()), 5);
+    }
+    QCOMPARE(shelf::layoutSpines({}, 1100, 800, t).rowCount, 0);
+    // a view too narrow for even one spine still puts one on each shelf
+    const shelf::Layout narrow = shelf::layoutSpines(specsFor(25, t, 150), 10, 800, t);
+    QCOMPARE(narrow.wall.bayWidth, 80);
+    QVERIFY(narrow.rowCount >= 12 && narrow.rowCount <= 25);
+    for (int line = 0; line < narrow.rowCount; ++line) {
+      QVERIFY(narrow.rowStart[line] < int(narrow.rects.size()));
+    }
+  }
+
+  void rowsInAVerticalSpan() {
+    const ShelfTokens& t = shelfTokens("light");
+    const shelf::Layout l = shelf::layoutSpines(specsFor(300, t, 150), 1100, 700, t, false);
+    QVERIFY(l.rowCount > 3);
     QCOMPARE(l.rowsIn(0, 1), (QPair<int, int>(0, 0)));
     QCOMPARE(l.rowsIn(l.rowHeight - 1, l.rowHeight + 1), (QPair<int, int>(0, 1)));
-    QCOMPARE(l.rowsIn(0, 100000), (QPair<int, int>(0, 2)));
+    QCOMPARE(l.rowsIn(0, 1000000), (QPair<int, int>(0, l.rowCount - 1)));
+    QCOMPARE(l.rowStart.size(), l.rowCount);
+    QCOMPARE(l.rowStart.value(0), 0);
+  }
+
+  void theAtlasHasRoomOnlyWhereNoBookStands() {
+    const ShelfTokens& t = shelfTokens("light");
+    const shelf::WallGeometry three = shelf::wallGeometry(1920, 940, t);
+    QCOMPARE(three.bays, 3);
+    // no books: the Atlas stands in the empty wall, at the far left of the bottom shelf
+    {
+      const shelf::Layout l = shelf::layoutSpines({}, 1100, 700, t);
+      QVERIFY(!l.propRect.isNull());
+      QCOMPARE(l.rowCount, 0);
+      QVERIFY(l.propRect.left() >= l.wall.bayLeft(0));
+      QVERIFY(l.propRect.right() < l.wall.bayLeft(0) + l.wall.bayWidth);
+      QVERIFY(l.propRect.bottom() < l.contentHeight);
+      QCOMPARE(l.propRect.bottom() + 1, l.rowTop(l.lineCount - 1) + l.baseLine);  // standing on the bottom shelf
+      QVERIFY(l.propRect.height() >= 100 && l.propRect.height() <= 140);          // about 140 px tall (less in a short row)
+      QCOMPARE(l.propRect.height(), std::min(132, l.clearHeight));
+      QVERIFY(l.propRect.top() >= l.rowTop(l.lineCount - 1));                      // inside its own shelf
+      QVERIFY(shelf::layoutSpines({}, 1100, 700, t, false).propRect.isNull());     // the setting is off
+      QVERIFY(shelf::layoutSpines({}, 1100, 700, shelfTokens("zterminal")).propRect.isNull());  // none in zterminal
+      QVERIFY(!shelf::layoutSpines({}, 700, 700, t).propRect.isNull());            // empty: on any width
+    }
+    // with books: only on three or more bays, and never over a book, however many there are
+    for (int n : {1, 3, 9, 40, 150, 400, 900, 3000}) {
+      for (const char* id : {"light", "sepia", "dark"}) {
+        const ShelfTokens& tk = shelfTokens(id);
+        const shelf::Layout three3 = shelf::layoutSpines(specsFor(n, tk, three.rowHeight), 1920, 940, tk);
+        QVERIFY2(!three3.propRect.isNull(), qPrintable(QStringLiteral("%1 books").arg(n)));  // one prop
+        for (int i = 0; i < three3.rects.size(); ++i) {
+          QVERIFY2(!three3.rects[i].intersects(three3.propRect), qPrintable(QStringLiteral("%1 books, book %2").arg(n).arg(i)));
+          // nor the tilt of a leaning neighbour: it stays beside the prop's column or higher
+          if (three3.lean[i] != 0.0) {
+            QVERIFY(!three3.rects[i].adjusted(-20, -20, 20, 20).intersects(three3.propRect) ||
+                    three3.rowOf[i] != three3.lineCount - 1);
+          }
+        }
+        QVERIFY(three3.propRect.left() >= three3.wall.bayLeft(0));
+        QVERIFY(three3.propRect.bottom() < three3.contentHeight);
+        // fewer bays: none (the books keep every shelf)
+        const shelf::Layout two = shelf::layoutSpines(specsFor(n, tk, 150), 1100, 700, tk);
+        QVERIFY(two.propRect.isNull());
+        // switched off, or in zterminal: none; and the books flow into the room it would have used
+        QVERIFY(shelf::layoutSpines(specsFor(n, tk, three.rowHeight), 1920, 940, tk, false).propRect.isNull());
+        QVERIFY(shelf::layoutSpines(specsFor(n, shelfTokens("zterminal"), three.rowHeight), 1920, 940, shelfTokens("zterminal"))
+                    .propRect.isNull());
+      }
+    }
+    // every book is still on the wall when the prop takes room
+    const shelf::Layout many = shelf::layoutSpines(specsFor(900, t, three.rowHeight), 1920, 940, t);
+    QCOMPARE(int(many.rects.size()), 900);
   }
 
   void keyboardMovesOverTheGrid() {
     const ShelfTokens& t = shelfTokens("light");
-    QList<QSize> sizes;
-    for (int i = 0; i < 25; ++i) {
-      sizes << QSize(30, 160);
+    // 30 px books on a one-bay wall: rows of equal length, so the arithmetic below is exact
+    QList<shelf::SpineSpec> specs;
+    for (int i = 0; i < 40; ++i) {
+      shelf::SpineSpec s;
+      s.size = QSize(30, 100);
+      s.gap = 0;
+      s.key = 1;  // never leans
+      specs << s;
     }
-    const shelf::Layout l = shelf::layoutSpines(sizes, 400, t);  // rows of 10, 10, 5
+    const shelf::Layout l = shelf::layoutSpines(specs, 600, 600, t, false);
+    QVERIFY(l.rowCount >= 3);
+    const int perRow = l.rowStart.value(1) - l.rowStart.value(0);
+    QVERIFY(perRow >= 4);
+    const int n = int(l.rects.size());
     using shelf::Move;
     QCOMPARE(shelf::moveCursor(l, 3, Move::Right), 4);
     QCOMPARE(shelf::moveCursor(l, 0, Move::Left), 0);
-    QCOMPARE(shelf::moveCursor(l, 24, Move::Right), 24);
-    QCOMPARE(shelf::moveCursor(l, 9, Move::Right), 10);  // wraps to the next shelf
-    QCOMPARE(shelf::moveCursor(l, 3, Move::Down), 13);   // same column one shelf down
-    QCOMPARE(shelf::moveCursor(l, 13, Move::Up), 3);
-    QCOMPARE(shelf::moveCursor(l, 3, Move::Up), 3);      // top row: stays
-    QCOMPARE(shelf::moveCursor(l, 8, Move::Down), 18);
-    QCOMPARE(shelf::moveCursor(l, 18, Move::Down), 24);  // the last row has 5: the nearest one
-    QCOMPARE(shelf::moveCursor(l, 24, Move::Down), 24);
+    QCOMPARE(shelf::moveCursor(l, n - 1, Move::Right), n - 1);
+    QCOMPARE(shelf::moveCursor(l, perRow - 1, Move::Right), perRow);  // wraps to the next shelf
+    QCOMPARE(shelf::moveCursor(l, 3, Move::Down), perRow + 3);        // same column one shelf down
+    QCOMPARE(shelf::moveCursor(l, perRow + 3, Move::Up), 3);
+    QCOMPARE(shelf::moveCursor(l, 3, Move::Up), 3);                   // top row: stays
+    QCOMPARE(shelf::moveCursor(l, n - 1, Move::Down), n - 1);
     QCOMPARE(shelf::moveCursor(l, 12, Move::Home), 0);
-    QCOMPARE(shelf::moveCursor(l, 12, Move::End), 24);
-    QCOMPARE(shelf::moveCursor(l, 2, Move::PageDown, 1), 12);
-    QCOMPARE(shelf::moveCursor(l, 2, Move::PageDown, 9), 22);
-    QCOMPARE(shelf::moveCursor(l, 22, Move::PageUp, 1), 12);
+    QCOMPARE(shelf::moveCursor(l, 12, Move::End), n - 1);
+    QCOMPARE(shelf::moveCursor(l, 2, Move::PageDown, 1), 2 + perRow);
+    QCOMPARE(shelf::moveCursor(l, 2 + perRow, Move::PageUp, 1), 2);
     QCOMPARE(shelf::moveCursor(l, -1, Move::Right), 0);  // nothing current yet
-    QCOMPARE(shelf::moveCursor(l, -1, Move::End), 24);
+    QCOMPARE(shelf::moveCursor(l, -1, Move::End), n - 1);
     QCOMPARE(shelf::moveCursor(shelf::Layout(), 0, Move::Right), -1);
   }
 
@@ -335,11 +690,12 @@ class TstShelf : public QObject {
     }
     QCOMPARE(int(positions.size()), 8);
     QVERIFY(!view.indexAt(QPoint(1, 1)).isValid());  // the margin
-    // the gap between two neighbours is empty
+    // neighbours on a shelf are tightly packed: 0 or 1 px between them
     const QRect a = view.spineRect(0);
     const QRect b = view.spineRect(1);
-    if (b.top() == a.top() || view.layout().rowOf[1] == view.layout().rowOf[0]) {
-      QVERIFY(!view.indexAt(QPoint(a.right() + 2, a.center().y())).isValid());
+    if (view.layout().rowOf[1] == view.layout().rowOf[0] && view.layout().bayOf[1] == view.layout().bayOf[0]) {
+      const int gap = b.left() - a.right() - 1;
+      QVERIFY2(gap == 0 || gap == 1, qPrintable(QString::number(gap)));
     }
     // above a short book there is empty wall
     const QRect shortest = [&] {
@@ -462,24 +818,33 @@ class TstShelf : public QObject {
     SpineShelfView view;
     view.setModel(&model);
     const ShelfTokens& t = view.tokens();
-    auto barPixels = [&](int row, double xFraction) {
+    auto pixel = [&](int row, double xFraction, bool top = false) {
       const QImage img = view.spinePixmap(row).toImage();
       const qreal dpr = view.spinePixmap(row).devicePixelRatio();
       const QRect r = view.spineRect(row);
-      Q_UNUSED(r);
-      const QSize logical = img.size() / dpr;
-      const int y = int((logical.height() - 8 /*bottom margin*/ - 1) * dpr);
-      const int x = int((2 + shelf::spineWidth(model.books()[row], t) * xFraction) * dpr);
-      return img.pixelColor(x, y);
+      const int y = SpineShelfView::spineOrigin().y() + (top ? 1 : r.height() - 2);  // inside the 3 px bar / the 4 px band
+      const int x = SpineShelfView::spineOrigin().x() + int(r.width() * xFraction);
+      return img.pixelColor(int(x * dpr), int(y * dpr));
     };
-    const QColor accent = t.progressFill;
-    auto isGreen = [&](const QColor& c) { return std::abs(c.green() - accent.green()) < 30 && c.red() < 60; };
-    QVERIFY(!isGreen(barPixels(0, 0.25)));  // unread: no bar
-    QVERIFY(!isGreen(barPixels(0, 0.75)));
-    QVERIFY(isGreen(barPixels(1, 0.25)));   // half read: the first half is filled ...
-    QVERIFY(!isGreen(barPixels(1, 0.85)));  // ... the rest is only the dark track
-    QVERIFY(isGreen(barPixels(2, 0.25)));   // finished: all filled
-    QVERIFY(isGreen(barPixels(2, 0.85)));
+    const QColor gold = t.progressFill;
+    QVERIFY(gold != QColor(QStringLiteral("#00CD00")));  // gold bars; green is zterminal's alone
+    auto isGold = [&](const QColor& c) {
+      return std::abs(c.red() - gold.red()) < 12 && std::abs(c.green() - gold.green()) < 12 && std::abs(c.blue() - gold.blue()) < 12;
+    };
+    QVERIFY(!isGold(pixel(0, 0.25)));  // unread: no bar
+    QVERIFY(!isGold(pixel(0, 0.75)));
+    QVERIFY(isGold(pixel(1, 0.25)));   // half read: the first half is filled ...
+    QVERIFY(!isGold(pixel(1, 0.85)));  // ... the rest is only the dark track
+    QVERIFY(isGold(pixel(2, 0.25)));   // finished: all filled
+    QVERIFY(isGold(pixel(2, 0.85)));
+    QVERIFY(isGold(pixel(2, 0.5, true)));   // and wears a gold band at the top
+    QVERIFY(!isGold(pixel(1, 0.5, true)));  // (a book being read does not)
+    // zterminal alone fills its bars with the family green
+    view.setThemeId(QStringLiteral("zterminal"));
+    const QColor green = view.tokens().progressFill;
+    QCOMPARE(green, QColor(QStringLiteral("#00CD00")));
+    const QColor zc = pixel(2, 0.5);
+    QVERIFY(std::abs(zc.green() - 205) < 12 && zc.red() < 30);
   }
 
   void keyboardSelectionAndActivationMatchTheOtherViews() {
@@ -639,6 +1004,160 @@ class TstShelf : public QObject {
     // a reload keeps it consistent
     model.reload();
     QCOMPARE(view.spineCount(), 40);
+  }
+
+  // ---------- row letters, the Atlas and the empty wall in the view ----------
+  void rowLettersJumpToTheirShelf() {
+    Fx f = makeLibrary(QStringLiteral("letters"), 40);
+    BookListModel model(f.lib.get());
+    model.reload();
+    SpineShelfView view;
+    view.setModel(&model);
+    view.resize(300, 560);  // one bay: four shelves of 140 px fill the window; 40 books spill into a second stack
+    view.show();
+    const shelf::Layout& l = view.layout();
+    QCOMPARE(l.wall.bays, 1);
+    QCOMPARE(l.wall.sectionRows, 4);
+    QCOMPARE(l.rowHeight, 140);
+    QVERIFY(l.sections >= 2);
+    QVERIFY(l.rowCount > l.wall.sectionRows);
+    QScrollBar* bar = view.verticalScrollBar();
+    QCOMPARE(bar->value(), 0);
+    QCOMPARE(bar->maximum(), l.contentHeight - view.viewport()->height());
+
+    // the marks are on the bay's left upright, level with their shelf, and name the shelf (a at the bottom)
+    for (int line = 0; line < l.wall.sectionRows; ++line) {
+      const QRect r = view.letterRect(0, line);
+      QCOMPARE(view.letterAt(r.center()), line);
+      QCOMPARE(view.letterAt(r.topLeft()), line);
+      QVERIFY(l.wall.uprightLeft(0) <= r.left() && r.right() < l.wall.uprightLeft(0) + 28);
+    }
+    QCOMPARE(l.letterOfLine(3), QStringLiteral("a"));
+    QCOMPARE(l.letterOfLine(0), QStringLiteral("d"));
+    QCOMPARE(view.letterAt(QPoint(view.viewport()->width() / 2, 100)), -1);  // the wall is not a mark
+    QCOMPARE(view.letterAt(QPoint(-5, -5)), -1);
+
+    // clicking a mark scrolls to its shelf (as far as the wall allows) and makes its first book current
+    QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.letterRect(0, 2).center());
+    QCOMPARE(bar->value(), std::min(2 * 140, bar->maximum()));
+    QCOMPARE(view.currentIndex().row(), view.rowAtPosition(l.rowStart[2]));
+    QVERIFY(view.selectionModel()->selectedIndexes().isEmpty());  // a mark is navigation, not selection
+    bar->setValue(bar->maximum());
+    const int last = l.lineCount - 1;
+    QVERIFY(l.rowTop(last) - bar->value() < view.viewport()->height());
+    QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.letterRect(0, last - 1).center());
+    QCOMPARE(bar->value(), std::min(l.rowTop(last - 1), bar->maximum()));
+    const int target = l.wall.sectionRows;  // the first shelf of the second stack
+    QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.letterRect(0, target).center());
+    QCOMPARE(bar->value(), std::min(l.rowTop(target), bar->maximum()));
+    QCOMPARE(l.letterOfLine(target), shelf::rowLetter(2 * l.wall.sectionRows - 1));
+    view.jumpToLine(0);
+    QCOMPARE(bar->value(), 0);
+    view.jumpToLine(9999);  // not a shelf: nothing happens
+    QCOMPARE(bar->value(), 0);
+    // a click on a book is still a book click
+    QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.spineRect(view.rowAtPosition(0)).center());
+    QCOMPARE(view.selectionModel()->selectedIndexes().size(), 1);
+  }
+
+  void atlasIsOnTheEmptyWallAndNeverOverBooks() {
+    auto lib = std::make_unique<Library>(options(QStringLiteral("atlas")));
+    QVERIFY(lib->open());
+    BookListModel empty(lib.get());
+    empty.reload();
+    SpineShelfView view;
+    view.setModel(&empty);
+    view.resize(1100, 700);
+    view.show();
+    QVERIFY(view.propsEnabled());
+    QVERIFY(!view.propRect().isNull());
+    const ShelfTokens& t = view.tokens();
+    auto bronzePixels = [&] {
+      const QImage img = view.viewport()->grab().toImage();
+      const QRect r = view.propRect().intersected(img.rect());
+      int n = 0;
+      for (int y = r.top(); y <= r.bottom(); ++y) {
+        for (int x = r.left(); x <= r.right(); ++x) {
+          const QColor c = img.pixelColor(x, y);
+          auto near = [&](const QColor& k) {
+            return std::abs(c.red() - k.red()) < 22 && std::abs(c.green() - k.green()) < 22 && std::abs(c.blue() - k.blue()) < 22;
+          };
+          n += (near(t.bronze) || near(t.bronzeHighlight)) ? 1 : 0;
+        }
+      }
+      return n;
+    };
+    QVERIFY2(bronzePixels() > 400, qPrintable(QString::number(bronzePixels())));
+    QVERIFY(!view.atlasPixmap().isNull());
+    view.setPropsEnabled(false);  // Settings: library props off
+    QVERIFY(!view.propsEnabled());
+    QVERIFY(view.propRect().isNull());
+    view.setPropsEnabled(true);
+    QVERIFY(!view.propRect().isNull());
+    view.setThemeId(QStringLiteral("zterminal"));  // none in zterminal
+    QVERIFY(view.propRect().isNull());
+    view.setThemeId(QStringLiteral("dark"));
+    QVERIFY(!view.propRect().isNull());
+
+    // with books: on a three-bay wall the statue keeps its corner free; on a smaller wall there is none
+    Fx f = makeLibrary(QStringLiteral("atlas2"), 30);
+    BookListModel model(f.lib.get());
+    model.reload();
+    SpineShelfView wide;
+    wide.setModel(&model);
+    wide.resize(1920, 940);
+    wide.show();
+    QCOMPARE(wide.bayCount(), 3);
+    QVERIFY(!wide.propRect().isNull());
+    QCOMPARE(wide.propRect().height() <= 140, true);
+    for (int r = 0; r < model.rowCount(); ++r) {
+      QVERIFY(!wide.spineRect(r).intersects(wide.propRect()));
+    }
+    wide.resize(1100, 940);
+    QCOMPARE(wide.bayCount(), 2);
+    QVERIFY(wide.propRect().isNull());
+  }
+
+  void anEmptyLibraryShowsTheShelfWithItsStatue() {
+    auto lib = std::make_unique<Library>(options(QStringLiteral("emptyshelf")));
+    QVERIFY(lib->open());
+    LibraryWidget w(lib.get());
+    w.resize(1000, 700);
+    w.show();
+    w.reload();
+    w.setViewMode(LibraryWidget::ViewMode::Shelf);
+    SpineShelfView* sv = w.spineShelfView();
+    QVERIFY(QTest::qWaitFor([&] { return sv->viewport()->width() > 100; }));
+    QVERIFY(sv->isVisibleTo(&w));
+    QVERIFY(!sv->propRect().isNull());
+    w.setShelfProps(false);
+    QVERIFY(!w.shelfProps());
+    QVERIFY(sv->propRect().isNull());
+    w.setShelfProps(true);
+    QVERIFY(!sv->propRect().isNull());
+    // the other views keep their own empty message
+    w.setViewMode(LibraryWidget::ViewMode::Grid);
+    QVERIFY(!sv->isVisibleTo(&w));
+  }
+
+  void hoverShowsATooltipCard() {
+    Fx f = makeLibrary(QStringLiteral("tipcard"), 3);
+    BookListModel model(f.lib.get());
+    model.reload();
+    SpineShelfView view;
+    view.setModel(&model);
+    view.resize(520, 420);
+    view.show();
+    QVERIFY(view.tipCard() == nullptr || !view.tipCard()->isVisible());
+    view.showTipFor(1, view.viewport()->mapToGlobal(view.spineRect(1).center()));
+    QVERIFY(view.tipCard() != nullptr);
+    QVERIFY(view.tipCard()->isVisible());
+    // the card is the spec's #2A180D with #EAD9A8 text
+    QVERIFY(view.tipCard()->styleSheet().contains(QStringLiteral("2a180d"), Qt::CaseInsensitive) ||
+            view.tipCard()->palette().color(QPalette::Window) == view.tokens().tipBackground ||
+            view.tipCard()->grab().toImage().pixelColor(2, 2).lightness() < 80);
+    view.hideTip();
+    QVERIFY(!view.tipCard()->isVisible());
   }
 
   // ---------- 5,000 books ----------
