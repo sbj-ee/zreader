@@ -4,30 +4,56 @@
 #include "StyleTokens.hpp"
 
 #include <QList>
+#include <QPair>
 #include <QRect>
 #include <QSize>
 #include <QString>
 #include <QVector>
 
-// The arithmetic of the Shelf view, with no widgets: how wide and tall a spine is, which colour it gets, how
-// series are grouped, and where each spine and shelf row goes. Everything here is deterministic (the same book
-// always gets the same spine) and is unit-tested without a display.
+// The arithmetic of the Shelf view, with no widgets: how wide and tall a spine is, which colour and wear it gets,
+// how series are grouped, and where each bay, shelf row and spine goes. Everything here is deterministic (the same
+// book always gets the same spine) and is unit-tested without a display.
 namespace zreader::shelf {
 
 // A well-mixed 64-bit hash (splitmix64) of a book id, so neighbouring ids do not get neighbouring looks.
 quint64 mix(quint64 value);
 
-// Index into the theme's spine fills (0..count-1) for this book.
+// Index into the theme's spine palette (0..count-1) for this book, from the hash of its id alone.
 int paletteIndex(qint64 bookId, int count);
-// One book in `brassOneIn` carries the two thin brass bands (never when the theme has none).
-bool hasBrass(qint64 bookId, const ShelfTokens& t);
+// The palette indexes for books in shelf order: paletteIndex, except that a book never makes three of one colour in a
+// row (it takes the next colour instead).
+QVector<int> paletteSequence(const QVector<qint64>& idsInShelfOrder, int count);
 
 // Estimated pages of a book: words / wordsPerPage; a book never measured falls back to its file size.
 int estimatedPages(const BookRecord& book, const ShelfTokens& t);
-// Width 22 + pages/20, clamped to 22..44 (spec).
+// Width 14 + pages/25, clamped to 14..38 (spec).
 int spineWidth(const BookRecord& book, const ShelfTokens& t);
-// 150..190 from a hash of the id; 168 for a book there is nothing to measure for (no word count, no size).
-int spineHeight(const BookRecord& book, const ShelfTokens& t);
+// One of the five height steps (0..4) from a hash of the id; the middle one for a book there is nothing to measure for.
+int heightStep(const BookRecord& book, const ShelfTokens& t);
+// The tallest spine in a row of this height (the opening above the board less the headroom: 126 px for 150).
+int spineMaxHeight(const ShelfTokens& t, int rowHeight);
+// 70 %..100 % of the tallest spine, in those five steps (rowHeight 0: the full 150 px row).
+int spineHeight(const BookRecord& book, const ShelfTokens& t, int rowHeight = 0);
+// 0 or 1 px beside the book, from a hash of its id.
+int gapAfter(qint64 bookId, const ShelfTokens& t);
+
+// How a spine is worn, all from the book id (deterministic, theme-independent; zterminal ignores it).
+struct Wear {
+  int ridges = 0;             // raised bands across the spine: 2..4
+  QList<double> ridgeAt;      // their positions, fractions of the spine height, irregularly spaced
+  bool patch = false;         // a rubbed patch, on about one book in three
+  double patchX = 0.5;        // its centre as fractions of width / height, and its size
+  double patchY = 0.5;
+  double patchW = 0.7;
+  double patchH = 0.12;
+  bool labelPanel = false;    // a dark label panel behind the title (about 40 %)
+  int bandsTop = 1;           // thin gold bands near the top (1-2) and the bottom (1-2); at most 3 in all
+  int bandsBottom = 1;
+  int bandThickness = 1;      // 1 or 2 px
+  quint32 grainSeed = 0;
+  bool operator==(const Wear& o) const;
+};
+Wear wearFor(qint64 bookId, const ShelfTokens& t);
 
 // "3" or "2.5": the series position printed at the top of a spine; empty when the book has no series or number.
 QString seriesLabel(const BookRecord& book);
@@ -40,28 +66,65 @@ ReadState readState(double progress);
 // Returns indexes into `books`.
 QVector<int> shelfOrder(const QList<BookRecord>& books);
 
-// The grid of rows. All rects are in content coordinates (y grows down, row 0 at the top).
-struct Layout {
-  QList<QRect> rects;   // per shelf position
-  QList<int> rowOf;     // per shelf position
-  QList<int> rowStart;  // first shelf position of each row (size rowCount)
-  int rowCount = 0;
-  int rowHeight = 0;
-  int contentHeight = 0;
-  // y of the shelf's top surface and of the books' base line inside a row
-  int surfaceTop = 0;
-  int baseLine = 0;
-  int rowTop(int row) const { return row * rowHeight; }
-  // Shelf positions whose rect intersects [y0, y1)
-  QPair<int, int> rowsIn(int y0, int y1) const;  // inclusive row range, clamped to [0, rowCount-1]
+// The shelf mark of the n-th shelf, counted from the bottom of the wall: a..n, then aa, ab, ... an, ba, ...
+QString rowLetter(int index);
+
+// The wall: how many bays fit across `viewportWidth`, how wide they are, and how many shelf rows a bay holds.
+struct WallGeometry {
+  int bays = 1;
+  int bayWidth = 0;       // the opening between two uprights
+  int x0 = 0;             // left edge of the first upright (the wall is centred when it cannot fill the width)
+  int uprightWidth = 28;
+  int sectionRows = 4;    // shelf rows per bay
+  int rowHeight = 150;    // 120-150: the bay's rows share the view's height
+  int wallWidth = 0;
+  int uprightLeft(int i) const { return x0 + i * (bayWidth + uprightWidth); }  // i = 0..bays (the last closes the wall)
+  int bayLeft(int bay) const { return uprightLeft(bay) + uprightWidth; }
+};
+WallGeometry wallGeometry(int viewportWidth, int viewportHeight, const ShelfTokens& t);
+
+// What the layout needs to know of a book.
+struct SpineSpec {
+  QSize size;
+  int gap = 0;      // to the next book
+  quint64 key = 0;  // from the book id; decides leaning
 };
 
-// The pitch of the shelf rows: 28 px gap + tallest book + the visible top surface + the 16 px lip. (The spec's
-// "tallest book + 44" and its "28 px minimum gap above the books" cannot both hold with a 24 px board; the gap wins.)
+// The grid of shelves. All rects are in content coordinates (y grows down, line 0 at the top). A "line" is one shelf
+// row across the whole wall (all bays); books flow along it bay by bay and then drop to the next line.
+struct Layout {
+  QList<QRect> rects;    // per shelf position (a leaning book's rect is where it stands, unrotated)
+  QList<int> rowOf;      // per position: its line
+  QList<int> bayOf;      // per position: its bay
+  QList<double> lean;    // per position: degrees of tilt (counter-clockwise, about the bottom-left corner); 0 = upright
+  QList<int> rowStart;   // first position of each occupied line (size rowCount)
+  int rowCount = 0;      // lines holding at least one book
+  WallGeometry wall;
+  int sections = 1;      // stacks of sectionRows lines
+  int lineCount = 0;     // sections * sectionRows: every shelf of the wall, empty or not
+  int rowHeight = 0;
+  int contentHeight = 0;
+  int baseLine = 0;      // where books stand, from the top of a line
+  int clearHeight = 0;   // the opening above a board, from the top of a line
+  QRect propRect;        // the Atlas, in content coordinates; null when there is none
+  int rowTop(int line) const { return line * rowHeight; }
+  // Occupied lines whose rect intersects [y0, y1): inclusive range, clamped to [0, rowCount-1].
+  QPair<int, int> rowsIn(int y0, int y1) const;
+  // The shelf mark of a line (a at the bottom of the first section, ascending upward, continuing in later sections).
+  int letterIndexOfLine(int line) const;
+  QString letterOfLine(int line) const { return rowLetter(letterIndexOfLine(line)); }
+  // The clickable mark on the left upright of a bay, level with a line.
+  QRect letterRect(int bay, int line) const;
+};
+
+// The pitch of the shelf rows (tokens: 150).
 int rowHeight(const ShelfTokens& t);
-// Places spines of the given sizes left to right, wrapping to a new shelf row when the next one does not fit in
-// `viewportWidth`. Every row holds at least one spine.
-Layout layoutSpines(const QList<QSize>& sizes, int viewportWidth, const ShelfTokens& t);
+// Places spines left to right along each shelf, bay after bay, and wraps to the next line. Every shelf holds at
+// least one spine. `props` is the user's setting; the Atlas gets its room only on a wall of 3+ bays, or when there are
+// no books at all, and only in a theme that has props. It stands at the far left of the bottom shelf of the last
+// section, where no book is placed.
+Layout layoutSpines(const QList<SpineSpec>& specs, int viewportWidth, int viewportHeight, const ShelfTokens& t,
+                    bool props = true);
 
 // Keyboard navigation over a layout. Returns the new shelf position, or `from` when it cannot move.
 enum class Move { Left, Right, Up, Down, Home, End, PageUp, PageDown };

@@ -253,6 +253,29 @@ class TstMenus : public QObject {
     QVERIFY(win.sortAction(SortField::Title)->isEnabled());
   }
 
+  // "Shelf Props" (the Atlas statue): a checkable View entry, on by default, remembered, passed to the Shelf.
+  void shelfPropsSettingIsRememberedAndReachesTheShelf() {
+    const QString d = useData(QStringLiteral("shelfprops"));
+    {
+      MainWindow win(optionsFor(d));
+      win.show();
+      QVERIFY(win.menu("viewMenu")->actions().contains(win.shelfPropsAction()));
+      QVERIFY(win.shelfPropsAction()->isCheckable());
+      QVERIFY(win.shelfPropsAction()->isChecked());  // on by default
+      QVERIFY(win.libraryWidget()->shelfProps());
+      win.shelfPropsAction()->setChecked(false);
+      QVERIFY(!win.libraryWidget()->shelfProps());
+      QVERIFY(!win.libraryWidget()->spineShelfView()->propsEnabled());
+    }
+    {
+      MainWindow again(optionsFor(d));
+      QVERIFY(!again.shelfPropsAction()->isChecked());  // remembered
+      QVERIFY(!again.libraryWidget()->shelfProps());
+      again.shelfPropsAction()->setChecked(true);
+      QVERIFY(again.libraryWidget()->spineShelfView()->propsEnabled());
+    }
+  }
+
   // The Shelf view: a View menu entry, a toolbar button, Ctrl+3, and it is remembered.
   void shelfViewMenuToolbarShortcutAndPersistence() {
     const QString d = useData(QStringLiteral("shelfmenu"));

@@ -77,6 +77,7 @@ class MainWindow : public QMainWindow {
   QAction* gridAction() { return gridAction_; }
   QAction* listAction() { return listAction_; }
   QAction* shelfAction() { return shelfAction_; }
+  QAction* shelfPropsAction() { return shelfPropsAction_; }
   QAction* sortAction(SortField field) const { return sortActions_.value(int(field), nullptr); }
   QAction* ascendingAction() { return ascendingAction_; }
   QAction* descendingAction() { return descendingAction_; }
@@ -207,6 +208,7 @@ class MainWindow : public QMainWindow {
   QAction* gridAction_ = nullptr;
   QAction* listAction_ = nullptr;
   QAction* shelfAction_ = nullptr;
+  QAction* shelfPropsAction_ = nullptr;
   QAction* pagedAction_ = nullptr;
   QAction* twoPageAction_ = nullptr;
   QActionGroup* viewGroup_ = nullptr;

@@ -1,11 +1,12 @@
-// Screenshots of the Shelf view, driven through the real MainWindow with a throwaway data dir (never the real
-// library):
+// Screenshots of the Shelf view (the Long Room look), driven through the real MainWindow with a throwaway data dir
+// (never the real library):
 //
 //   zreader_shelf_shots OUTDIR [--real FILE]...
 //
-// Run under xvfb-run. The --real books (for example the NAS samples) are imported first and shot alone in all four
-// themes; then synthetic books (several series, every reading state) join them for the busier shots, the hover
-// pull-out with its tooltip, and a multi-selection.
+// Run only through ~/bin/zr-headless. In order: the empty state (the Atlas statue, "No books yet") in every theme; the
+// --real books (for example the NAS samples) alone in all four themes; synthetic books (several series, every reading
+// state) added for the busier shots; the hover pull-out with its card and a multi-selection in every theme; a big
+// library with a click on a row letter (before and after); and a wide window of three bays with the statue.
 #include "EpubFixture.hpp"
 #include "EpubSchemeHandler.hpp"
 #include "LibraryWidget.hpp"
@@ -20,12 +21,12 @@
 #include <QItemSelectionModel>
 #include <QPainter>
 #include <QPixmap>
+#include <QScrollBar>
 #include <QRandomGenerator>
 #include <QScreen>
 #include <QStyleFactory>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QToolTip>
 
 #include <cstdio>
 
@@ -81,6 +82,9 @@ int main(int argc, char* argv[]) {
       save(win.grab(), QStringLiteral("%1-%2.png").arg(prefix, theme));
     }
   };
+  // the empty library: an empty wall, "No books yet", and the Atlas statue (not in zterminal)
+  shotAll(QStringLiteral("shelf-empty"));
+  win.setThemeId(QStringLiteral("light"));
 
   for (const QString& f : std::as_const(real)) {
     win.library()->importBook(f);
@@ -160,7 +164,7 @@ int main(int argc, char* argv[]) {
 
   // ---- hover pull-out with its tooltip, multi-selection ----
   SpineShelfView* view = win.libraryWidget()->spineShelfView();
-  for (const QString& theme : {QStringLiteral("light"), QStringLiteral("zterminal")}) {
+  for (const QString& theme : themes) {
     win.setThemeId(theme);
     win.libraryWidget()->setViewMode(LibraryWidget::ViewMode::Shelf);
     QTest::qWait(250);
@@ -177,22 +181,17 @@ int main(int argc, char* argv[]) {
     view->setHoveredRow(target);
     view->finishHoverAnimation();
     const QRect r = view->spineRect(target);
-    const QPoint global = view->viewport()->mapToGlobal(r.center());
-    QToolTip::showText(global, view->toolTipFor(target), view->viewport(), r);
-    QTest::qWait(200);
-    // The tooltip is a top-level window: grab it and draw it over a grab of the main window.
+    view->showTipFor(target, view->viewport()->mapToGlobal(r.center()));
+    QTest::qWait(250);
+    // The card is a window of its own: grab it and draw it over a grab of the main window.
     QPixmap shot = win.grab();
-    for (QWidget* w : QApplication::topLevelWidgets()) {
-      if (w->isVisible() && QLatin1String(w->metaObject()->className()) == QLatin1String("QTipLabel")) {
-        QPainter p(&shot);
-        p.drawPixmap(w->pos() - win.pos(), w->grab());
-        p.setPen(QColor(0, 0, 0, 90));
-        p.drawRect(QRect(w->pos() - win.pos(), w->size()).adjusted(0, 0, -1, -1));
-        std::printf("tooltip at %d,%d\n", w->x(), w->y());
-      }
+    if (QWidget* card = view->tipCard(); card && card->isVisible()) {
+      QPainter p(&shot);
+      p.drawPixmap(card->pos() - win.pos(), card->grab());
+      std::printf("card at %d,%d\n", card->x(), card->y());
     }
     save(shot, QStringLiteral("shelf-hover-%1.png").arg(theme));
-    QToolTip::hideText();
+    view->hideTip();
     view->setHoveredRow(-1);
 
     QItemSelection sel;
@@ -208,6 +207,70 @@ int main(int argc, char* argv[]) {
     QTest::qWait(150);
     save(win.grab(), QStringLiteral("shelf-multiselect-%1.png").arg(theme));
     view->clearSelection();
+  }
+
+  // ---- a big library, and a click on a row letter ----
+  {
+    const QStringList words = {"Garden", "Lantern", "Harbour", "Orchard", "Winter", "Compass", "Meridian", "Archive",
+                               "Almanac", "Foundry", "Cartography", "Tides", "Ledger", "Thistle", "Quarry", "Signal"};
+    QStringList more;
+    QRandomGenerator g(77);
+    for (int i = 0; i < 190; ++i) {
+      const QString title = QStringLiteral("The %1 of %2").arg(words[g.bounded(words.size())], words[g.bounded(words.size())]);
+      more << writeSimpleEpub(src, QStringLiteral("big%1.epub").arg(i), title,
+                              QStringLiteral("Author %1").arg(g.bounded(40)), {QStringLiteral("Text %1 %2.").arg(title).arg(i)}, false);
+    }
+    for (const QString& f : std::as_const(more)) {
+      win.library()->importBook(f);
+    }
+    for (const BookRecord& b : win.library()->listBooks()) {
+      if (b.filePath.contains(QLatin1String("big"))) {
+        win.library()->setWordCount(b.id, 9000 + qint64(rng.bounded(300000)));
+      }
+    }
+    win.libraryWidget()->reload();
+    emit win.libraryWidget()->libraryEdited();
+    QTest::qWait(300);
+    std::printf("big library: %d book(s), %d bay(s), %d shelf rows\n", int(win.library()->bookCount()), view->bayCount(),
+                view->layout().lineCount);
+    for (const QString& theme : {QStringLiteral("light"), QStringLiteral("dark"), QStringLiteral("zterminal")}) {
+      win.setThemeId(theme);
+      win.libraryWidget()->setViewMode(LibraryWidget::ViewMode::Shelf);
+      QTest::qWait(250);
+      view->verticalScrollBar()->setValue(0);
+      QTest::qWait(150);
+      save(win.grab(), QStringLiteral("shelf-big-%1.png").arg(theme));
+      // click the letter of a shelf in the second section
+      const int line = std::min(view->layout().lineCount - 1, view->layout().wall.sectionRows + 1);
+      const QRect lr = view->letterRect(0, line);
+      std::printf("letter '%s' (line %d) at y=%d\n", qPrintable(view->layout().letterOfLine(line)), line, lr.y());
+      const int target = view->layout().rowTop(line);
+      view->verticalScrollBar()->setValue(std::max(0, target - 2 * view->layout().rowHeight));
+      QTest::qWait(150);
+      save(win.grab(), QStringLiteral("shelf-letter-before-%1.png").arg(theme));
+      QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->letterRect(0, line).center());
+      QTest::qWait(200);
+      std::printf("after the click: scroll %d (shelf top %d)\n", view->verticalScrollBar()->value(), target);
+      save(win.grab(), QStringLiteral("shelf-letter-after-%1.png").arg(theme));
+      view->verticalScrollBar()->setValue(0);
+    }
+  }
+
+  // ---- a wide window: three bays, and the Atlas statue at the end of the bottom shelf ----
+  win.setThemeId(QStringLiteral("light"));
+  win.libraryWidget()->setViewMode(LibraryWidget::ViewMode::Shelf);
+  win.resize(1920, 940);
+  QTest::qWait(400);
+  for (const QString& theme : {QStringLiteral("light"), QStringLiteral("dark")}) {
+    win.setThemeId(theme);
+    QTest::qWait(250);
+    view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum());
+    QTest::qWait(200);
+    std::printf("wide: %d bays, prop at %d,%d\n", view->bayCount(), view->propRect().x(), view->propRect().y());
+    save(win.grab(), QStringLiteral("shelf-wide-atlas-%1.png").arg(theme));
+    view->verticalScrollBar()->setValue(0);
+    QTest::qWait(150);
+    save(win.grab(), QStringLiteral("shelf-wide-top-%1.png").arg(theme));
   }
   return 0;
 }

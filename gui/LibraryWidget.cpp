@@ -286,9 +286,14 @@ QAbstractItemView* LibraryWidget::currentView() const {
 
 void LibraryWidget::setThemeId(const QString& themeId) { spines_->setThemeId(themeId); }
 
+void LibraryWidget::setShelfProps(bool on) { spines_->setPropsEnabled(on); }
+
+bool LibraryWidget::shelfProps() const { return spines_->propsEnabled(); }
+
 void LibraryWidget::setViewMode(ViewMode mode) {
   mode_ = mode;
   viewStack_->setCurrentWidget(currentView());
+  updateShelfAndEmptyState();
 }
 
 void LibraryWidget::setSearchText(const QString& text) {
@@ -349,7 +354,10 @@ void LibraryWidget::updateShelfAndEmptyState() {
   const bool onAll = kind == SidebarTree::AllBooks;
   shelfBox_->setVisible(onAll && model_->search().trimmed().isEmpty() && shelfModel_->bookCount() > 0);
 
-  if (model_->bookCount() == 0) {
+  // An empty library on the Shelf shows the empty wall itself ("No books yet", with the Atlas statue).
+  const bool emptyShelf = mode_ == ViewMode::Shelf && onAll && model_->bookCount() == 0 && library_->bookCount() == 0 &&
+                          model_->search().trimmed().isEmpty();
+  if (model_->bookCount() == 0 && !emptyShelf) {
     QString text;
     if (!model_->search().trimmed().isEmpty()) {
       text = tr("No books match “%1”.").arg(model_->search().trimmed());

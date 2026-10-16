@@ -63,6 +63,9 @@ class LibraryWidget : public QWidget {
   QTableView* tableView() { return table_; }
   QListView* shelfView() { return shelf_; }  // the "Continue reading" strip
   SpineShelfView* spineShelfView() { return spines_; }  // the Shelf view mode
+  // The Atlas statue on the Shelf (Settings: library props).
+  void setShelfProps(bool on);
+  bool shelfProps() const;
   // The view of the current mode.
   QAbstractItemView* currentView() const;
   // Theme of the shelf view's wood and spines ("light", "sepia", "dark", "zterminal").
