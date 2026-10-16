@@ -43,12 +43,23 @@ if(ZREADER_HAVE_WIDGETS)
   zreader_set_warnings(tst_shelf)
   add_test(NAME tst_shelf COMMAND tst_shelf)
   set_tests_properties(tst_shelf PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+  # The page turn: tokens, easing, curl geometry, painter output, overlay animation and drag release.
+  add_executable(tst_pageturn tst_pageturn.cpp)
+  target_link_libraries(tst_pageturn PRIVATE zreader_gui Qt6::Test)
+  zreader_set_warnings(tst_pageturn)
+  add_test(NAME tst_pageturn COMMAND tst_pageturn)
+  set_tests_properties(tst_pageturn PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
   # Library page, models, background service, watch-folder dialog (needs the test fixtures).
   add_executable(tst_gui_library tst_gui_library.cpp)
   target_link_libraries(tst_gui_library PRIVATE zreader_gui zreader_testutil Qt6::Test)
   zreader_set_warnings(tst_gui_library)
   add_test(NAME tst_gui_library COMMAND tst_gui_library)
   set_tests_properties(tst_gui_library PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # Renders curl contact sheets of made-up pages in every theme (manual tool, not a test).
+  add_executable(pageturn_strip pageturn_strip.cpp)
+  target_link_libraries(pageturn_strip PRIVATE zreader_gui)
+  zreader_set_warnings(pageturn_strip)
 
   # Renders a PNG strip of spinner frames (manual tool, not a test).
   add_executable(spinner_strip spinner_strip.cpp)
