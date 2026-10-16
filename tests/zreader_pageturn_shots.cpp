@@ -180,6 +180,46 @@ int main(int argc, char** argv) {
     reader->turnOverlay()->abort();
   }
 
+  // A turn across a chapter edge, caught part-way: the real flow (picture of the last page, the next chapter loads,
+  // picture of its first page, then the curl), sampled while the overlay plays. Slow speed so there is time to look.
+  for (const char* theme : {"light", "dark"}) {
+    configure(2, QString::fromLatin1(theme), QStringLiteral("curl"));
+    ReaderSettings sl = reader->settings();
+    sl.turnSpeed = QStringLiteral("slow");
+    reader->setSettings(sl);
+    QTest::qWait(700);
+    QSignalSpy l3(reader.get(), &ReaderWidget::chapterLoaded);
+    reader->jumpTo(reader->book()->spine().at(chapter).href, 0);
+    l3.wait(20000);
+    QTest::qWait(900);
+    const int pages = pageState().value(QStringLiteral("pages")).toInt();
+    gotoPage(pages - 1);
+    QTest::qWait(500);
+    QSignalSpy l4(reader.get(), &ReaderWidget::chapterLoaded);
+    reader->turnPage(+1);
+    QElapsedTimer t;
+    t.start();
+    bool saved = false;
+    while (t.elapsed() < 15000 && !saved) {
+      QTest::qWait(8);
+      if (reader->turnOverlay()->state() == PageTurnOverlay::State::Playing && reader->turnOverlay()->progress() >= 0.4) {
+        const double at = reader->turnOverlay()->progress();
+        save(reader->grab(), QStringLiteral("pageturn-chapter-edge-curl-%1-spread-%2.png").arg(QString::fromLatin1(theme)).arg(int(at * 100)));
+        saved = true;
+      }
+    }
+    if (!saved) {
+      std::printf("chapter-edge shot missed (%s)\n", theme);
+    }
+    QTest::qWait(1200);
+  }
+  {
+    ReaderSettings sl = reader->settings();
+    sl.turnSpeed = QStringLiteral("normal");
+    reader->setSettings(sl);
+    QTest::qWait(500);
+  }
+
   // The preferences: the Reading controls with the page-turn rows (light and zterminal).
   for (const char* theme : {"light", "zterminal"}) {
     ReaderSettings s;

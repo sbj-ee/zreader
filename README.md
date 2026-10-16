@@ -86,6 +86,12 @@ at Slow, Normal or Fast.
   and forward buttons, View ▸ Reading Mode ▸ Next / Previous Page, a click in the outer 12 % of the page on either side,
   or a **drag** from there: the page follows the pointer; let go past 35 % and it completes, otherwise it snaps back in
   200 ms. A second turn during one finishes it at once.
+- **Chapter edges**: the last page of a chapter turns into the next chapter, and the first page back into the
+  previous one (on its last page), with the same style, speed and reduced-motion rules. The page you leave is
+  pictured at once; the new chapter loads (and MathJax settles, if it has math); then the turn plays onto its first
+  (or last) page. A slow load never costs you input: after 2.5 s the picture is dropped and the chapter simply
+  arrives, and keys pressed while it loads (up to four) are applied once it is there. At the very first or last page
+  of the book nothing animates. Position, bookmarks, highlights and sub/superscripts are exactly as without the turn.
 - **Reduced motion** (Preferences ▸ Reading, or `ZREADER_REDUCE_MOTION=1`) replaces every style with a 150 ms
   cross-fade: no curl, no slide.
 - Each theme has its own paper, curl-back and shadow colours, all in `PageTurnTokens` (`gui/StyleTokens.cpp`).

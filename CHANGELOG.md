@@ -13,6 +13,12 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt`.
   snaps back in 200 ms), the mouse's back/forward buttons and View ▸ Reading Mode ▸ Next / Previous Page. Reduced
   motion (Preferences, or `ZREADER_REDUCE_MOTION=1`) is a 150 ms cross-fade with no curl. Light, sepia, dark and
   zterminal each have their own paper, curl-back and shading colours (`PageTurnTokens` in `gui/StyleTokens.cpp`).
+- **Page turns across chapter edges** are animated like in-chapter turns (same style, speed and reduced-motion
+  rules): the outgoing page is pictured, the next or previous chapter loads (previous opens on its last page, MathJax
+  settles first), and the turn plays onto the new page. A chapter that is slow to load drops the picture after 2.5 s
+  and just arrives; presses made meanwhile (up to four) are applied afterwards, and a quick second turn still
+  finishes the first. The first and last ends of the book do not animate. Saved position, bookmarks, highlights,
+  sub/superscripts and MathJax are unaffected.
 - `tst_pageturn`, `tst_pageturn_reader`, `pageturn_strip` and `zreader_pageturn_shots`.
 - **Shelf view**: a third library view (View ▸ Shelf, Ctrl+3, toolbar button, remembered) showing books as spines on
   wooden shelf rows. Spine width follows the book's length, height and colour are fixed per book, titles run down the
@@ -23,6 +29,7 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt`.
 - `zreader_shelf_shots`, a screenshot tool for the Shelf view.
 
 ### Fixed
+- A page-turn answer that arrived after a jump to another chapter could advance one chapter too far; it is now ignored.
 - `-Wshadow` warning in `ReaderTheme::highlight`.
 
 ## Earlier work (merged before the changelog was started)
