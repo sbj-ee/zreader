@@ -16,6 +16,8 @@ class QTableView;
 
 namespace zreader {
 
+class SpineShelfView;
+
 // The sidebar: All Books, Continue Reading and the collections (tags/shelves).
 // Accepts books dragged from the views onto a collection.
 class SidebarTree : public QTreeWidget {
@@ -41,7 +43,7 @@ class SidebarTree : public QTreeWidget {
 class LibraryWidget : public QWidget {
   Q_OBJECT
  public:
-  enum class ViewMode { Grid, List };
+  enum class ViewMode { Grid, List, Shelf };  // Shelf: books as spines on wooden shelf rows
 
   explicit LibraryWidget(Library* library, QWidget* parent = nullptr);
 
@@ -59,7 +61,15 @@ class LibraryWidget : public QWidget {
   BookListModel* shelfModel() { return shelfModel_; }
   QListView* gridView() { return grid_; }
   QTableView* tableView() { return table_; }
-  QListView* shelfView() { return shelf_; }
+  QListView* shelfView() { return shelf_; }  // the "Continue reading" strip
+  SpineShelfView* spineShelfView() { return spines_; }  // the Shelf view mode
+  // The Atlas statue on the Shelf (Settings: library props).
+  void setShelfProps(bool on);
+  bool shelfProps() const;
+  // The view of the current mode.
+  QAbstractItemView* currentView() const;
+  // Theme of the shelf view's wood and spines ("light", "sepia", "dark", "zterminal").
+  void setThemeId(const QString& themeId);
   SidebarTree* sidebar() { return sidebar_; }
   QList<qint64> selectedBookIds() const;
   qint64 currentBookId() const;
@@ -116,6 +126,7 @@ class LibraryWidget : public QWidget {
   QStackedWidget* viewStack_;
   QListView* grid_;
   QTableView* table_;
+  SpineShelfView* spines_;
   QLabel* emptyLabel_;
   QStackedWidget* contentStack_;
   ViewMode mode_ = ViewMode::Grid;

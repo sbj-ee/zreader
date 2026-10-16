@@ -26,7 +26,7 @@ namespace {
 const char kBookCols[] =
     "b.id, b.uuid, b.content_hash, b.file_path, b.title, b.sort_title, b.author, b.sort_author, "
     "b.language, b.publisher, b.description, b.identifier, b.cover_generated, b.size, b.added_at, "
-    "b.last_opened_at, b.source_id, b.missing, b.series, b.sort_series, b.series_index, b.edited, b.cover_custom";
+    "b.last_opened_at, b.source_id, b.missing, b.series, b.sort_series, b.series_index, b.edited, b.cover_custom, b.word_count";
 
 BookRecord rowToBook(const QSqlQuery& q) {
   BookRecord b;
@@ -63,6 +63,7 @@ BookRecord rowToBook(const QSqlQuery& q) {
   }
   b.edited = q.value(i++).toInt() != 0;
   b.coverCustom = q.value(i++).toInt() != 0;
+  b.wordCount = q.value(i++).toLongLong();
   return b;
 }
 
@@ -115,12 +116,18 @@ struct ChunkRow {
 };
 
 // The searchable text of a book, in paragraph-sized chunks (the same extraction the reader uses for offsets).
-QList<ChunkRow> chunkRowsFor(const EpubBook& epub) {
+QList<ChunkRow> chunkRowsFor(const EpubBook& epub, qint64* words = nullptr) {
   QList<ChunkRow> rows;
+  if (words) {
+    *words = 0;
+  }
   for (int i = 0; i < epub.spine().size(); ++i) {
     const QString text = epub.chapterText(i);
     if (text.isEmpty()) {
       continue;
+    }
+    if (words) {
+      *words += countWords(text);
     }
     for (const TextChunk& c : chunkText(text)) {
       rows.append({epub.spine().at(i).href, i, c});
@@ -445,7 +452,8 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
     coverGenerated = true;
   }
 
-  const QList<ChunkRow> rows = chunkRowsFor(*epub);
+  qint64 wordCount = 0;
+  const QList<ChunkRow> rows = chunkRowsFor(*epub, &wordCount);
   epub.reset();  // release the zip handle before renaming the file
 
   // 4. Move the copy into place.
@@ -470,7 +478,7 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   q.prepare(QStringLiteral(
       "INSERT INTO books (uuid, content_hash, file_path, title, sort_title, author, sort_author, "
       " language, publisher, description, identifier, cover_blob, cover_generated, size, added_at, "
-      " source_id, missing, series, sort_series, series_index) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)"));
+      " source_id, missing, series, sort_series, series_index, word_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)"));
   q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
   q.addBindValue(hex);
   q.addBindValue(dest);
@@ -490,6 +498,7 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   q.addBindValue(txt(meta.series));
   q.addBindValue(txt(meta.series.isEmpty() ? QString() : sortKeyForTitle(meta.series)));
   q.addBindValue(meta.seriesIndex ? QVariant(*meta.seriesIndex) : QVariant(QMetaType(QMetaType::Double)));
+  q.addBindValue(std::max<qint64>(wordCount, 1));  // 0 would mean "not measured"
   if (!q.exec()) {
     const QString why = q.lastError().text();
     QFile::remove(dest);
@@ -601,6 +610,67 @@ int Library::removeMissingBooks() {
   return removed;
 }
 
+bool Library::setWordCount(qint64 bookId, qint64 words) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE books SET word_count = ? WHERE id = ?"));
+  q.addBindValue(std::max<qint64>(words, 0));
+  q.addBindValue(bookId);
+  return q.exec();
+}
+
+int Library::booksWithoutWordCount() const {
+  QSqlQuery q(db());
+  if (q.exec(QStringLiteral("SELECT COUNT(*) FROM books WHERE word_count = 0")) && q.next()) {
+    return q.value(0).toInt();
+  }
+  return 0;
+}
+
+int Library::backfillWordCounts(int limit, const std::function<bool(int, int)>& progress) {
+  if (!isOpen()) {
+    return 0;
+  }
+  struct Todo {
+    qint64 id;
+    QString path;
+  };
+  QList<Todo> todo;
+  {
+    QSqlQuery q(db());
+    if (q.exec(QStringLiteral("SELECT id, file_path FROM books WHERE word_count = 0 ORDER BY id"))) {
+      while (q.next()) {
+        todo.append({q.value(0).toLongLong(), q.value(1).toString()});
+      }
+    }
+  }
+  int done = 0;
+  int tried = 0;
+  for (const Todo& t : std::as_const(todo)) {
+    if (limit >= 0 && done >= limit) {
+      break;
+    }
+    if (progress && !progress(tried, int(todo.size()))) {
+      break;
+    }
+    ++tried;
+    if (!QFileInfo::exists(t.path)) {
+      continue;
+    }
+    auto epub = EpubBook::open(t.path);
+    if (!epub) {
+      continue;
+    }
+    qint64 words = 0;
+    for (int i = 0; i < epub->spine().size(); ++i) {
+      words += countWords(epub->chapterText(i));
+    }
+    if (setWordCount(t.id, std::max<qint64>(words, 1))) {  // 0 would mean "not measured"
+      ++done;
+    }
+  }
+  return done;
+}
+
 int Library::rebuildSearchIndex(const IndexProgress& progress) {
   if (!isOpen()) {
     fail(QStringLiteral("library is not open"));
@@ -613,10 +683,11 @@ int Library::rebuildSearchIndex(const IndexProgress& progress) {
       progress(done, int(books.size()), b.title);
     }
     QList<ChunkRow> rows;
+    qint64 words = 0;
     const bool haveFile = QFileInfo::exists(b.filePath);
     if (haveFile) {
       if (auto epub = EpubBook::open(b.filePath)) {
-        rows = chunkRowsFor(*epub);
+        rows = chunkRowsFor(*epub, &words);
       }
     }
     Tx tx(db());
@@ -638,6 +709,9 @@ int Library::rebuildSearchIndex(const IndexProgress& progress) {
         fail(err);
       }
       return -1;
+    }
+    if (words > 0) {
+      setWordCount(b.id, words);
     }
     if (!tx.commit()) {
       fail(db().lastError().text());

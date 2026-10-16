@@ -40,7 +40,17 @@ Stored as the spine item's href plus a character offset into that chapter's text
 - watch_folders: id, path, recursive, enabled, last_scan, require_mount.
 - books_fts: FTS5 over title and author for the library search box.
 - book_text_fts: FTS5 of chapter text per book (book_id, spine_href, text), built at import. It powers in-book search, which lists hits with snippets across chapters; jumping to a hit highlights it with the web view's findText.
+- books.word_count (schema 4): words in the book, counted from the chapter text at import (and by a one-off background backfill for older books); 0 = not measured. It only sets a spine's thickness in the Shelf view.
 - schema_version table; later changes go through migrations.
+
+## Shelf view
+A third library view beside the cover grid and the list (`gui/ShelfView.*`), in the "Long Room" style of the Designer's v2 spec. It is a `QAbstractItemView` over the same `BookListModel`, so selection, current item, keyboard navigation, activation, drag and the context menu are the shared ones. It draws, never creates widgets. Layers, bottom to top: the wall (one cached pixmap per bay stack: back panels, inner shadows, boards, uprights), the spines of the visible shelves only (a bounded `QCache`, 900, of per-book pixmaps including their contact shadows), the Atlas, the amber top light, the row letters, the hovered book, the empty-state text and the vignette. The wall, light and vignette are cached by (width, stack height, dpr); the hover pull-out is the only per-frame work.
+- `gui/ShelfLayout.*` is the widget-free arithmetic (spine width, height step, palette sequence, wear, wall geometry, the shelf flow with leaning and the prop's room, row letters, keyboard movement), unit-tested without a display.
+- `gui/StyleTokens.*` holds every colour and dimension per theme, from the spec (section 1 for the Library base, section 3 for the overrides). Nothing in the painting code is a literal.
+- **Wall.** `wallGeometry` takes as many bays (at most four) as fit at 480 px each plus 28 px uprights, widens the bays to share the rest (at most 560; the wall is then centred), and picks 4–6 shelves per bay stack and a shelf height of 120–150 px, in steps of 10, so that a stack fills the window height (the steps keep a window drag from invalidating every spine pixmap). A "line" is one shelf across all bays; books flow along a line bay by bay, then drop to the next line. A stack of lines is lettered from the bottom up (a is the lowest shelf of the first stack), and the letters continue through the stacks.
+- **Spines.** Width = 14 + pages / 25 (14–38), pages = words / 300; one of five height steps (70–100 % of the opening above the board less a 6 px headroom) from a hash of the id; colour from the ten-colour palette by hash, with no three in a row; `wearFor(id)` is a pure function of the id (ridges, patch, label panel, band counts, grain seed). A shelf with room at its end leans its last book 5–7° one shelf in three (hit-testing inverts the tilt about the bottom-left pivot). Series stay together at the place the series first appears, in number order.
+- **Atlas.** Vector-drawn (no image asset) at the size the layout gives it: 92 × 132 px, smaller on a short shelf. `layoutSpines` reserves its room (a second flow pass keeps books out of it), only for a wall of three or more bays or no books at all, never in zterminal, and never when the setting is off.
+- Spec notes and deviations: see the PR description (the ladder is dropped per the Atlas note; bay plates are not drawn; the prop is about 132 px, not 140, so it fits a 150 px row; row letters run through all stacks so each shelf has a unique mark).
 
 ## Import
 - Importing copies the ePub into the managed library folder, deduplicated by hash, so books from a NAS still open when the NAS is offline.
@@ -48,7 +58,7 @@ Stored as the spine item's href plus a character offset into that chapter's text
 - Watch folders: QFileSystemWatcher is unreliable on NFS, so use a periodic scan (mtime and size) every few minutes, plus inotify for local paths, with an optional require-mount check. Read-only against the NAS: it never writes there.
 
 ## v1 scope
-In: import (drag and drop, file picker, watch folders); cover grid and list views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font (family picker and size), theme and paged-reading controls; in-book search; keyboard navigation; the infinity-symbol busy indicator for import, indexing and loading a book.
+In: import (drag and drop, file picker, watch folders); cover grid, list and shelf views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font (family picker and size), theme and paged-reading controls; in-book search; keyboard navigation; the infinity-symbol busy indicator for import, indexing and loading a book.
 
 Out of v1: annotations and highlights, dictionary lookup, cloud sync and telemetry (never), DRM (never), format conversion, an OPDS server.
 

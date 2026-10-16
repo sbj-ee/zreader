@@ -40,7 +40,7 @@ the rest run on the offscreen platform.
   Quit (Ctrl+Q).
 - **Library**: Edit Metadata… (Ctrl+E), Reset to Book's Own Metadata…, Rescan Watch Folders Now (Ctrl+R), Rebuild Search
   Index, Remove Missing Books…, Show Library Folder, Library Statistics….
-- **View**: Cover Grid / List (Ctrl+1 / Ctrl+2), Sort By, Reading Mode (continuous, paged, two pages), Theme, Zoom
+- **View**: Cover Grid / List / Shelf (Ctrl+1 / Ctrl+2 / Ctrl+3), Sort By, Reading Mode (continuous, paged, two pages), Theme, Zoom
   (Ctrl+= / Ctrl+- / Ctrl+0), Appearance…. **Reader**: the reading actions. **Help**: About, Keyboard Shortcuts…,
   About Qt. There is no "Check for Updates": zreader never touches the network.
 - Right-click a book (Open, Show File in Folder, Edit Metadata…, Add to collection, Remove…) or a tag / shelf in the sidebar.
@@ -49,6 +49,38 @@ the rest run on the offscreen platform.
   apply at once and are kept in the settings file (`~/.config/sbj-ee/` on Linux). The library location is shown but
   fixed for now (start with `--data-dir` to use another), and books are always copied into the library on import.
 - On macOS the menu bar is the native one and About / Preferences / Quit sit in the application menu.
+
+## Shelf view
+
+View ▸ **Shelf** (Ctrl+3, or the toolbar button) shows the library as a wall of dark mahogany bays, in the "Long Room"
+style, next to the cover grid and the list. The choice is remembered.
+
+- **The wall.** Bays 480–560 px wide (two to four across, by window width, sharing 28 px uprights), each with 4–6
+  shelves of 120–150 px that share the window's height. A gold row letter on each bay's left upright marks every
+  shelf, **a** at the bottom of a stack and going up (a–n, then aa, ab…); **click a letter to jump to that shelf**.
+- **Spines.** Tightly packed (0–1 px apart), 14–38 px wide by length (14 + pages / 25; a page is 300 words), in five
+  height steps (70–100 % of the shelf), at most one leaning book on a shelf with room. Colour is one of ten leather
+  tones chosen from the book's id (never three of one colour in a row); wear is seeded from the id too: rubbed ends,
+  2–4 raised bands, grain, a rubbed patch on about one book in three. Thin gold bands, a gold small-caps title running
+  down the spine (and the author under it on a wide spine), a dark label panel behind it on about 40 % of books, and a
+  series number at the top.
+- **Progress.** A 3 px gold bar at the foot (none for a book you have not started, a track and a fill while you read it,
+  a full bar plus a 4 px gold band at the top once finished).
+- **Light.** A warm amber light falls on each bay from above, with a soft vignette at the edges of the view.
+- **Hover** pulls a book 8 px toward you (slightly larger, brighter) and shows a card with its title, author and
+  percent read. Click, Ctrl/Shift-click, double-click or Enter (open), arrow keys / Home / End / PgUp / PgDn, drag to a
+  collection and the right-click menu work exactly as in the other two views.
+- **Props.** View ▸ **Shelf Props** (on by default) lets a dark bronze statue of Atlas, kneeling with the globe on his
+  shoulders, stand at the far left of the bottom shelf: on a wall of three or more bays, and on an empty library
+  ("No books yet"). At most one, never over a book, and none in zterminal.
+- The wall and spines follow the theme: light (daylit mahogany), sepia, dark; zterminal gets flat dark slabs with
+  green outlines, monospace titles, and no wood, leather, gold, amber or props (green is zterminal's alone). Every
+  colour and size is in one place, `gui/StyleTokens.cpp`.
+- It stays quick with thousands of books: only the visible shelves are painted, from a bounded cache of spine pixmaps
+  (5,000 books: first screen about 30 ms, scrolling about 8 ms a frame). Lengths come from a word count taken at
+  import; books imported earlier are measured once in the background the first time the Shelf is shown.
+- Screenshots: `zreader_shelf_shots OUTDIR [--real FILE]...` (a manual tool, run under a headless display; temporary
+  library only).
 
 ## Editing metadata
 

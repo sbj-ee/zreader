@@ -221,6 +221,36 @@ class TstSchema : public QObject {
     QCOMPARE(q.value(0).toInt(), 0);
   }
 
+  void upgradeFromV3AddsWordCountWithoutTouchingBooks() {
+    Conn c(dir_.filePath(QStringLiteral("v3.db")), QStringLiteral("v3"));
+    QVERIFY(c.db().open());
+    const QList<Migration> all = libraryMigrations();
+    QVERIFY(all.size() >= 4);
+    QString err;
+    QVERIFY2(migrateSchema(c.db(), all.mid(0, 3), &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), 3);
+    QSqlQuery q(c.db());
+    QVERIFY(!q.exec(QStringLiteral("SELECT word_count FROM books")));  // not there yet
+    QVERIFY2(q.exec(QStringLiteral(
+                 "INSERT INTO books (id, uuid, content_hash, file_path, title, sort_title, author, sort_author, added_at, size) "
+                 "VALUES (9, 'u-9', 'h-9', '/x/n.epub', 'Nine', 'nine', 'An Author', 'author, an', 1000, 4242)")),
+             qPrintable(q.lastError().text()));
+    QVERIFY2(migrateSchema(c.db(), all, &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), latestSchemaVersion());
+    QVERIFY(latestSchemaVersion() >= 4);
+    QVERIFY2(q.exec(QStringLiteral("SELECT word_count, title, size FROM books WHERE id = 9")), qPrintable(q.lastError().text()));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toLongLong(), qint64(0));  // "not measured yet"
+    QCOMPARE(q.value(1).toString(), QStringLiteral("Nine"));
+    QCOMPARE(q.value(2).toLongLong(), qint64(4242));
+    // a fresh database has the column too, defaulting to 0
+    Conn f(dir_.filePath(QStringLiteral("v4fresh.db")), QStringLiteral("v4fresh"));
+    QVERIFY(f.db().open());
+    QVERIFY(migrateSchema(f.db(), all, &err));
+    QSqlQuery q2(f.db());
+    QVERIFY(q2.exec(QStringLiteral("SELECT word_count FROM books")));
+  }
+
   void migrationVersionsAreContiguous() {
     int expect = 1;
     for (const Migration& m : libraryMigrations()) {

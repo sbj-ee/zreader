@@ -143,6 +143,9 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   connect(&searchTimer_, &QTimer::timeout, this, [this] { libraryWidget_->setSearchText(searchBox_->text()); });
 
   loadSettings();
+  if (libraryWidget_->viewMode() == LibraryWidget::ViewMode::Shelf) {
+    measureBooksForShelf();
+  }
   showPage(false);
   updateCountLabel();
   updateWindowTitle();
@@ -248,11 +251,27 @@ void MainWindow::buildMenus() {
   listAction_ = view->addAction(tr("&List"));
   listAction_->setCheckable(true);
   listAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_2));
+  shelfAction_ = view->addAction(tr("&Shelf"));
+  shelfAction_->setCheckable(true);
+  shelfAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_3));
+  shelfAction_->setToolTip(tr("Shelf: books as spines on wooden shelves"));
   viewGroup_->addAction(gridAction_);
   viewGroup_->addAction(listAction_);
+  viewGroup_->addAction(shelfAction_);
   gridAction_->setChecked(true);
   connect(gridAction_, &QAction::triggered, this, [this] { setViewMode(LibraryWidget::ViewMode::Grid); });
   connect(listAction_, &QAction::triggered, this, [this] { setViewMode(LibraryWidget::ViewMode::List); });
+  connect(shelfAction_, &QAction::triggered, this, [this] { setViewMode(LibraryWidget::ViewMode::Shelf); });
+  shelfPropsAction_ = view->addAction(tr("Shelf &Props"));
+  shelfPropsAction_->setCheckable(true);
+  shelfPropsAction_->setChecked(true);
+  shelfPropsAction_->setToolTip(tr("Show the bronze Atlas statue on a wide Shelf, and on an empty one"));
+  connect(shelfPropsAction_, &QAction::toggled, this, [this](bool on) {
+    libraryWidget_->setShelfProps(on);
+    if (settings_) {
+      settings_->setValue(QStringLiteral("ui/shelfProps"), on);
+    }
+  });
 
   QMenu* sortMenu = view->addMenu(tr("&Sort By"));
   sortMenu->setObjectName(QStringLiteral("sortMenu"));
@@ -409,6 +428,7 @@ void MainWindow::buildToolbars() {
   libraryToolbar_->addSeparator();
   libraryToolbar_->addAction(gridAction_);
   libraryToolbar_->addAction(listAction_);
+  libraryToolbar_->addAction(shelfAction_);
 
   findLibraryAction_ = new QAction(tr("Find in library"), this);
   findLibraryAction_->setShortcut(QKeySequence::Find);
@@ -500,6 +520,8 @@ void MainWindow::showPage(bool readerPage) {
   importAction_->setEnabled(true);
   gridAction_->setEnabled(!readerPage);
   listAction_->setEnabled(!readerPage);
+  shelfAction_->setEnabled(!readerPage);
+  shelfPropsAction_->setEnabled(!readerPage);
   findLibraryAction_->setEnabled(!readerPage);
   editMetadataAction_->setEnabled(!readerPage);
   sortGroup_->setEnabled(!readerPage);
@@ -536,11 +558,45 @@ void MainWindow::showLibrary() {
   updateCountLabel();
 }
 
+QAction* MainWindow::actionForViewMode(LibraryWidget::ViewMode mode) const {
+  switch (mode) {
+    case LibraryWidget::ViewMode::List:
+      return listAction_;
+    case LibraryWidget::ViewMode::Shelf:
+      return shelfAction_;
+    case LibraryWidget::ViewMode::Grid:
+      break;
+  }
+  return gridAction_;
+}
+
+QString MainWindow::viewModeKey(LibraryWidget::ViewMode mode) {
+  switch (mode) {
+    case LibraryWidget::ViewMode::List:
+      return QStringLiteral("list");
+    case LibraryWidget::ViewMode::Shelf:
+      return QStringLiteral("shelf");
+    case LibraryWidget::ViewMode::Grid:
+      break;
+  }
+  return QStringLiteral("grid");
+}
+
+void MainWindow::measureBooksForShelf() {
+  // Books imported before schema 4 have no word count: measure them once, in the background.
+  if (!wordCountsRequested_ && service_ && library_.isOpen() && library_.booksWithoutWordCount() > 0) {
+    wordCountsRequested_ = true;
+    service_->backfillWordCounts();
+  }
+}
+
 void MainWindow::setViewMode(LibraryWidget::ViewMode mode) {
   libraryWidget_->setViewMode(mode);
-  (mode == LibraryWidget::ViewMode::Grid ? gridAction_ : listAction_)->setChecked(true);
-  settings_->setValue(QStringLiteral("ui/viewMode"), mode == LibraryWidget::ViewMode::Grid ? QStringLiteral("grid")
-                                                                                          : QStringLiteral("list"));
+  if (mode == LibraryWidget::ViewMode::Shelf) {
+    measureBooksForShelf();
+  }
+  actionForViewMode(mode)->setChecked(true);
+  settings_->setValue(QStringLiteral("ui/viewMode"), viewModeKey(mode));
 }
 
 void MainWindow::setThemeId(const QString& id) {
@@ -557,6 +613,7 @@ void MainWindow::applyReaderSettings(const ReaderSettings& settings) {
   qApp->setPalette(paletteForTheme(theme));
   qApp->setStyleSheet(styleSheetForTheme(theme));
   spinner_->setTheme(theme.spinner);
+  libraryWidget_->setThemeId(theme.id);
   for (QAction* a : themeGroup_->actions()) {
     a->setChecked(a->data().toString() == theme.id);
   }
@@ -613,9 +670,13 @@ void MainWindow::loadSettings() {
   shortcuts_.load(*settings_);
   restoreGeometry(settings_->value(QStringLiteral("window/geometry")).toByteArray());
   restoreState(settings_->value(QStringLiteral("window/state")).toByteArray());
-  const bool list = settings_->value(QStringLiteral("ui/viewMode")).toString() == QLatin1String("list");
-  libraryWidget_->setViewMode(list ? LibraryWidget::ViewMode::List : LibraryWidget::ViewMode::Grid);
-  (list ? listAction_ : gridAction_)->setChecked(true);
+  const QString savedMode = settings_->value(QStringLiteral("ui/viewMode")).toString();
+  const auto mode = savedMode == QLatin1String("list")    ? LibraryWidget::ViewMode::List
+                    : savedMode == QLatin1String("shelf") ? LibraryWidget::ViewMode::Shelf
+                                                          : LibraryWidget::ViewMode::Grid;
+  libraryWidget_->setViewMode(mode);
+  actionForViewMode(mode)->setChecked(true);
+  shelfPropsAction_->setChecked(settings_->value(QStringLiteral("ui/shelfProps"), true).toBool());
   const int field = settings_->value(QStringLiteral("ui/sortField"), int(SortField::Title)).toInt();
   sortOrder_ = static_cast<Qt::SortOrder>(settings_->value(QStringLiteral("ui/sortOrder"), int(Qt::AscendingOrder)).toInt());
   {
@@ -630,9 +691,7 @@ void MainWindow::loadSettings() {
 void MainWindow::saveSettings() {
   settings_->setValue(QStringLiteral("window/geometry"), saveGeometry());
   settings_->setValue(QStringLiteral("window/state"), saveState());
-  settings_->setValue(QStringLiteral("ui/viewMode"),
-                      libraryWidget_->viewMode() == LibraryWidget::ViewMode::Grid ? QStringLiteral("grid")
-                                                                                  : QStringLiteral("list"));
+  settings_->setValue(QStringLiteral("ui/viewMode"), viewModeKey(libraryWidget_->viewMode()));
   readerSettings_.save(*settings_);
   settings_->sync();
 }
@@ -951,6 +1010,7 @@ void MainWindow::registerShortcuts() {
   shortcuts_.add(findLibraryAction_, QStringLiteral("library.find"), L);
   shortcuts_.add(gridAction_, QStringLiteral("view.grid"), L);
   shortcuts_.add(listAction_, QStringLiteral("view.list"), L);
+  shortcuts_.add(shelfAction_, QStringLiteral("view.shelf"), L);
   shortcuts_.add(continuousAction_, QStringLiteral("view.continuous"), G);
   shortcuts_.add(pagedAction_, QStringLiteral("view.paged"), G);
   shortcuts_.add(twoPageAction_, QStringLiteral("view.twoPages"), G);

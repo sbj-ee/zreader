@@ -11,6 +11,7 @@
 #include "ReaderWidget.hpp"
 #include "BookListModel.hpp"
 #include "Shortcuts.hpp"
+#include "ShelfView.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -31,6 +32,7 @@
 #include <QStatusBar>
 #include <QHeaderView>
 #include <QTableView>
+#include <QToolBar>
 #include <QTreeWidget>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -113,7 +115,7 @@ class TstMenus : public QObject {
              (QStringList{"Edit Metadata…", "Reset to Book's Own Metadata…", "Bookmarks and Notes…", "Rescan Watch Folders Now",
                           "Rebuild Search Index", "Remove Missing Books…", "Show Library Folder", "Library Statistics…"}));
     const QStringList view = texts(win.menu("viewMenu"));
-    QVERIFY(view.contains("Cover Grid") && view.contains("List") && view.contains("Sort By") &&
+    QVERIFY(view.contains("Cover Grid") && view.contains("List") && view.contains("Shelf") && view.contains("Sort By") &&
             view.contains("Reading Mode") && view.contains("Theme") && view.contains("Zoom") && view.contains("Appearance…"));
     QCOMPARE(texts(win.menu("sortMenu")),
              (QStringList{"Title", "Author", "Series", "Date Added", "Last Opened", "Ascending", "Descending"}));
@@ -243,10 +245,94 @@ class TstMenus : public QObject {
     QCOMPARE(win.readerSettings().fontSize, ReaderSettings().fontSize);
     // The library-only actions are off while reading.
     QVERIFY(!win.gridAction()->isEnabled());
+    QVERIFY(!win.shelfAction()->isEnabled());
     QVERIFY(!win.sortAction(SortField::Title)->isEnabled());
     win.showLibrary();
     QVERIFY(win.gridAction()->isEnabled());
+    QVERIFY(win.shelfAction()->isEnabled());
     QVERIFY(win.sortAction(SortField::Title)->isEnabled());
+  }
+
+  // "Shelf Props" (the Atlas statue): a checkable View entry, on by default, remembered, passed to the Shelf.
+  void shelfPropsSettingIsRememberedAndReachesTheShelf() {
+    const QString d = useData(QStringLiteral("shelfprops"));
+    {
+      MainWindow win(optionsFor(d));
+      win.show();
+      QVERIFY(win.menu("viewMenu")->actions().contains(win.shelfPropsAction()));
+      QVERIFY(win.shelfPropsAction()->isCheckable());
+      QVERIFY(win.shelfPropsAction()->isChecked());  // on by default
+      QVERIFY(win.libraryWidget()->shelfProps());
+      win.shelfPropsAction()->setChecked(false);
+      QVERIFY(!win.libraryWidget()->shelfProps());
+      QVERIFY(!win.libraryWidget()->spineShelfView()->propsEnabled());
+    }
+    {
+      MainWindow again(optionsFor(d));
+      QVERIFY(!again.shelfPropsAction()->isChecked());  // remembered
+      QVERIFY(!again.libraryWidget()->shelfProps());
+      again.shelfPropsAction()->setChecked(true);
+      QVERIFY(again.libraryWidget()->spineShelfView()->propsEnabled());
+    }
+  }
+
+  // The Shelf view: a View menu entry, a toolbar button, Ctrl+3, and it is remembered.
+  void shelfViewMenuToolbarShortcutAndPersistence() {
+    const QString d = useData(QStringLiteral("shelfmenu"));
+    {
+      MainWindow win(optionsFor(d));
+      win.show();
+      // menu entry, in the same exclusive group as Cover Grid and List
+      QCOMPARE(texts(win.menu("viewMenu")).mid(0, 3), (QStringList{"Cover Grid", "List", "Shelf"}));
+      QVERIFY(win.shelfAction()->isCheckable());
+      QVERIFY(!win.shelfAction()->isChecked());
+      QCOMPARE(win.shelfAction()->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_3));
+      QCOMPARE(win.gridAction()->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_1));
+      QCOMPARE(win.listAction()->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_2));
+      QCOMPARE(win.shortcuts()->action("view.shelf"), win.shelfAction());
+      // a toolbar button next to the other two
+      bool onToolbar = false;
+      for (QToolBar* tb : win.findChildren<QToolBar*>()) {
+        if (tb->actions().contains(win.shelfAction())) {
+          onToolbar = tb->actions().contains(win.gridAction()) && tb->actions().contains(win.listAction());
+          QVERIFY(tb->widgetForAction(win.shelfAction()) != nullptr);
+        }
+      }
+      QVERIFY(onToolbar);
+      // choosing it switches the library page to the shelf and checks the entry
+      win.shelfAction()->trigger();
+      QCOMPARE(win.libraryWidget()->viewMode(), LibraryWidget::ViewMode::Shelf);
+      QVERIFY(win.shelfAction()->isChecked());
+      QVERIFY(!win.gridAction()->isChecked() && !win.listAction()->isChecked());
+      QCOMPARE(win.libraryWidget()->currentView(), static_cast<QAbstractItemView*>(win.libraryWidget()->spineShelfView()));
+      win.listAction()->trigger();
+      QCOMPARE(win.libraryWidget()->viewMode(), LibraryWidget::ViewMode::List);
+      QVERIFY(!win.shelfAction()->isChecked());
+      // Ctrl+3 as a key press goes through the action's shortcut
+      QApplication::setActiveWindow(&win);
+      QTest::keyClick(&win, Qt::Key_3, Qt::ControlModifier);
+      QCOMPARE(win.libraryWidget()->viewMode(), LibraryWidget::ViewMode::Shelf);
+      QTest::keyClick(&win, Qt::Key_1, Qt::ControlModifier);
+      QCOMPARE(win.libraryWidget()->viewMode(), LibraryWidget::ViewMode::Grid);
+      QTest::keyClick(&win, Qt::Key_3, Qt::ControlModifier);
+      QCOMPARE(win.libraryWidget()->viewMode(), LibraryWidget::ViewMode::Shelf);
+      // the shelf follows the theme
+      win.setThemeId(QStringLiteral("dark"));
+      QCOMPARE(win.libraryWidget()->spineShelfView()->themeId(), QStringLiteral("dark"));
+      win.setThemeId(QStringLiteral("zterminal"));
+      QCOMPARE(win.libraryWidget()->spineShelfView()->themeId(), QStringLiteral("zterminal"));
+    }
+    {
+      MainWindow again(optionsFor(d));  // restored
+      QCOMPARE(again.libraryWidget()->viewMode(), LibraryWidget::ViewMode::Shelf);
+      QVERIFY(again.shelfAction()->isChecked());
+      QCOMPARE(again.libraryWidget()->spineShelfView()->themeId(), QStringLiteral("zterminal"));
+      again.gridAction()->trigger();
+    }
+    {
+      MainWindow third(optionsFor(d));
+      QCOMPARE(third.libraryWidget()->viewMode(), LibraryWidget::ViewMode::Grid);
+    }
   }
 
   // ---- library menu ----

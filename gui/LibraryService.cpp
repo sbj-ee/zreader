@@ -93,6 +93,19 @@ class LibraryWorker : public QObject {
     emit indexDone(n, n < 0 ? library_->lastError() : QString());
     emit jobDone();
   }
+  void backfillWordCounts() {
+    if (!library_) {
+      emit wordCountsDone(0);
+      emit jobDone();
+      return;
+    }
+    const int n = library_->backfillWordCounts(-1, [this](int done, int total) {
+      emit status(QStringLiteral("Measuring books for the shelf view (%1 of %2)…").arg(done + 1).arg(total));
+      return true;
+    });
+    emit wordCountsDone(n);
+    emit jobDone();
+  }
   void timerScan() {
     emit jobBegan(QStringLiteral("Scanning watch folders…"));
     scan();
@@ -121,6 +134,7 @@ class LibraryWorker : public QObject {
   void importDone(const zreader::ImportSummary& summary);
   void scanDone(const zreader::ScanReport& report);
   void indexDone(int books, const QString& error);
+  void wordCountsDone(int books);
 
  private:
   Library::Options options_;
@@ -157,6 +171,12 @@ LibraryService::LibraryService(Library::Options options, QObject* parent) : QObj
     }
   });
   connect(worker_, &LibraryWorker::indexDone, this, [this](int n, const QString& e) { emit indexRebuilt(n, e); });
+  connect(worker_, &LibraryWorker::wordCountsDone, this, [this](int n) {
+    emit wordCountsMeasured(n);
+    if (n > 0) {
+      emit libraryChanged();
+    }
+  });
   thread_.setObjectName(QStringLiteral("zreader-library-worker"));
   thread_.start();
   QMetaObject::invokeMethod(worker_, &LibraryWorker::init, Qt::QueuedConnection);
@@ -208,6 +228,11 @@ void LibraryService::scanNow() {
 void LibraryService::rebuildIndex() {
   jobStarted(QStringLiteral("Rebuilding search index…"));
   QMetaObject::invokeMethod(worker_, [w = worker_] { w->rebuildIndex(); }, Qt::QueuedConnection);
+}
+
+void LibraryService::backfillWordCounts() {
+  jobStarted(QStringLiteral("Measuring books for the shelf view…"));
+  QMetaObject::invokeMethod(worker_, [w = worker_] { w->backfillWordCounts(); }, Qt::QueuedConnection);
 }
 
 void LibraryService::startScanning(int intervalMs) {

@@ -40,6 +40,9 @@ class LibraryService : public QObject {
   void scanNow();
   // Rebuilds the title/author and in-book text indexes from the stored ePubs. Emits indexRebuilt().
   void rebuildIndex();
+  // Measures the books that have no word count yet (imported before schema 4) so the shelf view can size their
+  // spines. Emits wordCountsMeasured() and, when something was measured, libraryChanged().
+  void backfillWordCounts();
   // Periodic scanning (default every 5 minutes); the first scan runs shortly after.
   void startScanning(int intervalMs = 5 * 60 * 1000);
   void stopScanning();
@@ -58,6 +61,8 @@ class LibraryService : public QObject {
   void scanFinished(const zreader::ScanReport& report);
   // rebuildIndex() finished: the number of books processed, or -1 when it failed.
   void indexRebuilt(int books, const QString& error);
+  // backfillWordCounts() finished: how many books were measured.
+  void wordCountsMeasured(int books);
   // Something in the library changed (books were added): refresh the views.
   void libraryChanged();
 

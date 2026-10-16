@@ -76,6 +76,8 @@ class MainWindow : public QMainWindow {
   QAction* aboutAction() { return aboutAction_; }
   QAction* gridAction() { return gridAction_; }
   QAction* listAction() { return listAction_; }
+  QAction* shelfAction() { return shelfAction_; }
+  QAction* shelfPropsAction() { return shelfPropsAction_; }
   QAction* sortAction(SortField field) const { return sortActions_.value(int(field), nullptr); }
   QAction* ascendingAction() { return ascendingAction_; }
   QAction* descendingAction() { return descendingAction_; }
@@ -94,6 +96,9 @@ class MainWindow : public QMainWindow {
   void setThemeId(const QString& id);
   QString themeId() const { return readerSettings_.themeId; }
   void setViewMode(LibraryWidget::ViewMode mode);
+  void measureBooksForShelf();
+  QAction* actionForViewMode(LibraryWidget::ViewMode mode) const;
+  static QString viewModeKey(LibraryWidget::ViewMode mode);
   const ReaderSettings& readerSettings() const { return readerSettings_; }
   void applyReaderSettings(const ReaderSettings& settings);
 
@@ -154,6 +159,7 @@ class MainWindow : public QMainWindow {
 
   Library library_;
   bool libraryOpened_ = false;
+  bool wordCountsRequested_ = false;  // the background word-count backfill (shelf view) was started
   QString libraryError_;
   std::unique_ptr<QSettings> settings_;
   std::unique_ptr<LibraryService> service_;
@@ -201,6 +207,8 @@ class MainWindow : public QMainWindow {
   QAction* findLibraryAction_ = nullptr;
   QAction* gridAction_ = nullptr;
   QAction* listAction_ = nullptr;
+  QAction* shelfAction_ = nullptr;
+  QAction* shelfPropsAction_ = nullptr;
   QAction* pagedAction_ = nullptr;
   QAction* twoPageAction_ = nullptr;
   QActionGroup* viewGroup_ = nullptr;

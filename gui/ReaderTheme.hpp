@@ -28,7 +28,7 @@ struct ReaderTheme {
   bool isDark() const { return background.lightness() < 128; }
   // The highlight colour with this name (yellow, green, blue, pink, orange) as drawn over this theme's page:
   // translucent, so the text keeps its own colour; weaker on dark pages so light text stays readable.
-  QColor highlight(const QString& name) const;
+  QColor highlight(const QString& colorName) const;
   // The opaque swatch of the same colour (menus, list markers).
   static QColor swatch(const QString& name);
 };

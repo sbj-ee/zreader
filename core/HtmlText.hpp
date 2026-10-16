@@ -23,6 +23,9 @@ QString htmlNamedEntity(const QString& name, bool* ok);
 QString htmlToText(const QString& html);
 inline QString htmlToText(const QByteArray& bytes) { return htmlToText(decodeMarkup(bytes)); }
 
+// The number of words in a text: runs of letters or digits (an apostrophe or hyphen inside a word does not split it).
+qint64 countWords(const QString& text);
+
 // A paragraph-sized slice of a chapter's text for full-text indexing.
 struct TextChunk {
   qint64 offset = 0;  // start offset (UTF-16 units) in the chapter text

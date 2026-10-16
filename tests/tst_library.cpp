@@ -745,6 +745,61 @@ class TstLibrary : public QObject {
     QCOMPARE(e.lib->collections().size(), 1);  // the tag itself stays
   }
 
+  // ---------- word counts (shelf view) ----------
+  void importStoresTheWordCount() {
+    Env e = makeLibrary();
+    QStringList paras;
+    for (int i = 0; i < 10; ++i) {
+      paras << QStringLiteral("one two three four five six seven eight nine ten");  // 100 words
+    }
+    const qint64 id = addSimple(e, QStringLiteral("Counted"), QStringLiteral("A"), paras);
+    QVERIFY(id > 0);
+    const qint64 words = e.lib->book(id)->wordCount;
+    QVERIFY2(words >= 100 && words <= 112, qPrintable(QString::number(words)));  // + the title heading
+    QCOMPARE(e.lib->booksWithoutWordCount(), 0);
+    QCOMPARE(e.lib->listBooks().first().wordCount, words);
+  }
+
+  void backfillMeasuresBooksWithoutAWordCount() {
+    Env e = makeLibrary();
+    const qint64 a = addSimple(e, QStringLiteral("Alpha"), QStringLiteral("A"), {QStringLiteral("alpha beta gamma delta")});
+    const qint64 b = addSimple(e, QStringLiteral("Bravo"), QStringLiteral("B"), {QStringLiteral("one two three four five six")});
+    const qint64 c = addSimple(e, QStringLiteral("Charlie"), QStringLiteral("C"), {QStringLiteral("x y z")});
+    const qint64 measuredA = e.lib->book(a)->wordCount;
+    const qint64 measuredB = e.lib->book(b)->wordCount;
+    QVERIFY(measuredA > 0 && measuredB > measuredA);
+    // as if imported before schema 4
+    for (qint64 id : {a, b, c}) {
+      QVERIFY(e.lib->setWordCount(id, 0));
+    }
+    QCOMPARE(e.lib->booksWithoutWordCount(), 3);
+    QCOMPARE(e.lib->book(a)->wordCount, qint64(0));
+    // the third book's file disappears: it is skipped, not fatal
+    QVERIFY(QFile::remove(e.lib->book(c)->filePath));
+    QList<QPair<int, int>> seen;
+    const int done = e.lib->backfillWordCounts(-1, [&](int d, int total) {
+      seen.append({d, total});
+      return true;
+    });
+    QCOMPARE(done, 2);
+    QCOMPARE(e.lib->book(a)->wordCount, measuredA);  // the same answer the importer gave
+    QCOMPARE(e.lib->book(b)->wordCount, measuredB);
+    QCOMPARE(e.lib->book(c)->wordCount, qint64(0));
+    QCOMPARE(e.lib->booksWithoutWordCount(), 1);
+    QVERIFY(!seen.isEmpty());
+    QCOMPARE(seen.first().second, 3);
+    QCOMPARE(e.lib->backfillWordCounts(), 0);  // nothing left that can be measured
+    // a limit, and stopping early
+    QVERIFY(e.lib->setWordCount(a, 0));
+    QVERIFY(e.lib->setWordCount(b, 0));
+    QCOMPARE(e.lib->backfillWordCounts(1), 1);
+    QCOMPARE(e.lib->backfillWordCounts(-1, [](int, int) { return false; }), 0);
+    QCOMPARE(e.lib->backfillWordCounts(), 1);
+    QCOMPARE(e.lib->booksWithoutWordCount(), 1);  // only the book with no file
+    QVERIFY(e.lib->setWordCount(a, -5));          // never negative
+    QCOMPARE(e.lib->book(a)->wordCount, qint64(0));
+  }
+
   void rebuildSearchIndexRestoresBothIndexes() {
     Env e = makeLibrary();
     const qint64 a = addSimple(e, QStringLiteral("Zebra Tales"), QStringLiteral("Ann Author"), {QStringLiteral("The marmot burrows deep.")});
