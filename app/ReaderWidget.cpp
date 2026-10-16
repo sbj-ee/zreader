@@ -660,6 +660,7 @@ void ReaderWidget::navigateToSpine(int index, qint64 offset, const QString& find
   if (!book_ || index < 0 || index >= book_->spine().size()) {
     return;
   }
+  ++navSerial_;
   if (!keepOverlayOnNavigate_) {
     endTurnAnimation();
     chapterTurn_ = ChapterTurn();
@@ -952,14 +953,15 @@ void ReaderWidget::runTurnScript(int direction, std::function<void(const QJsonOb
   turnInFlight_ = true;
   const QPointer<ReaderWidget> self(this);
   const quint64 gen = loadGeneration_;
+  const quint64 nav = navSerial_;
   page_->runJavaScript(QStringLiteral("JSON.stringify(window.__zr ? window.__zr.turn(%1) : {})").arg(direction),
-                       QWebEngineScript::ApplicationWorld, [self, gen, done = std::move(done)](const QVariant& v) {
+                       QWebEngineScript::ApplicationWorld, [self, gen, nav, done = std::move(done)](const QVariant& v) {
                          ReaderWidget* w = self.data();
                          if (!w) {
                            return;
                          }
                          w->turnInFlight_ = false;
-                         if (gen != w->loadGeneration_ || !w->book_) {
+                         if (gen != w->loadGeneration_ || nav != w->navSerial_ || !w->book_) {
                            done(QJsonObject());
                            return;
                          }

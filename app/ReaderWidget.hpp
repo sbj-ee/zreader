@@ -317,6 +317,7 @@ class ReaderWidget : public QWidget {
     QImage before;
   };
   ChapterTurn chapterTurn_;
+  quint64 navSerial_ = 0;  // counts navigations, so a turn answered after a jump elsewhere is ignored
   bool keepOverlayOnNavigate_ = false;
   QList<int> queuedTurns_;  // turns asked for while a chapter turn was loading: never lost, applied afterwards
   QTimer queuePump_;

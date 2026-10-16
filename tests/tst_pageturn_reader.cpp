@@ -16,6 +16,7 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QListWidget>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -32,6 +33,7 @@ class TstPageTurnReader : public QObject {
   std::unique_ptr<Library> lib_;
   std::unique_ptr<ReaderWidget> reader_;
   qint64 longId_ = -1;
+  qint64 subsupId_ = -1;
 
   Library::Options options() const {
     Library::Options o;
@@ -114,6 +116,46 @@ class TstPageTurnReader : public QObject {
     waitIdle();
   }
 
+  // Waits for the overlay to go idle, recording whether it reached Playing and which plan it had.
+  struct Seen {
+    bool waiting = false, playing = false;
+    TurnStyle style = TurnStyle::None;
+    int durationMs = 0;
+    qint64 loadedToIdleMs = -1;
+  };
+  Seen watchChapterTurn(QSignalSpy& loaded, int timeoutMs = 15000) {
+    Seen seen;
+    QElapsedTimer t, sinceLoaded;
+    t.start();
+    while (t.elapsed() < timeoutMs) {
+      QTest::qWait(5);
+      const PageTurnOverlay* ov = reader_->turnOverlay();
+      if (ov->state() == PageTurnOverlay::State::Waiting) {
+        seen.waiting = true;
+      }
+      if (ov->state() == PageTurnOverlay::State::Playing) {
+        seen.playing = true;
+        seen.style = ov->plan().style;
+        seen.durationMs = ov->plan().durationMs;
+      }
+      if (!loaded.isEmpty() && !sinceLoaded.isValid()) {
+        sinceLoaded.start();
+      }
+      if (!ov->isActive() && !loaded.isEmpty() && (seen.waiting || seen.playing)) {
+        seen.loadedToIdleMs = sinceLoaded.elapsed();
+        break;
+      }
+    }
+    return seen;
+  }
+  void goToLastPageOfChapter(int spine) {
+    gotoAndWait(spine);
+    QTest::keyClick(reader_->webView(), Qt::Key_End);
+    QTest::qWait(500);
+    waitIdle();
+    QVERIFY(pageState().value(QStringLiteral("atBottom")).toBool());
+  }
+
  private slots:
   void initTestCase() {
     QVERIFY(dir_.isValid());
@@ -124,6 +166,9 @@ class TstPageTurnReader : public QObject {
         lib_->importBook(writeLongBook(dir_.filePath(QStringLiteral("src")), QStringLiteral("long.epub"), 4, 30));
     QVERIFY(r.ok());
     longId_ = r.bookId;
+    const ImportResult rs = lib_->importBook(writeSubSupBook(dir_.filePath(QStringLiteral("src"))));
+    QVERIFY(rs.ok());
+    subsupId_ = rs.bookId;
     reader_ = std::make_unique<ReaderWidget>(lib_.get());
     reader_->resize(1000, 720);
     reader_->show();
@@ -360,24 +405,272 @@ class TstPageTurnReader : public QObject {
     configure(QStringLiteral("curl"), 1);
   }
 
-  void theChapterEdgeIsNotAnimatedAndStillCrossesIntoTheNextChapter() {
+  // ---- turns across a chapter edge ----
+
+  void forwardAcrossAChapterEdgeAnimatesAndLandsOnTheFirstPage() {
     configure(QStringLiteral("curl"));
-    gotoAndWait(0);
-    QTest::keyClick(reader_->webView(), Qt::Key_End);
-    QTest::qWait(500);
-    waitIdle();
-    QVERIFY(pageState().value(QStringLiteral("atBottom")).toBool());
+    goToLastPageOfChapter(0);
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QSignalSpy applied(reader_.get(), &ReaderWidget::highlightsApplied);
+    QElapsedTimer t;
+    t.start();
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QVERIFY(reader_->turnOverlay()->isActive());  // the outgoing page is pictured at once
+    const Seen seen = watchChapterTurn(loaded);
+    QVERIFY(seen.waiting && seen.playing);
+    QCOMPARE(seen.style, TurnStyle::Curl);
+    QCOMPARE(seen.durationMs, 450);
+    QVERIFY2(seen.loadedToIdleMs >= 450 && seen.loadedToIdleMs < 3000, qPrintable(QString::number(seen.loadedToIdleMs)));
+    QCOMPARE(loaded.count(), 1);
+    QCOMPARE(reader_->spineIndex(), 1);
+    QCOMPARE(page(), 0);
+    QVERIFY(!reader_->turnOverlay()->isVisible());
+    // The usual chapter work happened: highlights were (re)drawn and the position is the start of the new chapter.
+    QVERIFY(applied.count() >= 1);
+    QCOMPARE(reader_->currentOffset(), qint64(0));
+    // The saved position is in the new chapter once the reader has moved there.
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QVERIFY(waitIdle());
+    QTest::qWait(700);
+    reader_->saveNow();
+    const auto st = lib_->readingState(longId_);
+    QVERIFY(st.has_value());
+    QCOMPARE(st->spineHref, reader_->book()->spine().at(1).href);
+    QVERIFY(st->charOffset > 0);
+    // A bookmark goes where the reader now is.
+    reader_->addBookmark();
+    QTRY_VERIFY_WITH_TIMEOUT(reader_->hasBookmarkHere(), 3000);
+    QTest::qWait(300);
+    QVERIFY(reader_->bookmarkList()->count() >= 1);
+  }
+
+  void backwardAcrossAChapterEdgeLandsOnTheLastPage() {
+    configure(QStringLiteral("curl"));
+    gotoAndWait(1);
+    toFirstPage();
+    QCOMPARE(page(), 0);
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::keyClick(reader_->webView(), Qt::Key_Left);
+    QVERIFY(reader_->turnOverlay()->isActive());
+    QCOMPARE(reader_->turnOverlay()->direction(), -1);
+    const Seen seen = watchChapterTurn(loaded);
+    QVERIFY(seen.waiting && seen.playing);
+    QCOMPARE(seen.style, TurnStyle::Curl);
+    QCOMPARE(reader_->spineIndex(), 0);
+    const QJsonObject s = pageState();
+    QVERIFY(s.value(QStringLiteral("atBottom")).toBool());
+    QVERIFY(s.value(QStringLiteral("pages")).toInt() > 1);
+    QCOMPARE(s.value(QStringLiteral("page")).toInt(), s.value(QStringLiteral("pages")).toInt() - 1);
+    QVERIFY(!reader_->turnOverlay()->isVisible());
+  }
+
+  void aChapterTurnMatchesTheTurnStyleAndSpeed() {
+    for (const char* style : {"slide", "fade"}) {
+      configure(QString::fromLatin1(style));
+      goToLastPageOfChapter(0);
+      QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+      QTest::keyClick(reader_->webView(), Qt::Key_Right);
+      const Seen seen = watchChapterTurn(loaded);
+      QVERIFY2(seen.playing, style);
+      QCOMPARE(seen.style, turnStyleFromId(QString::fromLatin1(style)));
+      QCOMPARE(reader_->spineIndex(), 1);
+    }
+    configure(QStringLiteral("curl"), 1, false, QStringLiteral("slow"));
+    goToLastPageOfChapter(0);
     QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
     QTest::keyClick(reader_->webView(), Qt::Key_Right);
-    QTest::qWait(150);
-    QVERIFY(!reader_->turnOverlay()->isActive());  // nothing left to curl in this chapter
+    const Seen seen = watchChapterTurn(loaded);
+    QCOMPARE(seen.durationMs, 675);
+    configure(QStringLiteral("curl"));
+  }
+
+  void reducedMotionAcrossAChapterEdgeIsACrossFade() {
+    configure(QStringLiteral("curl"), 1, true);
+    goToLastPageOfChapter(0);
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    const Seen seen = watchChapterTurn(loaded);
+    QVERIFY(seen.playing);
+    QCOMPARE(seen.style, TurnStyle::Fade);
+    QCOMPARE(seen.durationMs, 150);
+    QCOMPARE(reader_->spineIndex(), 1);
+    // And backwards.
+    toFirstPage();
+    QSignalSpy loaded2(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::keyClick(reader_->webView(), Qt::Key_Left);
+    const Seen back = watchChapterTurn(loaded2);
+    QVERIFY(back.playing);
+    QCOMPARE(back.style, TurnStyle::Fade);
+    QCOMPARE(back.durationMs, 150);
+    QCOMPARE(reader_->spineIndex(), 0);
+    configure(QStringLiteral("curl"));
+  }
+
+  void styleNoneAcrossAChapterEdgeStillChangesChapterWithoutAnOverlay() {
+    configure(QStringLiteral("none"));
+    goToLastPageOfChapter(0);
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QVERIFY(!reader_->turnOverlay()->isActive());
     QVERIFY(loaded.count() > 0 || loaded.wait(20000));
     QTest::qWait(900);
     QCOMPARE(reader_->spineIndex(), 1);
     QCOMPARE(page(), 0);
+    configure(QStringLiteral("curl"));
+  }
+
+  void theFirstAndLastEndsOfTheBookDoNotAnimate() {
+    configure(QStringLiteral("curl"));
+    gotoAndWait(0);
+    toFirstPage();
+    QSignalSpy msg(reader_.get(), &ReaderWidget::statusMessage);
+    QTest::keyClick(reader_->webView(), Qt::Key_Left);
+    QTest::qWait(300);
+    QVERIFY(!reader_->turnOverlay()->isActive());
+    QCOMPARE(reader_->spineIndex(), 0);
+    QVERIFY(!msg.isEmpty());
+    QVERIFY2(msg.last().first().toString().contains(QStringLiteral("start of the book")), qPrintable(msg.last().first().toString()));
+    const int last = reader_->spineCount() - 1;
+    goToLastPageOfChapter(last);
+    msg.clear();
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QTest::qWait(300);
+    QVERIFY(!reader_->turnOverlay()->isActive());
+    QCOMPARE(reader_->spineIndex(), last);
+    QVERIFY(!msg.isEmpty());
+    QVERIFY2(msg.last().first().toString().contains(QStringLiteral("last chapter")), qPrintable(msg.last().first().toString()));
+  }
+
+  void rapidTurnsAcrossAChapterEdgeAreNeverLost() {
+    configure(QStringLiteral("curl"));
+    goToLastPageOfChapter(0);
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    // Three quick presses: the first crosses the edge, the others arrive while the chapter loads / turns.
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QTest::qWait(30);
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QTest::qWait(30);
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 15000 && (reader_->turnOverlay()->isActive() || page() < 2 || reader_->spineIndex() != 1)) {
+      QTest::qWait(50);
+    }
+    QTest::qWait(700);
+    QVERIFY(waitIdle());
+    QCOMPARE(loaded.count(), 1);
+    QCOMPARE(reader_->spineIndex(), 1);
+    QCOMPARE(page(), 2);  // edge + two more pages: every press counted
+  }
+
+  void rapidTurnsBackAcrossTheEdgeThenOnTheNextPage() {
+    configure(QStringLiteral("curl"));
+    gotoAndWait(1);
+    toFirstPage();
+    QTest::keyClick(reader_->webView(), Qt::Key_Left);
+    QTest::qWait(30);
+    QTest::keyClick(reader_->webView(), Qt::Key_Left);
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 15000 && (reader_->turnOverlay()->isActive() || reader_->spineIndex() != 0 || reader_->turnOverlay()->isVisible())) {
+      QTest::qWait(50);
+    }
+    QTest::qWait(1200);
+    QVERIFY(waitIdle());
+    QCOMPARE(reader_->spineIndex(), 0);
+    const QJsonObject s = pageState();
+    QCOMPARE(s.value(QStringLiteral("page")).toInt(), s.value(QStringLiteral("pages")).toInt() - 2);
+  }
+
+  void aSlowLoadTimesOutWithoutLosingTheTurn() {
+    configure(QStringLiteral("curl"));
+    goToLastPageOfChapter(0);
+    qputenv("ZREADER_CHAPTER_TURN_TIMEOUT_MS", "1");
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QVERIFY(reader_->turnOverlay()->isActive());
+    QTRY_VERIFY_WITH_TIMEOUT(!reader_->turnOverlay()->isActive(), 1000);  // given up: the picture is gone
+    qunsetenv("ZREADER_CHAPTER_TURN_TIMEOUT_MS");
+    QVERIFY(loaded.count() > 0 || loaded.wait(20000));  // the chapter still arrives
+    QTest::qWait(900);
+    QCOMPARE(reader_->spineIndex(), 1);
+    QCOMPARE(page(), 0);
+    QVERIFY(!reader_->turnOverlay()->isVisible());
+    // Input still works afterwards.
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QVERIFY(waitIdle());
+    QTest::qWait(300);
+    QCOMPARE(page(), 1);
+  }
+
+  void aLinkToAnotherChapterWhileTurningDropsThePicture() {
+    configure(QStringLiteral("curl"));
+    goToLastPageOfChapter(0);
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    QVERIFY(reader_->turnOverlay()->isActive());
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    reader_->jumpTo(reader_->book()->spine().at(2).href, 0);  // as a contents click would
+    QVERIFY(!reader_->turnOverlay()->isActive());
+    QVERIFY(loaded.wait(20000));
+    QTest::qWait(900);
+    QCOMPARE(reader_->spineIndex(), 2);
+    QVERIFY(!reader_->turnOverlay()->isVisible());
+  }
+
+  void dragFromTheMarginAtAChapterEdgeBecomesAnAnimatedTurn() {
+    configure(QStringLiteral("curl"));
+    goToLastPageOfChapter(0);
+    QWidget* v = reader_->webView();
+    const int y = v->height() / 2;
+    const int x0 = v->width() - reader_->edgeZoneWidth() / 2;
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::mousePress(v, Qt::LeftButton, Qt::NoModifier, QPoint(x0, y));
+    for (int i = 1; i <= 8; ++i) {
+      QTest::mouseMove(v, QPoint(x0 - i * 40, y));
+      QTest::qWait(30);
+    }
+    QTest::mouseRelease(v, Qt::LeftButton, Qt::NoModifier, QPoint(x0 - 320, y));
+    const Seen seen = watchChapterTurn(loaded);
+    QVERIFY(seen.playing);
+    QCOMPARE(reader_->spineIndex(), 1);
+    QCOMPARE(page(), 0);  // one chapter change, not two
   }
 
   // ---- margin clicks and drags, mouse buttons ----
+  void aChapterTurnIntoMathAndSubSupLeavesThemIntact() {
+    openAndWait(subsupId_);
+    configure(QStringLiteral("curl"));
+    const int ch1 = reader_->book()->spineIndexForHref(QStringLiteral("OEBPS/ch1.xhtml"));
+    const int ch2 = reader_->book()->spineIndexForHref(QStringLiteral("OEBPS/ch2.xhtml"));
+    QVERIFY(ch1 >= 0 && ch2 == ch1 + 1);
+    goToLastPageOfChapter(ch1);
+    const QString subsupBefore = eval(QStringLiteral("document.querySelector('#chem').innerHTML")).toString();
+    QVERIFY(!subsupBefore.isEmpty());
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::keyClick(reader_->webView(), Qt::Key_Right);
+    const Seen seen = watchChapterTurn(loaded);
+    QVERIFY(seen.waiting && seen.playing);
+    QCOMPARE(reader_->spineIndex(), ch2);
+    QCOMPARE(page(), 0);
+    // The new picture was taken after MathJax settled, and it stays typeset afterwards.
+    QTRY_VERIFY_WITH_TIMEOUT(eval(QStringLiteral("window.__zr.mathState()")).toString().startsWith(QStringLiteral("ok")), 40000);
+    QVERIFY(eval(QStringLiteral("document.querySelector('#blockmath math') !== null")).toBool());
+    QVERIFY(!eval(QStringLiteral("document.documentElement.hasAttribute('data-zr-book-subsup')")).toBool());  // only ch3's css sets it
+    // And back: the sub/sup chapter is as it was, on its last page.
+    QSignalSpy loaded2(reader_.get(), &ReaderWidget::chapterLoaded);
+    QTest::keyClick(reader_->webView(), Qt::Key_Left);
+    const Seen back = watchChapterTurn(loaded2);
+    QVERIFY(back.playing);
+    QCOMPARE(reader_->spineIndex(), ch1);
+    QVERIFY(pageState().value(QStringLiteral("atBottom")).toBool());
+    QCOMPARE(eval(QStringLiteral("document.querySelector('#chem').innerHTML")).toString(), subsupBefore);
+    QVERIFY(eval(QStringLiteral("document.querySelectorAll('sub, sup').length > 5")).toBool());
+    // Back to the long book for the tests that follow.
+    openAndWait(longId_);
+    configure(QStringLiteral("curl"));
+    gotoAndWait(1);
+  }
+
   void clickingTheOuterMarginsTurnsThePage() {
     configure(QStringLiteral("curl"));
     gotoAndWait(1);
