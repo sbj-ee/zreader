@@ -146,3 +146,11 @@ if(ZREADER_HAVE_WEBENGINE)
   target_link_libraries(zreader_about_shots PRIVATE zreader_app zreader_testutil)
   zreader_set_warnings(zreader_about_shots)
 endif()
+
+# Packaging scripts for the macOS bundle (pure shell, runs anywhere): the WebEngine helper must be able to find the bundled Qt
+# frameworks, otherwise every book opens as a blank page on the Mac. Uses a fake otool and a trimmed bundle layout.
+find_program(ZREADER_BASH bash)
+if(ZREADER_BASH)
+  add_test(NAME macos_bundle_check
+    COMMAND ${ZREADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/macos_bundle_check.sh ${PROJECT_SOURCE_DIR}/scripts)
+endif()
