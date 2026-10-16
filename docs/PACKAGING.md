@@ -76,6 +76,18 @@ version as Qt itself** (QtWebEngine uses Qt private APIs and must match the Qt b
   (`hdiutil create -size 60g -type SPARSE -fs APFS -volname zrbuild /Volumes/T7/zrbuild`) and mount it; the mounted
   volume supports symlinks and can hold a build directory or a Qt prefix.
 
+### Homebrew's split Qt: what `package-macos.sh` works around
+
+- `macdeployqt` prints `ERROR: Cannot resolve rpath "@rpath/QtSvg.framework/..."`: Homebrew's `iconengines/libqsvgicon.dylib`
+  (always deployed) links QtSvg, which zreader does not use. The script drops the `iconengines` plugin folder.
+- `macdeployqt` copies `QtWebEngineProcess.app` but leaves its Qt references as absolute `/opt/homebrew/opt/qt*/lib/...`
+  paths, so the bundle still linked outside itself and the script stopped with "the bundle still links against libraries
+  outside it". The script now rewrites them to `@rpath/...` (the helper's rpath already points at `Contents/Frameworks`).
+- The generated header is `zreader_version.hpp` (it was `version.hpp`, which collides with `core/Version.hpp` on macOS's
+  case-insensitive file system and broke the build).
+- Brew currently has `qtbase` 6.12.0 but `qtwebengine` 6.11.2. The script builds and bundles that mix, but WebEngine must
+  match Qt exactly, so pin or upgrade until the versions agree (`brew info qtbase qtwebengine`).
+
 ### First launch of the unsigned app (Gatekeeper)
 
 The `.dmg` is **not notarized** and the app is only **ad-hoc signed** (`codesign -s -`), because there is no Apple

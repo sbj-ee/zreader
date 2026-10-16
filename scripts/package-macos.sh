@@ -64,12 +64,29 @@ cp "$here/THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
 echo "== macdeployqt"
 "$qt_prefix/bin/macdeployqt" "$app" -verbose=1
 
-echo "== checks"
+echo "== fix-ups for Homebrew's split Qt"
+# 1. Homebrew's qtsvg icon-engine plugin links @rpath/QtSvg, which macdeployqt cannot resolve ("ERROR: Cannot resolve
+#    rpath ... QtSvg" above). zreader draws no SVG icons, so the plugin is dropped instead of bundling QtSvg.
+rm -rf "$app/Contents/PlugIns/iconengines"
 fw="$app/Contents/Frameworks/QtWebEngineCore.framework"
 [ -d "$fw" ] || { echo "QtWebEngineCore.framework was not bundled" >&2; exit 1; }
 helper=$(find "$fw" -maxdepth 4 -name QtWebEngineProcess.app | head -n 1)
 [ -n "$helper" ] || { echo "QtWebEngineProcess.app helper missing from QtWebEngineCore.framework" >&2; exit 1; }
 echo "helper: ${helper#$app/}"
+# 2. macdeployqt copies the QtWebEngineProcess helper but leaves its Qt references as absolute Homebrew paths
+#    (/opt/homebrew/opt/qtbase/lib/QtCore.framework/...). Point them at the frameworks bundled in Contents/Frameworks
+#    (the helper already has an rpath of 7 levels up = Contents/Frameworks).
+helper_bin="$helper/Contents/MacOS/QtWebEngineProcess"
+while IFS= read -r dep; do
+  case "$dep" in
+    */lib/Qt*.framework/*) new="@rpath/${dep##*/lib/}" ;;
+    *.dylib) new="@rpath/$(basename "$dep")" ;;
+    *) continue ;;
+  esac
+  install_name_tool -change "$dep" "$new" "$helper_bin"
+done < <(otool -L "$helper_bin" | tail -n +2 | awk '{print $1}' | grep -v -e '^@' -e '^/usr/lib/' -e '^/System/' || true)
+
+echo "== checks"
 find "$fw" -name 'qtwebengine_resources.pak' | grep -q . || echo "warning: qtwebengine_resources.pak not found in the framework" >&2
 if [ ! -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib" ]; then
   echo "SQLite SQL driver not bundled by macdeployqt; copying it from the Qt prefix"
