@@ -81,6 +81,22 @@ if [ ! -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib" ]; then
   # its Qt dependencies must point into the bundle
   "$qt_prefix/bin/macdeployqt" "$app" -verbose=1 >/dev/null
 fi
+# macdeployqt deploys every SQL driver and Qt Positioning plug-in it finds. zreader uses only SQLite: the ODBC / PostgreSQL / Mimer
+# drivers link libraries that do not exist on a user's Mac (macdeployqt prints "ERROR: no file at ..."), and the NMEA position
+# plug-in links QtSerialPort, which is not bundled. None of them is needed, so they are dropped.
+find "$app/Contents/PlugIns/sqldrivers" -type f ! -name 'libqsqlite.dylib' -delete 2>/dev/null || true
+rm -rf "$app/Contents/PlugIns/position"
+# Qt's own installers (and aqt) ship universal (x86_64 + arm64) binaries, Homebrew's are thin. Keep only this Mac's
+# architecture: it halves the bundle and keeps every otool check below to one architecture.
+echo "== thin universal binaries to $arch"
+thinned=0
+while IFS= read -r f; do
+  if lipo -info "$f" 2>/dev/null | grep -q '^Architectures in the fat file'; then
+    lipo "$f" -thin "$arch" -output "$f.thin" && cat "$f.thin" > "$f" && rm -f "$f.thin"   # cat keeps the file's mode
+    thinned=$((thinned + 1))
+  fi
+done < <(find "$app" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \))
+echo "thinned $thinned binaries"
 # The QtWebEngineProcess helper is its own executable: macdeployqt's @executable_path/../Frameworks references resolve to
 # <helper>.app/Contents/Frameworks for it, which does not exist, so without this link the helper dies at launch (Library
 # not loaded: QtWebChannel) and every book opens as a blank page. See scripts/macos-link-helper-frameworks.sh.

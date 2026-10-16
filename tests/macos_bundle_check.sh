@@ -12,14 +12,14 @@ fails=0
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
 
-# fake otool: -L / -l / -D read FILE.L / FILE.l / FILE.D
+# fake otool: -L / -l / -D read FILE.otool-cap-L / FILE.otool-low-l / FILE.otool-D (distinct names: macOS file systems ignore case)
 mkdir "$work/bin"
 cat > "$work/bin/otool" <<'OT'
 #!/bin/bash
 case "$1" in
-  -L) echo "$2:"; cat "$2.L" 2>/dev/null ;;
-  -l) cat "$2.l" 2>/dev/null ;;
-  -D) echo "$2:"; cat "$2.D" 2>/dev/null ;;
+  -L) echo "$2:"; cat "$2.otool-cap-L" 2>/dev/null ;;
+  -l) cat "$2.otool-low-l" 2>/dev/null ;;
+  -D) echo "$2:"; cat "$2.otool-D" 2>/dev/null ;;
 esac
 exit 0
 OT
@@ -30,13 +30,13 @@ export PATH="$work/bin:$PATH"
 mk() {
   local f="$1" ver="$2" id="$3"; shift 3
   mkdir -p "$(dirname "$f")"; : > "$f"; chmod +x "$f"
-  : > "$f.L"
-  if [ -n "$id" ]; then printf '\t%s (compatibility version 6.0.0, current version %s)\n' "$id" "$ver" >> "$f.L"; echo "$id" > "$f.D"; fi
+  : > "$f.otool-cap-L"
+  if [ -n "$id" ]; then printf '\t%s (compatibility version 6.0.0, current version %s)\n' "$id" "$ver" >> "$f.otool-cap-L"; echo "$id" > "$f.otool-D"; fi
   local d
-  for d in "$@"; do printf '\t%s (compatibility version 6.0.0, current version %s)\n' "$d" "${ver:-6.11.2}" >> "$f.L"; done
-  : > "$f.l"
+  for d in "$@"; do printf '\t%s (compatibility version 6.0.0, current version %s)\n' "$d" "${ver:-6.11.2}" >> "$f.otool-cap-L"; done
+  : > "$f.otool-low-l"
 }
-rpath() { printf '          cmd LC_RPATH\n      cmdsize 48\n         path %s (offset 12)\n' "$2" >> "$1.l"; }
+rpath() { printf '          cmd LC_RPATH\n      cmdsize 48\n         path %s (offset 12)\n' "$2" >> "$1.otool-low-l"; }
 
 # build FIXTURE_DIR CORE_VERSION : a trimmed bundle laid out like macdeployqt's output
 build() {
@@ -79,7 +79,7 @@ out=$("$scripts/check-macos-bundle.sh" "$work/b/zreader.app" 2>&1); rc=$?
 # 4. a bundle that only works on the build machine (rpath to /opt/homebrew) is rejected
 build "$work/c" 6.11.2
 "$scripts/macos-link-helper-frameworks.sh" "$work/c/zreader.app" >/dev/null 2>&1
-sed -i.bak 's#@executable_path/../Frameworks/QtCore.framework#@rpath/QtCore.framework#' "$work/c/zreader.app/Contents/MacOS/zreader.L"
+sed -i.bak 's#@executable_path/../Frameworks/QtCore.framework#@rpath/QtCore.framework#' "$work/c/zreader.app/Contents/MacOS/zreader.otool-cap-L"
 rpath "$work/c/zreader.app/Contents/MacOS/zreader" /opt/homebrew/lib
 out=$("$scripts/check-macos-bundle.sh" "$work/c/zreader.app" 2>&1); rc=$?
 [ "$rc" = 1 ] && ok "an @rpath reference that only /opt/homebrew/lib satisfies is rejected" || bad "homebrew-only rpath accepted ($rc)"

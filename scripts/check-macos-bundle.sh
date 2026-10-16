@@ -30,12 +30,26 @@ report_problems() {
   : > "$tmp/problems"
 }
 
-# check_closure EXE START: simulate dyld loading START inside a process whose executable is EXE
+# expand_rpaths BIN EXE_DIR: BIN's own relative LC_RPATH entries, expanded, each followed by ':'
+expand_rpaths() {
+  local bin="$1" exe_dir="$2" r out=""
+  for r in $(otool -l "$bin" 2>/dev/null | awk '/cmd LC_RPATH/{f=1} f && $1=="path"{print $2; f=0}'); do
+    case "$r" in
+      @executable_path/*) out="$out$exe_dir/${r#@executable_path/}:" ;;
+      @loader_path/*) out="$out$(dirname "$bin")/${r#@loader_path/}:" ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+# check_closure EXE START [SEED]: simulate dyld loading START inside a process whose executable is EXE. SEED is the rpath
+# list START inherits: a plug-in dlopen'ed by EXE also searches EXE's own LC_RPATH entries (Qt's official plug-ins link
+# @rpath/QtCore.framework/... and rely on that; Homebrew's macdeployqt rewrites them to @executable_path/../Frameworks).
 check_closure() {
-  local exe="$1" start="$2" exe_dir queue visited i line bin inherited own rps r rd dep rest cand ids key
+  local exe="$1" start="$2" seed="${3:-}" exe_dir queue visited i line bin inherited own rps r rd dep rest cand ids key
   exe_dir=$(dirname "$exe")
   queue="$tmp/queue"; visited="$tmp/visited"
-  printf '%s\t\n' "$start" > "$queue"; : > "$visited"
+  printf '%s\t%s\n' "$start" "$seed" > "$queue"; : > "$visited"
   i=1
   while :; do
     line=$(sed -n "${i}p" "$queue")
@@ -44,13 +58,7 @@ check_closure() {
     bin=${line%%$'\t'*}
     inherited=${line#*$'\t'}
     # this binary's own rpaths, expanded now (only relative ones count; absolute ones are ignored on purpose)
-    own=""
-    for r in $(otool -l "$bin" 2>/dev/null | awk '/cmd LC_RPATH/{f=1} f && $1=="path"{print $2; f=0}'); do
-      case "$r" in
-        @executable_path/*) own="$own$exe_dir/${r#@executable_path/}:" ;;
-        @loader_path/*) own="$own$(dirname "$bin")/${r#@loader_path/}:" ;;
-      esac
-    done
+    own=$(expand_rpaths "$bin" "$exe_dir")
     rps="$own$inherited"
     ids=$(otool -D "$bin" 2>/dev/null | tail -n +2)
     for dep in $(otool -L "$bin" 2>/dev/null | tail -n +2 | awk '{print $1}'); do
@@ -86,10 +94,11 @@ main="$app/Contents/MacOS/zreader"
 [ -x "$main" ] || { echo "no $main" >&2; exit 1; }
 helper=$(find "$app/Contents/Frameworks/QtWebEngineCore.framework" -maxdepth 4 -name QtWebEngineProcess.app 2>/dev/null | head -n 1)
 
+main_rpaths=$(expand_rpaths "$main" "$(dirname "$main")")
 echo "== dyld simulation: zreader"
 check_closure "$main" "$main"
 while IFS= read -r p; do
-  check_closure "$main" "$p"   # plug-ins are dlopen'ed into the zreader process
+  check_closure "$main" "$p" "$main_rpaths"   # plug-ins are dlopen'ed into the zreader process
 done < <(find "$app/Contents/PlugIns" -type f -name '*.dylib' 2>/dev/null)
 report_problems
 
