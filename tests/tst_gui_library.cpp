@@ -190,6 +190,62 @@ class TstGuiLibrary : public QObject {
     QCOMPARE(w.model()->bookCount(), 2);
   }
 
+  // Regression: a real double-click (not a synthetic activated()) must open the book in the cover grid and in the
+  // list. The grid's default DoubleClicked edit trigger used to start an inline title editor instead, which swallows
+  // activated(), so on macOS double-clicking a cover did nothing.
+  void doubleClickOpensBookInGridAndList() {
+    LibraryWidget w(lib_.get());
+    w.resize(900, 600);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QSignalSpy open(&w, &LibraryWidget::openBookRequested);
+
+    w.setViewMode(LibraryWidget::ViewMode::Grid);
+    QListView* grid = w.gridView();
+    QVERIFY(grid->isVisible());
+    QCoreApplication::processEvents();
+    const QModelIndex gi = w.model()->index(1, 0);
+    grid->scrollTo(gi);
+    const QRect gr = grid->visualRect(gi);
+    QVERIFY(gr.isValid() && !gr.isEmpty());
+    QTest::mouseClick(grid->viewport(), Qt::LeftButton, Qt::NoModifier, gr.center());
+    QTest::mouseDClick(grid->viewport(), Qt::LeftButton, Qt::NoModifier, gr.center());
+    QCOMPARE(open.count(), 1);
+    QCOMPARE(open.at(0).at(0).toLongLong(), w.model()->bookIdAt(gi));
+    QVERIFY(grid->findChildren<QLineEdit*>().isEmpty());
+
+    w.setViewMode(LibraryWidget::ViewMode::List);
+    QTableView* table = w.tableView();
+    QVERIFY(table->isVisible());
+    QCoreApplication::processEvents();
+    const QModelIndex ti = w.model()->index(0, BookListModel::TitleColumn);
+    const QRect tr = table->visualRect(ti);
+    QVERIFY(tr.isValid() && !tr.isEmpty());
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, tr.center());
+    QTest::mouseDClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, tr.center());
+    QCOMPARE(open.count(), 2);
+    QVERIFY(table->findChildren<QLineEdit*>().isEmpty());
+
+    // Return/Enter on the current book opens it too (on macOS EditKeyPressed would start an editor instead).
+    table->setCurrentIndex(ti);
+    table->setFocus();
+    QTest::keyClick(table, Qt::Key_Return);
+    QCOMPARE(open.count(), 3);
+    QVERIFY(table->findChildren<QLineEdit*>().isEmpty());
+
+    w.setViewMode(LibraryWidget::ViewMode::Grid);
+    grid->setCurrentIndex(gi);
+    grid->setFocus();
+    QTest::keyClick(grid, Qt::Key_Return);
+    QCOMPARE(open.count(), 4);
+    QVERIFY(grid->findChildren<QLineEdit*>().isEmpty());
+
+    // The trigger sets themselves are platform independent: nothing that edits on double-click, Return or typing.
+    QCOMPARE(grid->editTriggers(), QAbstractItemView::NoEditTriggers);
+    const auto bad = QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed;
+    QVERIFY(!(table->editTriggers() & bad));
+  }
+
   void serviceImportsOnWorkerThread() {
     LibraryService svc(options());
     QSignalSpy busy(&svc, &LibraryService::busyChanged);
@@ -616,7 +672,15 @@ class TstGuiLibrary : public QObject {
     w.resize(1000, 600);
     w.show();
     w.setViewMode(LibraryWidget::ViewMode::List);
-    QVERIFY(w.tableView()->editTriggers() & QAbstractItemView::EditKeyPressed);
+    // F2 (a shortcut, not the EditKeyPressed trigger, which is Return on macOS) edits the current title cell.
+    QCOMPARE(w.tableView()->editTriggers(), QAbstractItemView::SelectedClicked);
+    w.tableView()->setCurrentIndex(w.model()->index(0, BookListModel::TitleColumn));
+    w.activateWindow();
+    w.tableView()->setFocus();
+    QVERIFY(QTest::qWaitForWindowActive(&w));
+    QTest::keyClick(w.tableView(), Qt::Key_F2);
+    QVERIFY(w.tableView()->indexWidget(w.tableView()->currentIndex()) != nullptr);
+    QTest::keyClick(w.tableView()->indexWidget(w.tableView()->currentIndex()), Qt::Key_Escape);
     QVERIFY(w.editCell(f.ids[2], BookListModel::TitleColumn));
     auto* editor = qobject_cast<QLineEdit*>(w.tableView()->indexWidget(w.tableView()->currentIndex()));
     QVERIFY(editor);

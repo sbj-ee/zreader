@@ -3,6 +3,7 @@
 # for QImage/QPainter (cover scaling and generated cover tiles).
 add_library(zreader_core STATIC
   Version.cpp
+  BuildInfo.cpp BuildInfo.hpp
   ZipArchive.cpp ZipArchive.hpp
   HtmlText.cpp HtmlText.hpp
   EpubBook.cpp EpubBook.hpp
@@ -19,3 +20,22 @@ target_include_directories(zreader_core PUBLIC
   ${ZREADER_GENERATED_DIR})
 target_link_libraries(zreader_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql ${ZREADER_LIBZIP_TARGET})
 zreader_set_warnings(zreader_core)
+
+# The short git commit, baked in by a target that runs on every build and rewrites the header only when the commit
+# (or the dirty state) changed, so an incremental build never shows a stale commit and recompiles BuildInfo.cpp only
+# when needed. Override: -DZREADER_GIT_COMMIT=<sha> or the environment variable ZREADER_GIT_COMMIT (tarball builds);
+# see cmake/GenerateBuildInfo.cmake. Named zreader_*.hpp so it can never clash with core/Version.hpp on macOS.
+set(ZREADER_GIT_COMMIT "" CACHE STRING "Commit id to show in the title and About (default: ask git, else 'tarball')")
+set(ZREADER_BUILD_INFO_HEADER "${ZREADER_GENERATED_DIR}/zreader_build_info.hpp")
+set(ZREADER_BUILD_INFO_ARGS -DZREADER_SOURCE_DIR=${PROJECT_SOURCE_DIR} -DZREADER_OUT=${ZREADER_BUILD_INFO_HEADER})
+if(NOT "${ZREADER_GIT_COMMIT}" STREQUAL "")
+  list(APPEND ZREADER_BUILD_INFO_ARGS -DZREADER_GIT_COMMIT=${ZREADER_GIT_COMMIT})
+endif()
+# Once at configure time (so the header exists for IDEs), then on every build.
+execute_process(COMMAND ${CMAKE_COMMAND} ${ZREADER_BUILD_INFO_ARGS} -P "${PROJECT_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake")
+add_custom_target(zreader_build_info
+  COMMAND ${CMAKE_COMMAND} ${ZREADER_BUILD_INFO_ARGS} -P "${PROJECT_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake"
+  BYPRODUCTS "${ZREADER_BUILD_INFO_HEADER}"
+  COMMENT "Checking the git commit for the title and About"
+  VERBATIM)
+add_dependencies(zreader_core zreader_build_info)

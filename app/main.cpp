@@ -1,5 +1,6 @@
 // zreader GUI entry point.
 #include "AppIcon.hpp"
+#include "BuildInfo.hpp"
 #include "EpubSchemeHandler.hpp"
 #include "MainWindow.hpp"
 #include "Version.hpp"
@@ -16,7 +17,7 @@ int main(int argc, char* argv[]) {
 
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("zreader"));
-  QApplication::setApplicationVersion(zreader::versionString());
+  QApplication::setApplicationVersion(zreader::buildVersionLabel());  // "0.1.0 (abc1234)", also shown by --version
   QApplication::setOrganizationName(QStringLiteral("sbj-ee"));
   QApplication::setWindowIcon(zreader::appIcon());
   QGuiApplication::setDesktopFileName(QStringLiteral("zreader"));  // matches zreader.desktop (Wayland app id)

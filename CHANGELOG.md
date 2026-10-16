@@ -18,9 +18,25 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt`.
   the bottom shelf on a wall of three or more bays and in the empty-library state. At most one, never over a book.
 - Schema 4: `books.word_count`, counted at import and measured in the background for books imported earlier.
 - `zreader_shelf_shots`, a screenshot tool for the Shelf view.
+- **Version and commit in the window title**: `zreader 0.1.0 (abc1234)` (`-dirty` with uncommitted changes, `tarball`
+  when the build has no git), with the book title in front while reading. The short commit is baked in at build time
+  (`cmake/GenerateBuildInfo.cmake`, refreshed on every build), can be passed with `-DZREADER_GIT_COMMIT=` or the
+  `ZREADER_GIT_COMMIT` environment variable for tarball builds, and is carried by `git archive` tarballs
+  (`.gitattributes` `export-subst`). `zreader --version` prints the same value.
+- **Help > About** now shows the version and commit (same text as the title), copyright, the repository (a private Gitea
+  on the home LAN), and scrollable **License** and **Third-party notices** tabs, loaded from compiled-in resources.
+  The License tab shows the repository's `LICENSE` (MIT, Copyright (c) 2026 Stephen B. Johnson).
+- `THIRD_PARTY_NOTICES.md` rewritten from what is really in the tree: MathJax (bundled), Qt (LGPL v3, dynamic),
+  Qt WebEngine/Chromium, libzip (BSD-3-Clause) and SQLite (public domain, via Qt's driver).
+- Tests: `tst_buildinfo` (formatting, dirty and tarball cases), `buildinfo_script` (override, git, git archive, no git,
+  no stale value), `tst_about` (title pattern, About contents in all four themes); `zreader_about_shots` for pictures.
 
 ### Fixed
 - `-Wshadow` warning in `ReaderTheme::highlight`.
+
+### Changed
+- The generated version header is `zreader_version.hpp` (it clashed with `core/Version.hpp` on case-insensitive macOS
+  file systems; same change as the macOS packaging fix).
 
 ## Earlier work (merged before the changelog was started)
 - Menu bar with Preferences and rebindable shortcuts.

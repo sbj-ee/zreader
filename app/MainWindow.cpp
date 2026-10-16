@@ -1,7 +1,9 @@
 #include "MainWindow.hpp"
 
+#include "AboutDialog.hpp"
 #include "AppIcon.hpp"
 #include "AppearanceDialog.hpp"
+#include "BuildInfo.hpp"
 #include "InfinitySpinner.hpp"
 #include "PreferencesDialog.hpp"
 #include "AnnotationsDialog.hpp"
@@ -505,9 +507,9 @@ void MainWindow::updateCountLabel() {
 
 void MainWindow::updateWindowTitle() {
   if (readerShown() && reader_->hasBook()) {
-    setWindowTitle(tr("%1 — zreader").arg(reader_->bookTitle()));
+    setWindowTitle(buildWindowTitle(reader_->bookTitle()));
   } else {
-    setWindowTitle(tr("zreader"));
+    setWindowTitle(buildWindowTitle());
   }
 }
 
@@ -1053,37 +1055,7 @@ void MainWindow::showAnnotations() {
 // ---- about ----
 
 void MainWindow::showAbout() {
-  QDialog dlg(this);
-  dlg.setWindowTitle(tr("About zreader"));
-  dlg.setWindowIcon(appIcon());
-  auto* l = new QVBoxLayout(&dlg);
-  auto* iconLabel = new QLabel(&dlg);
-  iconLabel->setObjectName(QStringLiteral("aboutIcon"));
-  const qreal dpr = devicePixelRatioF();
-  QPixmap iconPixmap = appIcon().pixmap(QSize(128, 128), dpr);
-  iconLabel->setPixmap(iconPixmap);
-  iconLabel->setAlignment(Qt::AlignCenter);
-  l->addWidget(iconLabel, 0, Qt::AlignHCenter);
-  auto* sp = new InfinitySpinner(&dlg);
-  sp->setScale(3.0);
-  sp->setTheme(readerThemeById(readerSettings_.themeId).spinner);
-  sp->start();
-  l->addWidget(sp, 0, Qt::AlignHCenter);
-  auto* title = new QLabel(tr("<h2>zreader %1</h2>").arg(versionString()), &dlg);
-  title->setAlignment(Qt::AlignCenter);
-  l->addWidget(title);
-  auto* text = new QLabel(tr("A native ePub reader and library.<br>Local only: no cloud, no telemetry.<br><br>"
-                             "Library: %1<br><br>"
-                             "<small>Equations: MathJax 3.2.2 (Apache-2.0; TeX font data under the SIL OFL 1.1), bundled.<br>"
-                             "Built with Qt 6 and libzip. See THIRD_PARTY_NOTICES.md.</small>")
-                              .arg(library_.dbPath().toHtmlEscaped()),
-                          &dlg);
-  text->setAlignment(Qt::AlignCenter);
-  text->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  l->addWidget(text);
-  auto* ok = new QPushButton(tr("OK"), &dlg);
-  connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
-  l->addWidget(ok, 0, Qt::AlignHCenter);
+  AboutDialog dlg(readerThemeById(readerSettings_.themeId), library_.dbPath(), this);
   if (dialogsEnabled()) {
     dlg.exec();
   }
