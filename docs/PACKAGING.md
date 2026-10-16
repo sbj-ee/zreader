@@ -88,6 +88,23 @@ version as Qt itself** (QtWebEngine uses Qt private APIs and must match the Qt b
 - Brew currently has `qtbase` 6.12.0 but `qtwebengine` 6.11.2. The script builds and bundles that mix, but WebEngine must
   match Qt exactly, so pin or upgrade until the versions agree (`brew info qtbase qtwebengine`).
 
+### Why a bundle can build, sign and open the library, and still show every book as a blank page
+
+The reader page is a QtWebEngine view; Chromium runs its renderer in the separate `QtWebEngineProcess` helper inside
+`QtWebEngineCore.framework`. `codesign --verify` and a successful library import say nothing about that helper.
+Two things must hold, and `scripts/package-macos.sh` now enforces both (and `scripts/check-macos-bundle.sh APP` checks any
+bundle without launching it):
+
+1. **The helper must find the bundled Qt frameworks.** `macdeployqt` rewrites the frameworks to
+   `@executable_path/../Frameworks/...`; for the helper that is `QtWebEngineProcess.app/Contents/Frameworks`, which does not
+   exist, so it dies at launch with `Library not loaded: @executable_path/../Frameworks/QtWebChannel.framework/...` (macOS
+   writes a `QtWebEngineProcess-*.ips` crash report each time the reader tries to start it). `scripts/macos-link-helper-frameworks.sh`
+   adds the symlink `QtWebEngineProcess.app/Contents/Frameworks -> ../../../../../..` (the app's `Contents/Frameworks`).
+2. **QtWebEngineCore and QtCore must be the same Qt minor version** (WebEngine uses Qt private APIs). Homebrew's `qtbase`
+   moves ahead of `qtwebengine` (6.12.0 vs 6.11.2 on 2026-10-16); `brew install qtwebengine` without
+   `HOMEBREW_NO_AUTO_UPDATE=1`, or any later `brew upgrade`, produces the mix.
+   `check-macos-bundle.sh` fails the build when `QtCore` and `QtWebEngineCore` differ in major.minor.
+
 ### First launch of the unsigned app (Gatekeeper)
 
 The `.dmg` is **not notarized** and the app is only **ad-hoc signed** (`codesign -s -`), because there is no Apple
