@@ -54,3 +54,5 @@ Out of v1: annotations and highlights, dictionary lookup, cloud sync and telemet
 
 ## Testing
 pdf2epub-style ePubs from eLibrary PDFs, plus real ePubs such as EE-Book.epub (maths, long chapters). Unit tests for the OPF parser, import, schema and position mapping.
+
+`tests/tst_epub_compliance.cpp` (run with `ctest -R epub_compliance`) generates small fixture ePubs in code and checks the importer against the ePub specs: EPUB 3 nav, EPUB 2 NCX, odd OPF locations, percent-encoded and dotted hrefs, cover variants. It also covers malformed and hostile input: missing or bad container/OPF, empty spine, truncated or non-zip files, password-protected zips, zip-slip entry names and hrefs that climb out of the archive. Every failure must give a clear error and leave nothing in the library. Tolerated deviations are pinned down too (a deflated, misplaced or missing `mimetype` entry still opens). Known gaps: obfuscated fonts (`META-INF/encryption.xml`) are not decoded, and there is no total-size cap beyond 512 MB per entry.

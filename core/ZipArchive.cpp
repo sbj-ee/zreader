@@ -73,9 +73,13 @@ bool ZipArchive::read(const QString& name, QByteArray* out, QString* error,
   if ((st.valid & ZIP_STAT_SIZE) && static_cast<qint64>(st.size) > maxBytes) {
     return fail(QStringLiteral("zip entry too large: %1").arg(name));
   }
+  if ((st.valid & ZIP_STAT_ENCRYPTION_METHOD) && st.encryption_method != ZIP_EM_NONE) {
+    return fail(QStringLiteral("zip entry is password-protected (encrypted): %1").arg(name));
+  }
   zip_file_t* f = zip_fopen(d_->zip, nameUtf8.constData(), ZIP_FL_ENC_UTF_8);
   if (!f) {
-    return fail(QStringLiteral("cannot open zip entry: %1").arg(name));
+    return fail(QStringLiteral("cannot open zip entry: %1 (%2)")
+                    .arg(name, QString::fromUtf8(zip_strerror(d_->zip))));
   }
   QByteArray data;
   data.resize(static_cast<qsizetype>(st.size));

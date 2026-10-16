@@ -171,9 +171,12 @@ bool EpubBook::parse(QString* error) {
 
 bool EpubBook::parseContainer(QString* error) {
   QByteArray data;
-  if (!zip_->read(QStringLiteral("META-INF/container.xml"), &data, nullptr)) {
+  QString readError;
+  if (!zip_->read(QStringLiteral("META-INF/container.xml"), &data, &readError)) {
     if (error) {
-      *error = QStringLiteral("not an ePub: META-INF/container.xml is missing");
+      *error = zip_->contains(QStringLiteral("META-INF/container.xml"))
+                   ? QStringLiteral("cannot read META-INF/container.xml: %1").arg(readError)
+                   : QStringLiteral("not an ePub: META-INF/container.xml is missing");
     }
     return false;
   }
@@ -425,6 +428,7 @@ void EpubBook::parseNav(const QByteArray& data, const QString& baseDir) {
   struct Candidate {
     QList<TocEntry> entries;
     bool isToc = false;
+    bool typed = false;  // has an epub:type (toc, landmarks, page-list, ...)
   };
   QList<Candidate> navs;
   QXmlStreamReader xml(data);
@@ -441,6 +445,7 @@ void EpubBook::parseNav(const QByteArray& data, const QString& baseDir) {
       if (a.name() == QLatin1String("type") &&
           (a.namespaceUri() == QLatin1String(kOpsNs) || a.qualifiedName() == QLatin1String("epub:type"))) {
         cand.isToc = hasToken(a.value().toString(), QStringLiteral("toc"));
+        cand.typed = !a.value().trimmed().isEmpty();
       }
     }
     int olDepth = 0;
@@ -481,10 +486,11 @@ void EpubBook::parseNav(const QByteArray& data, const QString& baseDir) {
       return;
     }
   }
-  // No nav typed "toc": use the first non-empty one that is not a page list /
-  // landmarks (those have their own epub:type, so only untyped navs get here).
+  // No nav typed "toc": use the first non-empty untyped one. Navs with another epub:type
+  // (landmarks, page-list, loi, ...) are not a table of contents; using a landmarks list as
+  // the TOC would also hide a perfectly good NCX fallback.
   for (const Candidate& c : std::as_const(navs)) {
-    if (!c.entries.isEmpty()) {
+    if (!c.typed && !c.entries.isEmpty()) {
       toc_ = c.entries;
       return;
     }
