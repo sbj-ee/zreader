@@ -121,6 +121,17 @@ if(ZREADER_HAVE_WEBENGINE)
   endif()
   set_tests_properties(tst_annotations_reader PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 
+  # The page turn in the reader: keys, wheel, margin clicks and drags, reduced motion, styles, themes, settings.
+  add_executable(tst_pageturn_reader tst_pageturn_reader.cpp)
+  target_link_libraries(tst_pageturn_reader PRIVATE zreader_app zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_pageturn_reader)
+  if(ZREADER_XVFB_RUN)
+    add_test(NAME tst_pageturn_reader COMMAND ${ZREADER_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:tst_pageturn_reader>)
+  else()
+    add_test(NAME tst_pageturn_reader COMMAND tst_pageturn_reader)
+  endif()
+  set_tests_properties(tst_pageturn_reader PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+
   # The application window: drag and drop, watch folders and the live scanner, import phases, settings restore.
   add_executable(tst_app_window tst_app_window.cpp)
   target_link_libraries(tst_app_window PRIVATE zreader_app zreader_testutil Qt6::Test)
