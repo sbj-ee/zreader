@@ -117,3 +117,14 @@ About and the taskbar show it from the build tree too. On macOS the CMake build 
 (`MACOSX_BUNDLE_ICON_FILE`); on Linux `assets/zreader.desktop` and the hicolor icons are installed as above.
 `zreader_icon_shots OUTDIR` (a manual tool, run under xvfb) saves screenshots of the main window, the About box
 and the icon at launcher sizes.
+
+## Packaging
+
+- **Linux (.deb):** `scripts/package-deb.sh --inspect` (CPack; writes `build-pkg/zreader_<version>_<arch>.deb`).
+  Install with `sudo apt install ./zreader_<version>_<arch>.deb`.
+- **macOS (.dmg):** `scripts/package-macos.sh --qt-prefix <Qt 6 prefix with WebEngine>` (macdeployqt, ad-hoc signed,
+  not notarized). Open the dmg, drag zreader to Applications; the first launch needs System Settings > Privacy &
+  Security > Open Anyway (or `xattr -dr com.apple.quarantine /Applications/zreader.app`).
+
+Details, dependencies, the Qt WebEngine situation on the Mac and the Gatekeeper behaviour are in
+[docs/PACKAGING.md](docs/PACKAGING.md).

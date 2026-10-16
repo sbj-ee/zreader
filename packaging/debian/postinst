@@ -1,0 +1,15 @@
+#!/bin/sh
+# Refresh the icon and desktop-entry caches when the tools exist. dpkg triggers in the desktop packages do this too,
+# so a missing tool (or a failure) must never fail the installation.
+set -e
+case "$1" in
+  configure)
+    if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d /usr/share/icons/hicolor ]; then
+      gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+exit 0
