@@ -1,0 +1,7 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/about">
+    <file alias="LICENSE.txt">@ZREADER_LICENSE_FILE@</file>
+    <file alias="THIRD_PARTY_NOTICES.md">@PROJECT_SOURCE_DIR@/THIRD_PARTY_NOTICES.md</file>
+  </qresource>
+</RCC>
