@@ -216,6 +216,13 @@ class ReaderWidget : public QWidget {
   bool applyTurnResult(const QJsonObject& result, int direction);  // true when the page moved
   bool beginDragTurn(int direction);
   void onTurnSettled(bool committed);
+  // A turn across a chapter edge: the outgoing page is pictured, the neighbouring chapter loads, and the picture of
+  // its first (or, going back, last) page is taken once it has rendered; then the usual animation plays.
+  void startChapterTurn(int direction, int spine, const QImage& before);
+  void onChapterLoadedForTurn();
+  void settleChapterTurn(quint64 token, int direction, const QImage& before, qint64 deadlineMs);
+  void pumpQueuedTurns();
+  int chapterTurnTimeoutMs() const;
   void startMathJax(const QString& zipPath);
   void poll();
   void handleState(const QVariantMap& state);
@@ -301,6 +308,18 @@ class ReaderWidget : public QWidget {
     QPoint start;
   };
   EdgePress edge_;
+  struct ChapterTurn {
+    bool pending = false;  // the neighbouring chapter is loading because of a turn
+    bool animate = false;  // the overlay is still waiting for it (cleared by a newer turn or the timeout)
+    int direction = 0;
+    int spine = -1;
+    quint64 token = 0;
+    QImage before;
+  };
+  ChapterTurn chapterTurn_;
+  bool keepOverlayOnNavigate_ = false;
+  QList<int> queuedTurns_;  // turns asked for while a chapter turn was loading: never lost, applied afterwards
+  QTimer queuePump_;
   qint64 lastWheelMs_ = 0;
   QString mathState_ = QStringLiteral("none");
   bool lastAtBottom_ = false;

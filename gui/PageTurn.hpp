@@ -101,6 +101,7 @@ class PageTurnOverlay : public QWidget {
   double progress() const { return progress_; }
   bool willCommit() const { return progress_ >= tokens_->commitThreshold; }
   int direction() const { return direction_; }
+  const TurnPlan& plan() const { return plan_; }
 
  signals:
   // The turn ended: committed = the page stays turned (the overlay has hidden itself); false = it went back, the

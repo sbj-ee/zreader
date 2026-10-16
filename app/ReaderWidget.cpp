@@ -138,6 +138,8 @@ ReaderWidget::ReaderWidget(Library* library, QWidget* parent)
   connect(&loadWatcher_, &QFutureWatcher<LoadResult>::finished, this, &ReaderWidget::onBookLoaded);
   pollTimer_.setInterval(400);
   connect(&pollTimer_, &QTimer::timeout, this, &ReaderWidget::poll);
+  queuePump_.setInterval(60);
+  connect(&queuePump_, &QTimer::timeout, this, &ReaderWidget::pumpQueuedTurns);
   saveTimer_.setSingleShot(true);
   saveTimer_.setInterval(1200);
   connect(&saveTimer_, &QTimer::timeout, this, &ReaderWidget::saveNow);
@@ -601,6 +603,9 @@ void ReaderWidget::onBookLoaded() {
 
 void ReaderWidget::closeBook() {
   endTurnAnimation();
+  chapterTurn_ = ChapterTurn();
+  queuedTurns_.clear();
+  queuePump_.stop();
   pollTimer_.stop();
   saveTimer_.stop();
   saveNow();
@@ -655,7 +660,10 @@ void ReaderWidget::navigateToSpine(int index, qint64 offset, const QString& find
   if (!book_ || index < 0 || index >= book_->spine().size()) {
     return;
   }
-  endTurnAnimation();
+  if (!keepOverlayOnNavigate_) {
+    endTurnAnimation();
+    chapterTurn_ = ChapterTurn();
+  }
   if (bookId_ > 0 && !restoring_) {
     saveNow();  // the position in the chapter we are leaving
   }
@@ -713,6 +721,8 @@ void ReaderWidget::onLoadFinished(bool ok) {
   if (!ok) {
     setLoading(false);
     restoring_ = false;
+    endTurnAnimation();
+    chapterTurn_ = ChapterTurn();
     emit statusMessage(tr("Could not load this chapter."));
     return;
   }
@@ -750,6 +760,7 @@ void ReaderWidget::onLoadFinished(bool ok) {
         w->pending_ = Pending{};
         w->setLoading(false);
         emit w->chapterLoaded(w->spineIndex_);
+        w->onChapterLoadedForTurn();
         if (QWidget* fw = QApplication::focusWidget(); !fw || !w->tabs_->isAncestorOf(fw)) {
           w->view_->setFocus();
         }
@@ -930,6 +941,7 @@ void ReaderWidget::placeOverlay() {
 
 void ReaderWidget::endTurnAnimation() {
   ++turnToken_;
+  chapterTurn_.animate = false;  // a chapter that is still loading just arrives, unanimated
   if (overlay_) {
     overlay_->abort();
   }
@@ -986,6 +998,15 @@ void ReaderWidget::turnPage(int direction) {
   if (!book_ || loading_ || edge_.dragging) {
     return;
   }
+  if (chapterTurn_.pending) {
+    // The next chapter is still loading: finish the picture now and keep the key press for when it is there.
+    endTurnAnimation();
+    if (queuedTurns_.size() < 4) {
+      queuedTurns_.append(direction);
+      queuePump_.start();
+    }
+    return;
+  }
   if (overlay_->isActive()) {
     endTurnAnimation();  // a quick second turn finishes the first at once
   }
@@ -1016,6 +1037,15 @@ void ReaderWidget::turnPage(int direction) {
       return;
     }
     const bool current = token == w->turnToken_;
+    if (animate && current && !o.isEmpty() && !o.value(QStringLiteral("moved")).toBool() &&
+        o.value(QStringLiteral("paged")).toBool()) {
+      // The edge of the chapter: if there is a neighbour, keep the picture up and turn into it.
+      const int n = w->nextLinear(w->spineIndex_, direction);
+      if (n >= 0) {
+        w->startChapterTurn(direction, n, before.toImage());
+        return;
+      }
+    }
     const bool moved = o.isEmpty() ? false : w->applyTurnResult(o, direction);
     if (animate && current) {
       if (moved) {
@@ -1064,6 +1094,17 @@ bool ReaderWidget::beginDragTurn(int direction) {
       return;
     }
     const bool current = token == w->turnToken_;
+    if (current && !o.isEmpty() && !o.value(QStringLiteral("moved")).toBool() && o.value(QStringLiteral("paged")).toBool()) {
+      const int n = w->nextLinear(w->spineIndex_, direction);
+      if (n >= 0) {
+        // Dragged at the edge of the chapter: there is nothing to follow, so it becomes an animated turn.
+        w->overlay_->begin(before, direction, w->turnPlan(), w->settings_.columns == 2, false);
+        w->edge_.dragging = false;
+        w->edge_.canDrag = true;
+        w->startChapterTurn(direction, n, before.toImage());
+        return;
+      }
+    }
     const bool moved = o.isEmpty() ? false : w->applyTurnResult(o, direction);
     if (!current) {
       return;
@@ -1077,6 +1118,90 @@ bool ReaderWidget::beginDragTurn(int direction) {
     }
   });
   return true;
+}
+
+int ReaderWidget::chapterTurnTimeoutMs() const {
+  const int env = qEnvironmentVariableIntValue("ZREADER_CHAPTER_TURN_TIMEOUT_MS");
+  return env > 0 ? env : 2500;
+}
+
+void ReaderWidget::startChapterTurn(int direction, int spine, const QImage& before) {
+  const quint64 token = turnToken_;
+  chapterTurn_ = ChapterTurn();
+  chapterTurn_.pending = true;
+  chapterTurn_.animate = true;
+  chapterTurn_.direction = direction;
+  chapterTurn_.spine = spine;
+  chapterTurn_.token = token;
+  chapterTurn_.before = before;
+  keepOverlayOnNavigate_ = true;
+  if (direction > 0) {
+    nextChapter();
+  } else {
+    navigateToSpine(spine, 0, QString(), QString(), true);  // arrive on the last page
+  }
+  keepOverlayOnNavigate_ = false;
+  // A slow load must never leave the picture up: after the timeout the chapter simply arrives, as it always did.
+  QTimer::singleShot(chapterTurnTimeoutMs(), this, [this, token] {
+    if (token == turnToken_ && overlay_ && overlay_->state() == PageTurnOverlay::State::Waiting) {
+      endTurnAnimation();
+    }
+  });
+}
+
+void ReaderWidget::onChapterLoadedForTurn() {
+  if (!chapterTurn_.pending) {
+    return;
+  }
+  if (spineIndex_ != chapterTurn_.spine) {  // some other navigation (a link) got there first
+    chapterTurn_ = ChapterTurn();
+    endTurnAnimation();
+    return;
+  }
+  const ChapterTurn t = chapterTurn_;
+  chapterTurn_.pending = false;
+  if (t.animate && t.token == turnToken_ && overlay_->state() == PageTurnOverlay::State::Waiting) {
+    settleChapterTurn(t.token, t.direction, t.before, QDateTime::currentMSecsSinceEpoch() + 1500);
+  }
+}
+
+// Waits until the new chapter shows the page to turn to (its last page when going back; MathJax finished), then
+// takes the picture of it and lets the animation start.
+void ReaderWidget::settleChapterTurn(quint64 token, int direction, const QImage& before, qint64 deadlineMs) {
+  const QPointer<ReaderWidget> self(this);
+  page_->runJavaScript(
+      QStringLiteral("JSON.stringify({s: window.__zr ? window.__zr.state() : {}, m: window.__zr ? window.__zr.mathState() : ''})"),
+      QWebEngineScript::ApplicationWorld, [self, token, direction, before, deadlineMs](const QVariant& v) {
+        ReaderWidget* w = self.data();
+        if (!w || token != w->turnToken_ || w->overlay_->state() != PageTurnOverlay::State::Waiting) {
+          return;
+        }
+        const QJsonObject o = QJsonDocument::fromJson(v.toString().toUtf8()).object();
+        const bool atEnd = o.value(QStringLiteral("s")).toObject().value(QStringLiteral("atBottom")).toBool();
+        const bool mathBusy = o.value(QStringLiteral("m")).toString() == QLatin1String("loading");
+        const bool ready = (direction >= 0 || atEnd) && !mathBusy;
+        if (!ready && QDateTime::currentMSecsSinceEpoch() < deadlineMs) {
+          QTimer::singleShot(60, w, [self, token, direction, before, deadlineMs] {
+            if (ReaderWidget* ww = self.data()) {
+              ww->settleChapterTurn(token, direction, before, deadlineMs);
+            }
+          });
+          return;
+        }
+        w->captureTurnTarget(token, before, 0);
+      });
+}
+
+void ReaderWidget::pumpQueuedTurns() {
+  if (queuedTurns_.isEmpty() || !book_) {
+    queuedTurns_.clear();
+    queuePump_.stop();
+    return;
+  }
+  if (chapterTurn_.pending || restoring_ || turnInFlight_ || loading_) {
+    return;
+  }
+  turnPage(queuedTurns_.takeFirst());  // a turn in progress is finished at once, as for any quick second turn
 }
 
 void ReaderWidget::onTurnSettled(bool committed) {
@@ -1097,8 +1222,9 @@ void ReaderWidget::onTurnSettled(bool committed) {
       w->applyTurnResult(o, back);
     }
     QTimer::singleShot(90, w, [self, token] {
-      if (self && token == self->turnToken_) {
-        self->overlay_->dismiss();
+      ReaderWidget* ww = self.data();
+      if (ww && token == ww->turnToken_) {
+        ww->overlay_->dismiss();
       }
     });
   });
