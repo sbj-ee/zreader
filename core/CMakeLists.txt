@@ -9,6 +9,8 @@ add_library(zreader_core STATIC
   Schema.cpp Schema.hpp
   CoverImage.cpp CoverImage.hpp
   Library.cpp Library.hpp
+  Anchor.cpp Anchor.hpp
+  AnnotationExport.cpp AnnotationExport.hpp
   WatchScanner.cpp WatchScanner.hpp
   EpubResources.cpp EpubResources.hpp
 )

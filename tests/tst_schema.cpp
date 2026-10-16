@@ -57,7 +57,7 @@ class TstSchema : public QObject {
     QVERIFY(latestSchemaVersion() >= 1);
     for (const char* t : {"books", "reading_state", "bookmarks", "collections", "book_collections",
                           "watch_folders", "watch_files", "books_fts", "book_text_fts", "schema_version",
-                          "book_meta_original"}) {
+                          "book_meta_original", "annotations", "annotation_fts"}) {
       QVERIFY2(tableExists(c.db(), QLatin1String(t)), t);
     }
   }
@@ -168,6 +168,55 @@ class TstSchema : public QObject {
     QVERIFY(q.exec(QStringLiteral("INSERT INTO book_meta_original (book_id, title, author) VALUES (7, 'Old Book', 'Some Author')")));
     QVERIFY(q.exec(QStringLiteral("DELETE FROM books WHERE id = 7")));
     QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM book_meta_original")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 0);
+  }
+
+  void upgradeFromV2KeepsEverythingAndAddsAnnotations() {
+    Conn c(dir_.filePath(QStringLiteral("v2.db")), QStringLiteral("v2"));
+    QVERIFY(c.db().open());
+    const QList<Migration> all = libraryMigrations();
+    QVERIFY(all.size() >= 3);
+    QString err;
+    QVERIFY2(migrateSchema(c.db(), all.mid(0, 2), &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), 2);
+    QSqlQuery q(c.db());
+    QVERIFY(q.exec(QStringLiteral("PRAGMA foreign_keys = ON")));
+    QVERIFY2(q.exec(QStringLiteral(
+                 "INSERT INTO books (id, uuid, content_hash, file_path, title, sort_title, author, sort_author, added_at, series) "
+                 "VALUES (3, 'u-3', 'h-3', '/x/z.epub', 'Second Book', 'second book', 'An Author', 'author, an', 1000, 'A Series')")),
+             qPrintable(q.lastError().text()));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO bookmarks (book_id, spine_href, char_offset, snippet, label, created_at) "
+                                  "VALUES (3, 'c1.xhtml', 5, 'snip', 'label', 2000)")));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO books_fts (rowid, title, author, series) VALUES (3, 'Second Book', 'An Author', 'A Series')")));
+    QVERIFY2(migrateSchema(c.db(), all, &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), latestSchemaVersion());
+    QVERIFY(latestSchemaVersion() >= 3);
+    // Existing data intact; the bookmark gained an empty note.
+    QVERIFY(q.exec(QStringLiteral("SELECT label, snippet, note FROM bookmarks WHERE book_id = 3")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toString(), QStringLiteral("label"));
+    QCOMPARE(q.value(1).toString(), QStringLiteral("snip"));
+    QCOMPARE(q.value(2).toString(), QString());
+    QVERIFY(q.exec(QStringLiteral("SELECT series FROM books WHERE id = 3")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toString(), QStringLiteral("A Series"));
+    QVERIFY(q.exec(QStringLiteral("SELECT rowid FROM books_fts WHERE books_fts MATCH 'Second'")));
+    QVERIFY(q.next());
+    // Annotations: insert, index, cascade with the book.
+    QVERIFY2(q.exec(QStringLiteral(
+                 "INSERT INTO annotations (book_id, spine_href, spine_index, start_offset, end_offset, quote, created_at, updated_at) "
+                 "VALUES (3, 'c1.xhtml', 0, 10, 20, 'a quoted bit', 3000, 3000)")),
+             qPrintable(q.lastError().text()));
+    QVERIFY(q.exec(QStringLiteral("SELECT color, note, prefix FROM annotations")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toString(), QStringLiteral("yellow"));  // defaults
+    QCOMPARE(q.value(1).toString(), QString());
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO annotation_fts (rowid, note, quote) VALUES (1, 'my note', 'a quoted bit')")));
+    QVERIFY(q.exec(QStringLiteral("SELECT rowid FROM annotation_fts WHERE annotation_fts MATCH 'quoted'")));
+    QVERIFY(q.next());
+    QVERIFY(q.exec(QStringLiteral("DELETE FROM books WHERE id = 3")));
+    QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM annotations")));
     QVERIFY(q.next());
     QCOMPARE(q.value(0).toInt(), 0);
   }

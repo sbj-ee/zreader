@@ -21,6 +21,7 @@ zreader_add_test(tst_schema)
 zreader_add_test(tst_cover)
 zreader_add_test(tst_cover_gui)
 zreader_add_test(tst_library)
+zreader_add_test(tst_annotations)
 zreader_add_test(tst_watch)
 zreader_add_test(tst_epub_resources)
 

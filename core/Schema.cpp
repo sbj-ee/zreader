@@ -127,6 +127,32 @@ const QList<Migration>& libraryMigrations() {
                   " title, author, series, tokenize = 'unicode61 remove_diacritics 2')"),
               QStringLiteral("INSERT INTO books_fts (rowid, title, author, series) SELECT id, title, author, series FROM books"),
           }},
+      // Version 3: highlights and notes (annotations), bookmark notes. An annotation is anchored by its chapter
+      // (spine_href) and a text-quote anchor: UTF-16 offsets into the chapter text (the same offsets the reading
+      // position uses) plus the quoted text with some text before and after it, so it can be found again by quote
+      // when the offsets no longer fit. Never a pixel position. annotation_fts holds note + quote (rowid = id).
+      {3, {
+              QStringLiteral("ALTER TABLE bookmarks ADD COLUMN note TEXT NOT NULL DEFAULT ''"),
+              QStringLiteral(
+                  "CREATE TABLE annotations ("
+                  " id INTEGER PRIMARY KEY,"
+                  " book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,"
+                  " spine_href TEXT NOT NULL,"
+                  " spine_index INTEGER NOT NULL DEFAULT 0,"
+                  " start_offset INTEGER NOT NULL,"
+                  " end_offset INTEGER NOT NULL,"
+                  " quote TEXT NOT NULL,"
+                  " prefix TEXT NOT NULL DEFAULT '',"
+                  " suffix TEXT NOT NULL DEFAULT '',"
+                  " color TEXT NOT NULL DEFAULT 'yellow',"
+                  " note TEXT NOT NULL DEFAULT '',"
+                  " created_at INTEGER NOT NULL,"
+                  " updated_at INTEGER NOT NULL)"),
+              QStringLiteral("CREATE INDEX idx_annotations_book ON annotations(book_id, spine_index, start_offset)"),
+              QStringLiteral(
+                  "CREATE VIRTUAL TABLE annotation_fts USING fts5("
+                  " note, quote, tokenize = 'unicode61 remove_diacritics 2')"),
+          }},
   };
   return migrations;
 }

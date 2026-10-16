@@ -529,6 +529,12 @@ bool Library::removeBook(qint64 id, bool deleteFile) {
     return fail(db().lastError().text());
   }
   unindexBook(id);
+  {
+    QSqlQuery a(db());
+    a.prepare(QStringLiteral("DELETE FROM annotation_fts WHERE rowid IN (SELECT id FROM annotations WHERE book_id = ?)"));
+    a.addBindValue(id);
+    a.exec();
+  }
   QSqlQuery q(db());
   q.prepare(QStringLiteral("DELETE FROM books WHERE id = ?"));
   q.addBindValue(id);
@@ -638,6 +644,14 @@ int Library::rebuildSearchIndex(const IndexProgress& progress) {
       return -1;
     }
     ++done;
+  }
+  {
+    // Notes and highlights: the annotation index follows the annotations table.
+    Tx tx(db());
+    QSqlQuery w(db());
+    w.exec(QStringLiteral("DELETE FROM annotation_fts"));
+    w.exec(QStringLiteral("INSERT INTO annotation_fts (rowid, note, quote) SELECT id, note, quote FROM annotations"));
+    tx.commit();
   }
   if (progress) {
     progress(done, int(books.size()), QString());
@@ -1306,12 +1320,13 @@ bool Library::markOpened(qint64 bookId) {
 qint64 Library::addBookmark(const Bookmark& b) {
   QSqlQuery q(db());
   q.prepare(QStringLiteral(
-      "INSERT INTO bookmarks (book_id, spine_href, char_offset, snippet, label, created_at) VALUES (?,?,?,?,?,?)"));
+      "INSERT INTO bookmarks (book_id, spine_href, char_offset, snippet, label, note, created_at) VALUES (?,?,?,?,?,?,?)"));
   q.addBindValue(b.bookId);
   q.addBindValue(b.spineHref);
   q.addBindValue(b.charOffset);
   q.addBindValue(txt(b.snippet));
   q.addBindValue(txt(b.label));
+  q.addBindValue(txt(b.note));
   q.addBindValue(nowMs());
   if (!q.exec()) {
     fail(q.lastError().text());
@@ -1324,7 +1339,7 @@ QList<Bookmark> Library::bookmarks(qint64 bookId) const {
   QList<Bookmark> out;
   QSqlQuery q(db());
   q.prepare(QStringLiteral(
-      "SELECT id, book_id, spine_href, char_offset, snippet, label, created_at FROM bookmarks "
+      "SELECT id, book_id, spine_href, char_offset, snippet, label, created_at, note FROM bookmarks "
       "WHERE book_id = ? ORDER BY created_at, id"));
   q.addBindValue(bookId);
   if (!q.exec()) {
@@ -1340,7 +1355,288 @@ QList<Bookmark> Library::bookmarks(qint64 bookId) const {
     b.snippet = q.value(4).toString();
     b.label = q.value(5).toString();
     b.createdAt = q.value(6).toLongLong();
+    b.note = q.value(7).toString();
     out.append(b);
+  }
+  return out;
+}
+
+bool Library::updateBookmark(qint64 id, const QString& label, const QString& note) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE bookmarks SET label = ?, note = ? WHERE id = ?"));
+  q.addBindValue(txt(label.simplified()));
+  q.addBindValue(txt(note.trimmed()));
+  q.addBindValue(id);
+  return q.exec() || fail(q.lastError().text());
+}
+
+std::optional<Bookmark> Library::bookmarkNear(qint64 bookId, const QString& spineHref, qint64 offset,
+                                              qint64 radius) const {
+  std::optional<Bookmark> best;
+  qint64 bestDist = radius + 1;
+  for (const Bookmark& b : bookmarks(bookId)) {
+    if (b.spineHref != spineHref) {
+      continue;
+    }
+    const qint64 d = std::llabs(b.charOffset - offset);
+    if (d <= radius && d < bestDist) {
+      best = b;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+QList<Bookmark> Library::allBookmarks(const QString& filter) const {
+  QList<Bookmark> out;
+  QSqlQuery q(db());
+  QString sql = QStringLiteral(
+      "SELECT m.id, m.book_id, m.spine_href, m.char_offset, m.snippet, m.label, m.created_at, m.note, b.title "
+      "FROM bookmarks m JOIN books b ON b.id = m.book_id");
+  const QString f = filter.trimmed();
+  if (!f.isEmpty()) {
+    sql += QStringLiteral(" WHERE m.label LIKE ? ESCAPE '\\' OR m.snippet LIKE ? ESCAPE '\\' OR m.note LIKE ? ESCAPE '\\' "
+                          "OR b.title LIKE ? ESCAPE '\\'");
+  }
+  sql += QStringLiteral(" ORDER BY m.created_at DESC, m.id DESC");
+  q.prepare(sql);
+  if (!f.isEmpty()) {
+    QString esc = f;
+    esc.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('%'), QStringLiteral("\\%")).replace(QLatin1Char('_'), QStringLiteral("\\_"));
+    const QString like = QStringLiteral("%") + esc + QStringLiteral("%");
+    for (int i = 0; i < 4; ++i) {
+      q.addBindValue(like);
+    }
+  }
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    Bookmark b;
+    b.id = q.value(0).toLongLong();
+    b.bookId = q.value(1).toLongLong();
+    b.spineHref = q.value(2).toString();
+    b.charOffset = q.value(3).toLongLong();
+    b.snippet = q.value(4).toString();
+    b.label = q.value(5).toString();
+    b.createdAt = q.value(6).toLongLong();
+    b.note = q.value(7).toString();
+    b.bookTitle = q.value(8).toString();
+    out.append(b);
+  }
+  return out;
+}
+
+// ---- highlights and notes ----
+
+namespace {
+Annotation annotationFromRow(const QSqlQuery& q) {
+  Annotation a;
+  a.id = q.value(0).toLongLong();
+  a.bookId = q.value(1).toLongLong();
+  a.spineHref = q.value(2).toString();
+  a.spineIndex = q.value(3).toInt();
+  a.start = q.value(4).toLongLong();
+  a.end = q.value(5).toLongLong();
+  a.quote = q.value(6).toString();
+  a.prefix = q.value(7).toString();
+  a.suffix = q.value(8).toString();
+  a.color = q.value(9).toString();
+  a.note = q.value(10).toString();
+  a.createdAt = q.value(11).toLongLong();
+  a.updatedAt = q.value(12).toLongLong();
+  return a;
+}
+const char* kAnnotationColumns =
+    "a.id, a.book_id, a.spine_href, a.spine_index, a.start_offset, a.end_offset, a.quote, a.prefix, a.suffix, "
+    "a.color, a.note, a.created_at, a.updated_at";
+}  // namespace
+
+qint64 Library::addAnnotation(const Annotation& a) {
+  if (a.quote.isEmpty() || a.end <= a.start) {
+    fail(QStringLiteral("empty annotation"));
+    return -1;
+  }
+  Tx tx(db());
+  if (!tx.started()) {
+    fail(db().lastError().text());
+    return -1;
+  }
+  const qint64 now = nowMs();
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "INSERT INTO annotations (book_id, spine_href, spine_index, start_offset, end_offset, quote, prefix, suffix, "
+      "color, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"));
+  q.addBindValue(a.bookId);
+  q.addBindValue(a.spineHref);
+  q.addBindValue(a.spineIndex);
+  q.addBindValue(a.start);
+  q.addBindValue(a.end);
+  q.addBindValue(txt(a.quote));
+  q.addBindValue(txt(a.prefix));
+  q.addBindValue(txt(a.suffix));
+  q.addBindValue(a.color.isEmpty() ? QStringLiteral("yellow") : a.color);
+  q.addBindValue(txt(a.note.trimmed()));
+  q.addBindValue(now);
+  q.addBindValue(now);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return -1;
+  }
+  const qint64 id = q.lastInsertId().toLongLong();
+  QSqlQuery f(db());
+  f.prepare(QStringLiteral("INSERT INTO annotation_fts (rowid, note, quote) VALUES (?,?,?)"));
+  f.addBindValue(id);
+  f.addBindValue(txt(a.note.trimmed()));
+  f.addBindValue(txt(a.quote));
+  if (!f.exec() || !tx.commit()) {
+    fail(f.lastError().text());
+    return -1;
+  }
+  return id;
+}
+
+std::optional<Annotation> Library::annotation(qint64 id) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT %1 FROM annotations a WHERE a.id = ?").arg(QLatin1String(kAnnotationColumns)));
+  q.addBindValue(id);
+  if (q.exec() && q.next()) {
+    return annotationFromRow(q);
+  }
+  return std::nullopt;
+}
+
+QList<Annotation> Library::annotations(qint64 bookId, const QString& spineHref) const {
+  QList<Annotation> out;
+  QSqlQuery q(db());
+  QString sql = QStringLiteral("SELECT %1 FROM annotations a WHERE a.book_id = ?").arg(QLatin1String(kAnnotationColumns));
+  if (!spineHref.isEmpty()) {
+    sql += QStringLiteral(" AND a.spine_href = ?");
+  }
+  sql += QStringLiteral(" ORDER BY a.spine_index, a.start_offset, a.id");
+  q.prepare(sql);
+  q.addBindValue(bookId);
+  if (!spineHref.isEmpty()) {
+    q.addBindValue(spineHref);
+  }
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    out.append(annotationFromRow(q));
+  }
+  return out;
+}
+
+bool Library::updateAnnotation(qint64 id, const QString& color, const QString& note) {
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  const auto cur = annotation(id);
+  if (!cur) {
+    return fail(QStringLiteral("no such annotation"));
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("UPDATE annotations SET color = ?, note = ?, updated_at = ? WHERE id = ?"));
+  q.addBindValue(color.isEmpty() ? cur->color : color);
+  q.addBindValue(txt(note.trimmed()));
+  q.addBindValue(nowMs());
+  q.addBindValue(id);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  QSqlQuery f(db());
+  f.prepare(QStringLiteral("UPDATE annotation_fts SET note = ? WHERE rowid = ?"));
+  f.addBindValue(txt(note.trimmed()));
+  f.addBindValue(id);
+  if (!f.exec()) {
+    return fail(f.lastError().text());
+  }
+  return tx.commit() || fail(db().lastError().text());
+}
+
+bool Library::moveAnnotation(qint64 id, qint64 start, qint64 end, const QString& quote, const QString& prefix,
+                             const QString& suffix) {
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "UPDATE annotations SET start_offset = ?, end_offset = ?, quote = ?, prefix = ?, suffix = ? WHERE id = ?"));
+  q.addBindValue(start);
+  q.addBindValue(end);
+  q.addBindValue(txt(quote));
+  q.addBindValue(txt(prefix));
+  q.addBindValue(txt(suffix));
+  q.addBindValue(id);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  QSqlQuery f(db());
+  f.prepare(QStringLiteral("UPDATE annotation_fts SET quote = ? WHERE rowid = ?"));
+  f.addBindValue(txt(quote));
+  f.addBindValue(id);
+  if (!f.exec()) {
+    return fail(f.lastError().text());
+  }
+  return tx.commit() || fail(db().lastError().text());
+}
+
+bool Library::removeAnnotation(qint64 id) {
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  QSqlQuery f(db());
+  f.prepare(QStringLiteral("DELETE FROM annotation_fts WHERE rowid = ?"));
+  f.addBindValue(id);
+  f.exec();
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("DELETE FROM annotations WHERE id = ?"));
+  q.addBindValue(id);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  return tx.commit() || fail(db().lastError().text());
+}
+
+int Library::annotationCount(qint64 bookId) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT COUNT(*) FROM annotations WHERE book_id = ?"));
+  q.addBindValue(bookId);
+  return q.exec() && q.next() ? q.value(0).toInt() : 0;
+}
+
+QList<Annotation> Library::allAnnotations(const QString& search) const {
+  QList<Annotation> out;
+  QSqlQuery q(db());
+  const bool searching = !search.trimmed().isEmpty();
+  const QString words = searching ? ftsQueryFromText(search) : QString();
+  if (searching && words.isEmpty()) {
+    return out;  // only punctuation: nothing can match
+  }
+  QString sql = QStringLiteral("SELECT %1, b.title FROM annotations a JOIN books b ON b.id = a.book_id")
+                    .arg(QLatin1String(kAnnotationColumns));
+  if (!words.isEmpty()) {
+    sql += QStringLiteral(" WHERE a.id IN (SELECT rowid FROM annotation_fts WHERE annotation_fts MATCH ?)");
+  }
+  sql += QStringLiteral(" ORDER BY b.sort_title COLLATE NOCASE, a.book_id, a.spine_index, a.start_offset, a.id");
+  q.prepare(sql);
+  if (!words.isEmpty()) {
+    q.addBindValue(words);
+  }
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    Annotation a = annotationFromRow(q);
+    a.bookTitle = q.value(13).toString();
+    out.append(a);
   }
   return out;
 }
