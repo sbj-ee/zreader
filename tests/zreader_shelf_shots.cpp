@@ -86,6 +86,7 @@ int main(int argc, char* argv[]) {
     win.library()->importBook(f);
   }
   win.libraryWidget()->reload();
+  emit win.libraryWidget()->libraryEdited();  // refreshes the book count in the status bar
   std::printf("imported %d real book(s)\n", int(win.library()->bookCount()));
   if (!real.isEmpty()) {
     shotAll(QStringLiteral("shelf-nas"));
@@ -97,7 +98,7 @@ int main(int argc, char* argv[]) {
   const QList<QPair<QString, QString>> titles = {
       {"Moby Dick", "Herman Melville"}, {"The Secret Garden", "Frances Hodgson Burnett"},
       {"Beyond Good and Evil", "Friedrich Nietzsche"}, {"The Old Man and the Sea", "Ernest Hemingway"},
-      {"The Republic", "Plato"}, {"Silas Marner", "George Eliot"}, {"Pride and Prejudice", "Jane Austen"},
+      {"The Republic", "Plato"}, {"Silas Marner", "George Eliot"}, {"Jane Eyre", "Jane Austen"},
       {"The Red Badge of Courage", "Stephen Crane"}, {"Walden", "Henry David Thoreau"}, {"Jane Eyre", "Charlotte Bronte"},
       {"The Great Gatsby", "F. Scott Fitzgerald"}, {"The Odyssey", "Homer"}, {"Anna Karenina", "Leo Tolstoy"},
       {"Crime and Punishment", "Fyodor Dostoevsky"}, {"Leaves of Grass", "Walt Whitman"},
@@ -152,6 +153,7 @@ int main(int argc, char* argv[]) {
     win.library()->saveReadingState(st);
   }
   win.libraryWidget()->reload();
+  emit win.libraryWidget()->libraryEdited();
   QTest::qWait(200);
   std::printf("library now has %d book(s)\n", int(win.library()->bookCount()));
   shotAll(QStringLiteral("shelf-mixed"));
@@ -165,7 +167,7 @@ int main(int argc, char* argv[]) {
     BookListModel* m = view->bookModel();
     int target = -1;
     for (int r = 0; r < m->bookCount(); ++r) {
-      if (m->books()[r].title == QLatin1String("Pride and Prejudice")) {
+      if (m->books()[r].title == QLatin1String("Jane Eyre")) {
         target = r;
       }
     }

@@ -774,6 +774,11 @@ void SpineShelfView::paintSpine(QPainter& p, int position, bool lifted) {
       QColor tint = t.selectionOutline;
       tint.setAlpha(46);
       p.fillRect(QRectF(r).translated(0, amount > 0 ? -t.hoverLift * amount : 0), tint);
+      QColor ring = t.selectionRing;
+      ring.setAlpha(230);
+      p.setPen(QPen(ring, 1.5));
+      p.setBrush(Qt::NoBrush);
+      p.drawRoundedRect(outline.adjusted(-1.5, -1.5, 1.5, 1.5), 3, 3);
       p.setPen(QPen(t.selectionOutline, 2));
     } else {
       p.setPen(QPen(t.selectionOutline, 1, Qt::DotLine));

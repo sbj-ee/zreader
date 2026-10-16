@@ -82,6 +82,7 @@ struct ShelfTokens {
   QColor progressTrack = QColor(0, 0, 0, 64);   // alpha .25
   QColor progressFill = QColor(0x00, 0xCD, 0x00);  // the family accent, all themes
   QColor selectionOutline;          // the theme's accent
+  QColor selectionRing;             // a thin light ring outside it, so a selected dark spine stands out on the wall
   QStringList titleFonts;           // families, first available wins
   bool titleUppercase = false;
   bool authorUppercase = true;

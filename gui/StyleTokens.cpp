@@ -37,6 +37,7 @@ ShelfTokens makeLight() {
   t.spines = {c("#7A2E2E"), c("#2F4A36"), c("#2B3A55"), c("#B08B57"),
               c("#5A3A24"), c("#4A5560"), c("#E6D5A8"), c("#9A5434")};
   t.selectionOutline = c("#2B3A55");
+  t.selectionRing = c("#F6EBCB");
   return t;
 }
 
@@ -55,6 +56,7 @@ ShelfTokens makeSepia() {
   t.spines = {c("#6F3030"), c("#3A4A34"), c("#354050"), c("#A68451"),
               c("#54392A"), c("#55575A"), c("#DCCB9C"), c("#8F5535")};
   t.selectionOutline = c("#354050");
+  t.selectionRing = c("#F1E4C3");
   return t;
 }
 
@@ -78,6 +80,7 @@ ShelfTokens makeDark() {
   t.authorOnLight = t.textOnLight;
   t.underShadow = rgba(0, 0, 0, 0.5);
   t.selectionOutline = c("#00CD00");
+  t.selectionRing = c("#E0CFA0");
   return t;
 }
 
@@ -110,6 +113,7 @@ ShelfTokens makeZterminal() {
   t.spineRightShadow = rgba(0, 0, 0, 0.35);
   t.castShadow = rgba(0, 0, 0, 0.45);
   t.selectionOutline = c("#00CD00");
+  t.selectionRing = c("#0D1117");
   t.titleFonts = {QStringLiteral("JetBrains Mono"), QStringLiteral("DejaVu Sans Mono"), QStringLiteral("monospace")};
   t.titlePx = 11;
   t.titleMinPx = 9;
