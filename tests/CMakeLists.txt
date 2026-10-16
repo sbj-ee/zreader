@@ -51,12 +51,23 @@ if(ZREADER_HAVE_WIDGETS)
   zreader_set_warnings(tst_shelf)
   add_test(NAME tst_shelf COMMAND tst_shelf)
   set_tests_properties(tst_shelf PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+  # The page turn: tokens, easing, curl geometry, painter output, overlay animation and drag release.
+  add_executable(tst_pageturn tst_pageturn.cpp)
+  target_link_libraries(tst_pageturn PRIVATE zreader_gui Qt6::Test)
+  zreader_set_warnings(tst_pageturn)
+  add_test(NAME tst_pageturn COMMAND tst_pageturn)
+  set_tests_properties(tst_pageturn PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
   # Library page, models, background service, watch-folder dialog (needs the test fixtures).
   add_executable(tst_gui_library tst_gui_library.cpp)
   target_link_libraries(tst_gui_library PRIVATE zreader_gui zreader_testutil Qt6::Test)
   zreader_set_warnings(tst_gui_library)
   add_test(NAME tst_gui_library COMMAND tst_gui_library)
   set_tests_properties(tst_gui_library PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # Renders curl contact sheets of made-up pages in every theme (manual tool, not a test).
+  add_executable(pageturn_strip pageturn_strip.cpp)
+  target_link_libraries(pageturn_strip PRIVATE zreader_gui)
+  zreader_set_warnings(pageturn_strip)
 
   # Renders a PNG strip of spinner frames (manual tool, not a test).
   add_executable(spinner_strip spinner_strip.cpp)
@@ -87,6 +98,9 @@ if(ZREADER_HAVE_WEBENGINE)
   add_executable(zreader_shelf_shots zreader_shelf_shots.cpp)
   target_link_libraries(zreader_shelf_shots PRIVATE zreader_app zreader_testutil)
   zreader_set_warnings(zreader_shelf_shots)
+  add_executable(zreader_pageturn_shots zreader_pageturn_shots.cpp)
+  target_link_libraries(zreader_pageturn_shots PRIVATE zreader_app zreader_testutil)
+  zreader_set_warnings(zreader_pageturn_shots)
   add_executable(zreader_polish_shots zreader_polish_shots.cpp)
   target_link_libraries(zreader_polish_shots PRIVATE zreader_app zreader_testutil)
   zreader_set_warnings(zreader_polish_shots)
@@ -117,6 +131,17 @@ if(ZREADER_HAVE_WEBENGINE)
     add_test(NAME tst_annotations_reader COMMAND tst_annotations_reader)
   endif()
   set_tests_properties(tst_annotations_reader PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+
+  # The page turn in the reader: keys, wheel, margin clicks and drags, reduced motion, styles, themes, settings.
+  add_executable(tst_pageturn_reader tst_pageturn_reader.cpp)
+  target_link_libraries(tst_pageturn_reader PRIVATE zreader_app zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_pageturn_reader)
+  if(ZREADER_XVFB_RUN)
+    add_test(NAME tst_pageturn_reader COMMAND ${ZREADER_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:tst_pageturn_reader>)
+  else()
+    add_test(NAME tst_pageturn_reader COMMAND tst_pageturn_reader)
+  endif()
+  set_tests_properties(tst_pageturn_reader PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 
   # The application window: drag and drop, watch folders and the live scanner, import phases, settings restore.
   add_executable(tst_app_window tst_app_window.cpp)

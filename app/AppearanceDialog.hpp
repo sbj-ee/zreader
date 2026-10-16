@@ -30,6 +30,9 @@ class AppearanceForm : public QWidget {
   QSpinBox* sizeSpin() const { return size_; }
   QCheckBox* pagedCheck() const { return paged_; }
   QComboBox* columnsCombo() const { return columns_; }
+  QComboBox* turnStyleCombo() const { return turnStyle_; }
+  QComboBox* turnSpeedCombo() const { return turnSpeed_; }
+  QCheckBox* reduceMotionCheck() const { return reduceMotion_; }
 
  signals:
   void settingsChanged(const zreader::ReaderSettings& settings);
@@ -44,6 +47,9 @@ class AppearanceForm : public QWidget {
   QCheckBox* publisher_;
   QCheckBox* paged_;
   QComboBox* columns_;
+  QComboBox* turnStyle_;
+  QComboBox* turnSpeed_;
+  QCheckBox* reduceMotion_;
   ReaderSettings current_;  // fields the dialog does not edit are kept as they were
   bool updating_ = false;
 };

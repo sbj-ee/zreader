@@ -7,6 +7,7 @@
 #include "LibraryWidget.hpp"
 #include "MetadataDialog.hpp"
 #include "MainWindow.hpp"
+#include "PageTurn.hpp"
 #include "PreferencesDialog.hpp"
 #include "ReaderWidget.hpp"
 #include "BookListModel.hpp"
@@ -119,7 +120,7 @@ class TstMenus : public QObject {
             view.contains("Reading Mode") && view.contains("Theme") && view.contains("Zoom") && view.contains("Appearance…"));
     QCOMPARE(texts(win.menu("sortMenu")),
              (QStringList{"Title", "Author", "Series", "Date Added", "Last Opened", "Ascending", "Descending"}));
-    QCOMPARE(texts(win.menu("readingModeMenu")), (QStringList{"Continuous Scrolling", "Paged", "Two Pages Side by Side"}));
+    QCOMPARE(texts(win.menu("readingModeMenu")), (QStringList{"Continuous Scrolling", "Paged", "Two Pages Side by Side", "Next Page", "Previous Page", "Page Turn"}));
     QCOMPARE(texts(win.menu("themeMenu")), (QStringList{"Light", "Sepia", "Dark", "zterminal"}));
     QCOMPARE(texts(win.menu("zoomMenu")), (QStringList{"Bigger text", "Smaller text", "Actual size"}));
     const QStringList help = texts(win.menu("helpMenu"));
@@ -251,6 +252,41 @@ class TstMenus : public QObject {
     QVERIFY(win.gridAction()->isEnabled());
     QVERIFY(win.shelfAction()->isEnabled());
     QVERIFY(win.sortAction(SortField::Title)->isEnabled());
+  }
+
+  // The page turn: Reading Mode > Page Turn (Curl, Slide, Fade, None), Next/Previous Page, remembered in the settings.
+  void pageTurnMenuAndPageActions() {
+    const QString d = useData(QStringLiteral("pageturnmenu"));
+    {
+      MainWindow win(optionsFor(d));
+      QMenu* turn = win.menu("pageTurnMenu");
+      QVERIFY(turn);
+      QCOMPARE(texts(turn), (QStringList{"Curl", "Slide", "Fade", "None"}));
+      QCOMPARE(win.readerSettings().turnStyle, QStringLiteral("curl"));  // the default
+      QVERIFY(win.turnStyleAction(QStringLiteral("curl"))->isChecked());
+      // They only apply to paged reading.
+      QVERIFY(!win.turnStyleAction(QStringLiteral("slide"))->isEnabled());
+      QVERIFY(!win.nextPageAction()->isEnabled());
+      win.pagedAction()->trigger();
+      QVERIFY(win.turnStyleAction(QStringLiteral("slide"))->isEnabled());
+      QVERIFY(win.nextPageAction()->isEnabled());
+      QVERIFY(win.previousPageAction()->isEnabled());
+      win.turnStyleAction(QStringLiteral("slide"))->trigger();
+      QCOMPARE(win.readerSettings().turnStyle, QStringLiteral("slide"));
+      QVERIFY(win.turnStyleAction(QStringLiteral("slide"))->isChecked());
+      QVERIFY(!win.turnStyleAction(QStringLiteral("curl"))->isChecked());
+      QCOMPARE(win.reader()->turnPlan().style, TurnStyle::Slide);
+      win.turnStyleAction(QStringLiteral("none"))->trigger();
+      QCOMPARE(win.reader()->turnPlan().style, TurnStyle::None);
+      // The choice is also the one in Preferences, and both are saved.
+      QVERIFY(win.nextPageAction()->shortcut().isEmpty());  // the keys are the reader's own (arrows, space, Page Up/Down)
+      win.turnStyleAction(QStringLiteral("fade"))->trigger();
+    }
+    {
+      MainWindow win(optionsFor(d));
+      QCOMPARE(win.readerSettings().turnStyle, QStringLiteral("fade"));
+      QVERIFY(win.turnStyleAction(QStringLiteral("fade"))->isChecked());
+    }
   }
 
   // "Shelf Props" (the Atlas statue): a checkable View entry, on by default, remembered, passed to the Shelf.

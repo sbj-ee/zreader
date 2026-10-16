@@ -56,12 +56,26 @@ AppearanceForm::AppearanceForm(const ReaderSettings& settings, QWidget* parent) 
   form->addRow(QString(), publisher_);
 
   paged_ = new QCheckBox(tr("Paged reading (turn pages instead of scrolling)"), this);
-  paged_->setToolTip(tr("Arrow keys, space, Page Up/Down, Home and End turn pages; the position is kept either way."));
+  paged_->setToolTip(tr("Arrow keys, space, Page Up/Down, Home and End turn pages, and so do a click or a drag in the outer margins; the position is kept either way."));
   form->addRow(QString(), paged_);
   columns_ = new QComboBox(this);
   columns_->addItem(tr("One page"), 1);
   columns_->addItem(tr("Two pages (spread)"), 2);
   form->addRow(tr("Pages on screen"), columns_);
+  turnStyle_ = new QComboBox(this);
+  turnStyle_->addItem(tr("Curl"), QStringLiteral("curl"));
+  turnStyle_->addItem(tr("Slide"), QStringLiteral("slide"));
+  turnStyle_->addItem(tr("Fade"), QStringLiteral("fade"));
+  turnStyle_->addItem(tr("None"), QStringLiteral("none"));
+  turnStyle_->setToolTip(tr("How a page turn looks in paged reading. Curl is the page lifting from its lower outer corner."));
+  form->addRow(tr("Page turn"), turnStyle_);
+  turnSpeed_ = new QComboBox(this);
+  turnSpeed_->addItem(tr("Slow"), QStringLiteral("slow"));
+  turnSpeed_->addItem(tr("Normal"), QStringLiteral("normal"));
+  turnSpeed_->addItem(tr("Fast"), QStringLiteral("fast"));
+  form->addRow(tr("Turn speed"), turnSpeed_);
+  reduceMotion_ = new QCheckBox(tr("Reduce motion (a short cross-fade instead of the page turn)"), this);
+  form->addRow(QString(), reduceMotion_);
 
   setLayout(form);
 
@@ -74,9 +88,18 @@ AppearanceForm::AppearanceForm(const ReaderSettings& settings, QWidget* parent) 
   connect(publisher_, &QCheckBox::toggled, this, [this] { emitChanged(); });
   connect(paged_, &QCheckBox::toggled, this, [this] {
     columns_->setEnabled(paged_->isChecked());
+    turnStyle_->setEnabled(paged_->isChecked());
+    turnSpeed_->setEnabled(paged_->isChecked() && turnStyle_->currentData().toString() != QLatin1String("none"));
+    reduceMotion_->setEnabled(paged_->isChecked());
     emitChanged();
   });
   connect(columns_, &QComboBox::currentIndexChanged, this, [this] { emitChanged(); });
+  connect(turnStyle_, &QComboBox::currentIndexChanged, this, [this] {
+    turnSpeed_->setEnabled(turnStyle_->currentData().toString() != QLatin1String("none") && paged_->isChecked());
+    emitChanged();
+  });
+  connect(turnSpeed_, &QComboBox::currentIndexChanged, this, [this] { emitChanged(); });
+  connect(reduceMotion_, &QCheckBox::toggled, this, [this] { emitChanged(); });
 }
 
 QStringList AppearanceForm::fontChoices() {
@@ -103,6 +126,9 @@ ReaderSettings AppearanceForm::settings() const {
   s.publisherStyles = publisher_->isChecked();
   s.paged = paged_->isChecked();
   s.columns = columns_->currentData().toInt();
+  s.turnStyle = turnStyle_->currentData().toString();
+  s.turnSpeed = turnSpeed_->currentData().toString();
+  s.reduceMotion = reduceMotion_->isChecked();
   s.sanitize();
   return s;
 }
@@ -124,6 +150,12 @@ void AppearanceForm::setSettings(const ReaderSettings& s) {
   paged_->setChecked(s.paged);
   columns_->setCurrentIndex(std::max(0, columns_->findData(s.columns == 2 ? 2 : 1)));
   columns_->setEnabled(s.paged);
+  turnStyle_->setCurrentIndex(std::max(0, turnStyle_->findData(s.turnStyle)));
+  turnSpeed_->setCurrentIndex(std::max(0, turnSpeed_->findData(s.turnSpeed)));
+  reduceMotion_->setChecked(s.reduceMotion);
+  turnStyle_->setEnabled(s.paged);
+  turnSpeed_->setEnabled(s.paged && s.turnStyle != QLatin1String("none"));
+  reduceMotion_->setEnabled(s.paged);
   updating_ = false;
 }
 

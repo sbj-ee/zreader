@@ -17,6 +17,9 @@ struct ReaderSettings {
   bool publisherStyles = false;                   // keep the book's own fonts and colours
   bool paged = false;                             // paginated columns instead of continuous scroll
   int columns = 1;                                // pages per spread in paged mode (1 or 2)
+  QString turnStyle = QStringLiteral("curl");     // page turn in paged mode: curl, slide, fade or none
+  QString turnSpeed = QStringLiteral("normal");   // slow, normal or fast
+  bool reduceMotion = false;                      // a 150 ms cross-fade instead of any movement
 
   static ReaderSettings load(QSettings& s);
   void save(QSettings& s) const;

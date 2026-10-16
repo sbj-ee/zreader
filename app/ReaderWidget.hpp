@@ -2,6 +2,7 @@
 
 #include "EpubBook.hpp"
 #include "Library.hpp"
+#include "PageTurn.hpp"
 #include "ReaderSettings.hpp"
 #include "ReaderTheme.hpp"
 
@@ -16,6 +17,7 @@
 
 class QAction;
 class QKeyEvent;
+class QMouseEvent;
 class QLabel;
 class QMenu;
 class QPushButton;
@@ -151,6 +153,13 @@ class ReaderWidget : public QWidget {
   void turnPage(int direction);
   void goToPageEdge(bool end);  // first/last page of the chapter (Home/End)
   bool isPaged() const { return settings_.paged; }
+  // The page-turn animation: what the next turn would do (style, duration; reduced motion applied), and the
+  // overlay that plays it (hidden when nothing is turning). Reduced motion is the setting or ZREADER_REDUCE_MOTION=1.
+  TurnPlan turnPlan() const;
+  PageTurnOverlay* turnOverlay() const { return overlay_; }
+  bool reducedMotion() const;
+  // Width of each outer margin strip that turns the page on a click or a drag (paged mode).
+  int edgeZoneWidth() const;
   // "Page 3 of 12 · 42%" in paged mode, "42%" otherwise (for the status bar).
   QString positionText() const;
   int currentPage() const { return lastPage_; }
@@ -199,6 +208,21 @@ class ReaderWidget : public QWidget {
                        bool toEnd = false);
   bool eventFilter(QObject* watched, QEvent* event) override;
   bool handleReaderKey(QKeyEvent* e);
+  bool handleEdgeMouse(QObject* watched, QMouseEvent* e);
+  void placeOverlay();
+  void endTurnAnimation();
+  void captureTurnTarget(quint64 token, const QImage& before, int attempt);
+  void runTurnScript(int direction, std::function<void(const QJsonObject&)> done);
+  bool applyTurnResult(const QJsonObject& result, int direction);  // true when the page moved
+  bool beginDragTurn(int direction);
+  void onTurnSettled(bool committed);
+  // A turn across a chapter edge: the outgoing page is pictured, the neighbouring chapter loads, and the picture of
+  // its first (or, going back, last) page is taken once it has rendered; then the usual animation plays.
+  void startChapterTurn(int direction, int spine, const QImage& before);
+  void onChapterLoadedForTurn();
+  void settleChapterTurn(quint64 token, int direction, const QImage& before, qint64 deadlineMs);
+  void pumpQueuedTurns();
+  int chapterTurnTimeoutMs() const;
   void startMathJax(const QString& zipPath);
   void poll();
   void handleState(const QVariantMap& state);
@@ -273,6 +297,30 @@ class ReaderWidget : public QWidget {
   int lastPage_ = 0;
   int lastPages_ = 1;
   bool turnInFlight_ = false;
+  PageTurnOverlay* overlay_ = nullptr;
+  quint64 turnToken_ = 0;
+  struct EdgePress {
+    bool pressed = false;
+    bool moved = false;      // moved past the click slop (a drag, or a drag the wrong way)
+    bool dragging = false;   // the overlay follows the pointer
+    bool canDrag = false;
+    int side = 0;            // +1 right margin (forward), -1 left margin (back)
+    QPoint start;
+  };
+  EdgePress edge_;
+  struct ChapterTurn {
+    bool pending = false;  // the neighbouring chapter is loading because of a turn
+    bool animate = false;  // the overlay is still waiting for it (cleared by a newer turn or the timeout)
+    int direction = 0;
+    int spine = -1;
+    quint64 token = 0;
+    QImage before;
+  };
+  ChapterTurn chapterTurn_;
+  quint64 navSerial_ = 0;  // counts navigations, so a turn answered after a jump elsewhere is ignored
+  bool keepOverlayOnNavigate_ = false;
+  QList<int> queuedTurns_;  // turns asked for while a chapter turn was loading: never lost, applied afterwards
+  QTimer queuePump_;
   qint64 lastWheelMs_ = 0;
   QString mathState_ = QStringLiteral("none");
   bool lastAtBottom_ = false;
