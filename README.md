@@ -72,6 +72,26 @@ cover grid and the list. The choice is remembered.
   books imported earlier are measured once in the background the first time the Shelf is shown.
 - Screenshots: `zreader_shelf_shots OUTDIR [--real FILE]...` (a manual tool, run under xvfb; temporary library only).
 
+## Page turn
+
+In paged reading (View ▸ Reading Mode ▸ Paged, Ctrl+P) a page turn is animated. The style and speed are in
+Preferences ▸ Reading (and View ▸ Reading Mode ▸ Page Turn): **Curl** (the default), **Slide**, **Fade** or **None**,
+at Slow, Normal or Fast.
+
+- **Curl**: the page lifts from its lower outer corner along a diagonal fold; its back shows the page text ghosted
+  and mirrored; a lit crest and a shaded band run along the fold, a shadow falls on the page beneath, thin page-stack
+  lines show on the outer edges and, with two pages on screen, a soft shadow lies in the gutter. 450 ms,
+  `cubic-bezier(.45, .05, .25, 1)`. The text is never scaled or blurred.
+- **Ways to turn**: the arrow keys, Page Up/Down and Space (Shift+Space goes back), the mouse wheel, the mouse's back
+  and forward buttons, View ▸ Reading Mode ▸ Next / Previous Page, a click in the outer 12 % of the page on either side,
+  or a **drag** from there: the page follows the pointer; let go past 35 % and it completes, otherwise it snaps back in
+  200 ms. A second turn during one finishes it at once.
+- **Reduced motion** (Preferences ▸ Reading, or `ZREADER_REDUCE_MOTION=1`) replaces every style with a 150 ms
+  cross-fade: no curl, no slide.
+- Each theme has its own paper, curl-back and shadow colours, all in `PageTurnTokens` (`gui/StyleTokens.cpp`).
+- Screenshots and the curl GIF: `zreader_pageturn_shots OUTDIR [--real FILE]` (a manual tool, run only on a virtual
+  display; temporary library only).
+
 ## Editing metadata
 
 Select a book (or several) and use **Library ▸ Edit Metadata…** (Ctrl+E) or right-click ▸ **Edit Metadata…**.
