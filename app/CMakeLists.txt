@@ -2,6 +2,16 @@
 # CMakeLists.txt). Everything is in a static library so the tests can link it.
 find_package(Qt6 6.4 REQUIRED COMPONENTS Concurrent WebChannel)
 
+# Help > About reads the license and the third-party notices from compiled-in resources. The license is the
+# repository's LICENSE file when there is one; until a license is chosen it is a clearly marked placeholder.
+if(EXISTS "${PROJECT_SOURCE_DIR}/LICENSE")
+  set(ZREADER_LICENSE_FILE "${PROJECT_SOURCE_DIR}/LICENSE")
+else()
+  set(ZREADER_LICENSE_FILE "${CMAKE_CURRENT_SOURCE_DIR}/about/LICENSE.placeholder.txt")
+endif()
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/zreader_about.qrc.in" "${CMAKE_CURRENT_BINARY_DIR}/zreader_about.qrc" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md")
+
 add_library(zreader_app STATIC
   EpubSchemeHandler.cpp EpubSchemeHandler.hpp
   MathJaxAssets.cpp MathJaxAssets.hpp
@@ -16,7 +26,9 @@ add_library(zreader_app STATIC
   Shortcuts.cpp Shortcuts.hpp
   MainWindow.cpp MainWindow.hpp
   AppIcon.cpp AppIcon.hpp
+  AboutDialog.cpp AboutDialog.hpp
   zreader_icons.qrc
+  "${CMAKE_CURRENT_BINARY_DIR}/zreader_about.qrc"
 )
 target_include_directories(zreader_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(zreader_app PUBLIC zreader_core zreader_gui Qt6::Widgets Qt6::WebEngineWidgets

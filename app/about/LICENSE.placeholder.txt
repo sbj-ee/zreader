@@ -1,0 +1,10 @@
+[ PLACEHOLDER: no license has been chosen for zreader yet ]
+
+This repository has no LICENSE file. This text is only a placeholder, shown by Help > About > License. When a LICENSE file is added at the top of the repository, the build embeds it here instead, with no code change.
+
+What the repository says today (packaging/debian/copyright):
+
+    Copyright (c) 2026 Stephen B. Johnson. All rights reserved.
+    zreader is private software. It is provided for the owner's own use; no licence to copy, modify or redistribute it is granted.
+
+That statement is not a chosen license for the project. Third-party components keep their own licenses; see the "Third-party notices" tab.

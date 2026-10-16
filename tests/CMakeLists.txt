@@ -15,6 +15,7 @@ function(zreader_add_test name)
 endfunction()
 
 zreader_add_test(tst_version)
+zreader_add_test(tst_buildinfo)
 zreader_add_test(tst_htmltext)
 zreader_add_test(tst_epub)
 zreader_add_test(tst_epub_compliance)
@@ -25,6 +26,13 @@ zreader_add_test(tst_library)
 zreader_add_test(tst_annotations)
 zreader_add_test(tst_watch)
 zreader_add_test(tst_epub_resources)
+
+# The CMake script that bakes in the git commit (override, git, git archive, tarball, no stale value).
+add_test(NAME buildinfo_script
+  COMMAND ${CMAKE_COMMAND} -DGEN=${PROJECT_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake
+          -DWORK=${CMAKE_CURRENT_BINARY_DIR}/buildinfo_script_work
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/build_info_script.cmake)
+set_tests_properties(buildinfo_script PROPERTIES TIMEOUT 120)
 
 # Widget-library tests: only when Qt Widgets was found (see the top-level CMakeLists.txt).
 if(ZREADER_HAVE_WIDGETS)
@@ -122,4 +130,19 @@ if(ZREADER_HAVE_WEBENGINE)
     add_test(NAME tst_menus COMMAND tst_menus)
   endif()
   set_tests_properties(tst_menus PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+
+  # The window title (zreader <version> (<commit>)) and Help > About (version + commit, license, notices).
+  add_executable(tst_about tst_about.cpp)
+  target_link_libraries(tst_about PRIVATE zreader_app zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_about)
+  if(ZREADER_XVFB_RUN)
+    add_test(NAME tst_about COMMAND ${ZREADER_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:tst_about>)
+  else()
+    add_test(NAME tst_about COMMAND tst_about)
+  endif()
+  set_tests_properties(tst_about PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  # Screenshots of the title and the About box (manual tool, run under zr-headless/xvfb): see the file header.
+  add_executable(zreader_about_shots zreader_about_shots.cpp)
+  target_link_libraries(zreader_about_shots PRIVATE zreader_app zreader_testutil)
+  zreader_set_warnings(zreader_about_shots)
 endif()
