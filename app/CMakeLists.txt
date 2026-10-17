@@ -40,15 +40,16 @@ zreader_set_warnings(zreader)
 
 # Icon. The window/application icon is compiled in (zreader_icons.qrc, see AppIcon.cpp). On Linux the icons and the
 # .desktop file are installed below. On macOS the app becomes a bundle: Info.plist comes from Info.plist.in (bundle id,
-# version, minimum macOS, high-DPI, .epub document type, icon) and Contents/Resources holds zreader.icns and
-# mathjax/ (the app looks in <bin>/../Resources/mathjax). scripts/package-macos.sh turns the bundle into a .dmg.
+# version, minimum macOS, high-DPI, .epub document type, icon) and Contents/Resources holds zreader.icns,
+# THIRD_PARTY_NOTICES.md and mathjax/ (the app looks in <bin>/../Resources/mathjax). scripts/package-macos.sh turns the bundle into a .dmg.
 set(ZREADER_ICON_DIR "${PROJECT_SOURCE_DIR}/assets/icons")
 set(ZREADER_MATHJAX_DIR "${PROJECT_SOURCE_DIR}/third_party/mathjax")
 if(APPLE)
   set(ZREADER_ICNS "${ZREADER_ICON_DIR}/zreader.icns")
   set(ZREADER_MJ_FILES "${ZREADER_MATHJAX_DIR}/mml-svg.js" "${ZREADER_MATHJAX_DIR}/LICENSE" "${ZREADER_MATHJAX_DIR}/README.md")
-  target_sources(zreader PRIVATE "${ZREADER_ICNS}" ${ZREADER_MJ_FILES})
-  set_source_files_properties("${ZREADER_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set(ZREADER_NOTICES "${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md")
+  target_sources(zreader PRIVATE "${ZREADER_ICNS}" "${ZREADER_NOTICES}" ${ZREADER_MJ_FILES})
+  set_source_files_properties("${ZREADER_ICNS}" "${ZREADER_NOTICES}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
   set_source_files_properties(${ZREADER_MJ_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/mathjax)
   set(ZREADER_BUNDLE_ID "com.sbj-ee.zreader")
   set(ZREADER_VERSION "${PROJECT_VERSION}")
