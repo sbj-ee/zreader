@@ -66,7 +66,7 @@ ReadState readState(double progress);
 // Returns indexes into `books`.
 QVector<int> shelfOrder(const QList<BookRecord>& books);
 
-// The shelf mark of the n-th shelf, counted from the bottom of the wall: a..n, then aa, ab, ... an, ba, ...
+// The shelf mark of the n-th shelf, counted from the top of the wall (the order books fill it): a..n, then aa, ab, ... an, ba, ...
 QString rowLetter(int index);
 
 // The wall: how many bays fit across `viewportWidth`, how wide they are, and how many shelf rows a bay holds.
@@ -110,7 +110,7 @@ struct Layout {
   int rowTop(int line) const { return line * rowHeight; }
   // Occupied lines whose rect intersects [y0, y1): inclusive range, clamped to [0, rowCount-1].
   QPair<int, int> rowsIn(int y0, int y1) const;
-  // The shelf mark of a line (a at the bottom of the first section, ascending upward, continuing in later sections).
+  // The shelf mark of a line: a at the top, ascending downward, matching the fill and sort order (it is the line number).
   int letterIndexOfLine(int line) const;
   QString letterOfLine(int line) const { return rowLetter(letterIndexOfLine(line)); }
   // The clickable mark on the left upright of a bay, level with a line.

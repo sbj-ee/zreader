@@ -1,3 +1,9 @@
+zreader (0.1.2) unstable; urgency=medium
+
+  * Shelf view: row letters now run a at the top, ascending downward.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sat, 17 Oct 2026 11:10:00 -0500
+
 zreader (0.1.1) unstable; urgency=medium
 
   * Documentation only: expanded README (features, build, install, testing,
