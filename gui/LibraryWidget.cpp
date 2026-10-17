@@ -300,7 +300,17 @@ QAbstractItemView* LibraryWidget::currentView() const {
   return grid_;
 }
 
-void LibraryWidget::setThemeId(const QString& themeId) { spines_->setThemeId(themeId); }
+void LibraryWidget::setThemeId(const QString& themeId) {
+  spines_->setThemeId(themeId);
+  // bright (white) covers are dimmed on the dark and sepia themes only
+  const bool dim = CoverDelegate::dimsOnTheme(themeId);
+  for (QListView* v : {grid_, shelf_}) {
+    if (auto* d = qobject_cast<CoverDelegate*>(v->itemDelegate())) {
+      d->setDimBrightCovers(dim);
+    }
+    v->viewport()->update();
+  }
+}
 
 void LibraryWidget::setShelfProps(bool on) { spines_->setPropsEnabled(on); }
 
