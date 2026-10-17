@@ -50,6 +50,9 @@ struct ShelfTokens {
   int cornerBottom = 0;
   int titlePx = 11;            // 11 px at 1x, minimum 9
   int titleMinPx = 9;
+  double titleSpacingEm = 0.06;     // letter-spacing of the stamp: .06em, tightened down to .03em to fit
+  double titleMinSpacingEm = 0.03;
+  int titleMaxLines = 2;            // a spine wider than wideSpine may stamp the title on two lines
   int authorPx = 8;
   int wideSpine = 28;          // wider than this: an author line under the title
   int narrowSpine = 20;        // narrower than this: the title only

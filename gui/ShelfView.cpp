@@ -1051,18 +1051,20 @@ QPixmap SpineShelfView::renderSpine(const BookRecord& book, double progress, int
   const QColor titleColor = vellum ? t.titleOnVellum : t.gold;
   QColor authorColor = t.authorColor;
   authorColor.setAlphaF(authorColor.alphaF() * t.authorOpacity);
-  const int titlePx = std::clamp(w - 4, t.titleMinPx, t.titlePx);
-  QFont tf = fontFor(t, titlePx, QFont::DemiBold);
-  if (!t.titleUppercase) {
-    tf.setCapitalization(QFont::SmallCaps);
-  }
-  tf.setLetterSpacing(QFont::AbsoluteSpacing, titlePx * 0.06);
+  const int maxTitlePx = std::clamp(w - 4, t.titleMinPx, t.titlePx);
+  auto stampFont = [&](int px, double spacingEm) {
+    QFont f = fontFor(t, px, QFont::DemiBold);
+    if (!t.titleUppercase) {
+      f.setCapitalization(QFont::SmallCaps);
+    }
+    f.setLetterSpacing(QFont::AbsoluteSpacing, px * spacingEm);
+    return f;
+  };
   QFont af = fontFor(t, t.authorPx, QFont::Normal);
   if (!t.titleUppercase) {
     af.setCapitalization(QFont::SmallCaps);
   }
   af.setLetterSpacing(QFont::AbsoluteSpacing, t.authorPx * 0.06);
-  const QFontMetricsF tfm(tf);
   const QFontMetricsF afm(af);
 
   const double cx = body.center().x();
@@ -1070,7 +1072,7 @@ QPixmap SpineShelfView::renderSpine(const BookRecord& book, double progress, int
   const double zoneBottom = body.top() + 0.83 * h;
   const QString number = shelf::seriesLabel(book);
   if (!number.isEmpty()) {
-    QFont nf = fontFor(t, std::max(t.titleMinPx, titlePx - 1), QFont::DemiBold);
+    QFont nf = fontFor(t, std::max(t.titleMinPx, maxTitlePx - 1), QFont::DemiBold);
     p.setFont(nf);
     p.setPen(titleColor);
     const QRectF nr(body.left(), zoneTop - 2, w, QFontMetricsF(nf).height());
@@ -1078,8 +1080,9 @@ QPixmap SpineShelfView::renderSpine(const BookRecord& book, double progress, int
     zoneTop = nr.bottom() + 2;
   }
   const double zoneLen = std::max(0.0, zoneBottom - zoneTop);
-  const bool wide = w > t.wideSpine;
-  QString title = book.title.simplified();
+  // The stamp drops a leading The/A/An (the tooltip card keeps the full title), then is fitted: smaller type and
+  // tighter spacing first, two lines on a wide spine, an ellipsis only after that.
+  QString title = shelf::stampTitle(book.title);
   if (t.titleUppercase) {
     title = title.toUpper();
   }
@@ -1088,16 +1091,27 @@ QPixmap SpineShelfView::renderSpine(const BookRecord& book, double progress, int
     author = author.toUpper();
   }
   const double pad = wear.labelPanel ? 5.0 : 0.0;
-  QString shownTitle = zoneLen > 10 && !title.isEmpty() ? tfm.elidedText(title, Qt::ElideRight, float(zoneLen - 2 * pad)) : QString();
-  QString shownAuthor = wide && !author.isEmpty() && zoneLen > 10 ? afm.elidedText(author, Qt::ElideRight, float(zoneLen - 2 * pad)) : QString();
-  const double titleLen = tfm.horizontalAdvance(shownTitle);
-  const double authorLen = afm.horizontalAdvance(shownAuthor);
+  shelf::TitleFit fit;
+  if (zoneLen > 10 && !title.isEmpty()) {
+    fit = shelf::fitTitle(title, zoneLen - 2 * pad, w, maxTitlePx, t, [&](const QString& text, int px, double sp) {
+      return QFontMetricsF(stampFont(px, sp)).horizontalAdvance(text);
+    });
+  }
+  const QFont tf = stampFont(fit.px, fit.spacingEm);
+  const QFontMetricsF tfm(tf);
   const double tLH = tfm.height() * 0.92;
   const double aLH = afm.height() * 0.92;
-  const double colsW = tLH + (shownAuthor.isEmpty() ? 0.0 : aLH + 1.0);
-  const double titleX = shownAuthor.isEmpty() ? cx : cx + colsW / 2 - tLH / 2;
-  const double authorX = cx - colsW / 2 + aLH / 2;
-  const double longest = std::max(titleLen, authorLen);
+  // the author line only on a wide spine (more than 28 px), and only if its column fits beside the title's
+  QString shownAuthor =
+      shelf::showsAuthor(w, t) && !author.isEmpty() && zoneLen > 10 ? afm.elidedText(author, Qt::ElideRight, float(zoneLen - 2 * pad)) : QString();
+  if (!shownAuthor.isEmpty() && fit.lines.size() * tLH + aLH + 1.0 > w - 4) {
+    shownAuthor.clear();
+  }
+  const double authorLen = afm.horizontalAdvance(shownAuthor);
+  const double colsW = fit.lines.size() * tLH + (shownAuthor.isEmpty() ? 0.0 : aLH + 1.0);
+  const double colsLeft = cx - colsW / 2;
+  const double authorX = colsLeft + aLH / 2;
+  const double longest = std::max(fit.length, authorLen);
   const double textTop = zoneTop + (zoneLen - longest) / 2.0;
   if (wear.labelPanel && longest > 0) {
     const QRectF panel(body.left() + 2, textTop - 4, w - 4, longest + 8);
@@ -1116,8 +1130,9 @@ QPixmap SpineShelfView::renderSpine(const BookRecord& book, double progress, int
     p.drawText(QRectF(0, -x - lh / 2, len + 2, lh), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text);
     p.restore();
   };
-  if (!shownTitle.isEmpty()) {
-    drawRotated(shownTitle, tf, titleColor, titleX, textTop, longest);
+  // the first line is the rightmost column (the text runs top to bottom), the next one stands to its left
+  for (int i = 0; i < fit.lines.size(); ++i) {
+    drawRotated(fit.lines[i], tf, titleColor, colsLeft + colsW - tLH / 2 - i * tLH, textTop, longest);
   }
   if (!shownAuthor.isEmpty()) {
     drawRotated(shownAuthor, af, authorColor, authorX, textTop, longest);

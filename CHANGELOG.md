@@ -5,6 +5,16 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. No release has been tagged yet.
 
+## 0.1.3 - 2026-10-17
+
+### Changed
+- **Shelf view: spine titles are no longer cut to "THE A…".** The stamp drops a leading The / A / An (the hover card
+  keeps the full title), then fits the title: the type shrinks from 11 px to 9 px and the letter-spacing tightens from
+  .06 em to .03 em on one line; a spine wider than 28 px may break it onto two lines; only after that is it cut with an
+  ellipsis. The author line shows only on spines wider than 28 px, and only when its column fits beside the title's.
+  (Designer v2.1, change 2.)
+- `shelf::stampTitle`, `shelf::fitTitle` and `shelf::showsAuthor` (widget-free, unit-tested with a fake font).
+
 ## 0.1.2 - 2026-10-17
 
 ### Changed
