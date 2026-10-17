@@ -5,6 +5,20 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. No release has been tagged yet.
 
+## 0.1.4 - 2026-10-17
+
+### Changed
+- **Warm chrome palettes** for the whole window (menu, toolbar, sidebar, list and grid backgrounds, dialogs,
+  Preferences, and the reading page): the app was neutral Qt grey and white, the Long Room is warm. Light: window
+  `#F3EBD8`, base `#FBF8F0`, alternate row `#F0E7D0`, text `#2B2118`, secondary `#6B5A44`, borders `#D8C79A`. Sepia:
+  window `#E9DFC4`, base `#F1E4C3`, alternate row `#E6D8B3`, text `#3B2A18`, borders `#CBB88A`. Dark: window `#1E1510`,
+  base `#1B1612`, alternate row `#241C15`, text `#E8DCC0`, secondary `#A8956C`, borders `#3A2214`. No pure white or
+  black and no neutral grey (`#FFFFFF`, `#1E1E1E`, `#2B2B2B`) remain in light, sepia or dark. Selection is russet
+  (`#8C5430` light, `#6B3E22` sepia and dark) with warm text, never Qt blue. The zterminal theme is unchanged.
+  (Designer v2.1, change 3. The reader page uses the base colour, so the light page is `#FBF8F0` and the dark page
+  `#1B1612` with text `#E8DCC0` from this change on; the dark gutter shadow and page edge follow in the next one.)
+- `ReaderTheme::altRow`; `tst_reader_theme` (palette values, no white/black/neutral grey, selection never blue).
+
 ## 0.1.3 - 2026-10-17
 
 ### Changed

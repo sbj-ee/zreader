@@ -4,14 +4,15 @@ namespace zreader {
 
 namespace {
 
-ReaderTheme make(const char* id, const char* name, const char* bg, const char* surface, const char* text,
-                 const char* muted, const char* link, const char* border, const char* accent,
+ReaderTheme make(const char* id, const char* name, const char* bg, const char* surface, const char* altRow,
+                 const char* text, const char* muted, const char* link, const char* border, const char* accent,
                  const char* accentText, SpinnerTheme spinner) {
   ReaderTheme t;
   t.id = QString::fromLatin1(id);
   t.name = QString::fromLatin1(name);
   t.background = QColor(QLatin1String(bg));
   t.surface = QColor(QLatin1String(surface));
+  t.altRow = QColor(QLatin1String(altRow));
   t.text = QColor(QLatin1String(text));
   t.muted = QColor(QLatin1String(muted));
   t.link = QColor(QLatin1String(link));
@@ -26,14 +27,20 @@ ReaderTheme make(const char* id, const char* name, const char* bg, const char* s
 
 const QList<ReaderTheme>& readerThemes() {
   static const QList<ReaderTheme> themes = {
-      make("light", "Light", "#ffffff", "#f2f2f2", "#1a1a1a", "#666666", "#0b57d0", "#d0d0d0", "#cfe2ff",
-           "#101010", SpinnerTheme::Light),
-      make("sepia", "Sepia", "#f4ecd8", "#e9dfc4", "#5b4636", "#8a7560", "#8a4b08", "#d3c4a3", "#e2cf9f",
-           "#3b2c20", SpinnerTheme::Sepia),
-      make("dark", "Dark", "#1e1e1e", "#2b2b2b", "#d4d4d4", "#9a9a9a", "#6cb6ff", "#3c3c3c", "#264f78",
-           "#ffffff", SpinnerTheme::Dark),
-      // zterminal's default xterm scheme: foreground 229,229,229 on black, ANSI green 0,205,0.
-      make("zterminal", "zterminal", "#000000", "#101410", "#e5e5e5", "#8c8c8c", "#00cd00", "#2a3a2a",
+      // Designer v2.1, section 5: window #F3EBD8, base #FBF8F0, alt row #F0E7D0, text #2B2118, secondary #6B5A44,
+      // selection #8C5430 on #F6EBCB, borders #D8C79A. (Links keep their own colour: the spec does not name one.)
+      make("light", "Light", "#fbf8f0", "#f3ebd8", "#f0e7d0", "#2b2118", "#6b5a44", "#0b57d0", "#d8c79a", "#8c5430",
+           "#f6ebcb", SpinnerTheme::Light),
+      // window #E9DFC4, base #F1E4C3, alt row #E6D8B3, text #3B2A18, selection #6B3E22 on #F1E4C3, borders #CBB88A.
+      // (No secondary text in the spec: the build's #8A7560 stays.)
+      make("sepia", "Sepia", "#f1e4c3", "#e9dfc4", "#e6d8b3", "#3b2a18", "#8a7560", "#8a4b08", "#cbb88a", "#6b3e22",
+           "#f1e4c3", SpinnerTheme::Sepia),
+      // window #1E1510, base #1B1612, alt row #241C15, text #E8DCC0, secondary #A8956C, selection #6B3E22 on
+      // #F6EBCB, borders #3A2214.
+      make("dark", "Dark", "#1b1612", "#1e1510", "#241c15", "#e8dcc0", "#a8956c", "#6cb6ff", "#3a2214", "#6b3e22",
+           "#f6ebcb", SpinnerTheme::Dark),
+      // zterminal's default xterm scheme: foreground 229,229,229 on black, ANSI green 0,205,0 (kept as built).
+      make("zterminal", "zterminal", "#000000", "#101410", "#101410", "#e5e5e5", "#8c8c8c", "#00cd00", "#2a3a2a",
            "#0a4a0a", "#e5ffe5", SpinnerTheme::Dark),
   };
   return themes;
@@ -79,7 +86,7 @@ QPalette paletteForTheme(const ReaderTheme& t) {
   p.setColor(QPalette::Window, t.surface);
   p.setColor(QPalette::WindowText, t.text);
   p.setColor(QPalette::Base, t.background);
-  p.setColor(QPalette::AlternateBase, t.surface);
+  p.setColor(QPalette::AlternateBase, t.altRow);
   p.setColor(QPalette::Text, t.text);
   p.setColor(QPalette::Button, t.surface);
   p.setColor(QPalette::ButtonText, t.text);

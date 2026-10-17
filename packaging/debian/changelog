@@ -1,3 +1,10 @@
+zreader (0.1.4) unstable; urgency=medium
+
+  * Warm per-theme chrome palettes (light, sepia, dark): no pure white or
+    neutral grey, russet selection instead of Qt blue. zterminal unchanged.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sat, 17 Oct 2026 11:30:00 -0500
+
 zreader (0.1.3) unstable; urgency=medium
 
   * Shelf view: spine titles drop a leading The/A/An and are fitted (smaller

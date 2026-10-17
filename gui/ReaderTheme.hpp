@@ -10,13 +10,15 @@
 namespace zreader {
 
 // A colour theme for the whole app (library, panels) and for the reading view.
-// Built in: light, sepia, dark, and "zterminal" (the zterminal/zwriter palette:
-// black background, the xterm light grey text and zterminal's green).
+// Built in: light, sepia and dark (warm "Long Room" chrome: Designer's v2.1 palettes, never pure white or black, a
+// russet selection, no Qt blue) and "zterminal" (the zterminal/zwriter palette: black background, the xterm light
+// grey text and zterminal's green; kept as built).
 struct ReaderTheme {
   QString id;    // stable settings key
   QString name;  // shown in menus
-  QColor background;  // reading page and list views
+  QColor background;  // reading page and list views (the "base")
   QColor surface;     // window, toolbars, panels
+  QColor altRow;      // alternate rows of the list views
   QColor text;
   QColor muted;       // secondary text
   QColor link;
