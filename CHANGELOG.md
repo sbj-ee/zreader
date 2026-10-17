@@ -5,6 +5,15 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. No release has been tagged yet.
 
+## 0.1.8 - 2026-10-17
+
+### Changed
+- **Shelf view: label panels and heights.** About 40 % of spines carry the dark label panel behind the title (chosen by a
+  hash of the book id, so the same book always gets the same answer; none in zterminal); a test now holds that share
+  across 4000 ids and within any run of 30 books (one shelf). The five spine heights now span 62 %–100 % of the shelf
+  opening (earlier 70 %–100 %), each used about a fifth of the time, so a shelf's books are visibly uneven. The gold bands
+  stay thin lines. (Designer v2.1, change 7.)
+
 ## 0.1.7 - 2026-10-17
 
 ### Added

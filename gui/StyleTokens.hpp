@@ -37,7 +37,8 @@ struct ShelfTokens {
 
   // ---- spines ----
   // heights are fractions (5 steps, bottom-aligned) of the opening above a board less the headroom: 126 px in a 150 px row
-  QList<double> heightSteps = {0.70, 0.775, 0.85, 0.925, 1.0};
+  // (62 %..100 %: Designer v2.1 change 7 wanted the rows less even than the earlier 70 %..100 %)
+  QList<double> heightSteps = {0.62, 0.715, 0.81, 0.905, 1.0};
   int widthMin = 14;           // width 14 + pages / 25, clamped to 14..38
   int widthMax = 38;
   int pagesPerWidthPx = 25;
