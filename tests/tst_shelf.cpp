@@ -466,7 +466,7 @@ class TstShelf : public QObject {
     QCOMPARE(shelf::rowHeight(t), 150);
   }
 
-  void rowLettersCountUpFromTheBottom() {
+  void rowLettersCountDownFromTheTop() {
     QCOMPARE(shelf::rowLetter(0), QStringLiteral("a"));
     QCOMPARE(shelf::rowLetter(1), QStringLiteral("b"));
     QCOMPARE(shelf::rowLetter(5), QStringLiteral("f"));
@@ -484,11 +484,16 @@ class TstShelf : public QObject {
     QVERIFY(l.sections >= 2);
     QCOMPARE(l.lineCount, l.sections * l.wall.sectionRows);
     const int rows = l.wall.sectionRows;
-    // the bottom shelf of the first section is "a", ascending upward; the next section carries on
-    QCOMPARE(l.letterOfLine(rows - 1), QStringLiteral("a"));
-    QCOMPARE(l.letterOfLine(0), shelf::rowLetter(rows - 1));
-    QCOMPARE(l.letterOfLine(rows), shelf::rowLetter(2 * rows - 1));
-    QCOMPARE(l.letterOfLine(2 * rows - 1), shelf::rowLetter(rows));
+    // the TOP shelf is "a", ascending downward (the order books fill the wall); later sections carry on
+    QCOMPARE(l.letterOfLine(0), QStringLiteral("a"));
+    QCOMPARE(l.letterOfLine(1), QStringLiteral("b"));
+    QCOMPARE(l.letterOfLine(rows - 1), shelf::rowLetter(rows - 1));
+    QCOMPARE(l.letterOfLine(rows), shelf::rowLetter(rows));
+    QCOMPARE(l.letterOfLine(2 * rows - 1), shelf::rowLetter(2 * rows - 1));
+    for (int line = 0; line < l.lineCount; ++line) {
+      QCOMPARE(l.letterIndexOfLine(line), line);  // matches the fill order: line n holds the n-th run of books
+    }
+    QCOMPARE(l.letterOfLine(14), QStringLiteral("aa"));  // after n comes aa
     std::set<QString> marks;
     for (int line = 0; line < l.lineCount; ++line) {
       QVERIFY(marks.insert(l.letterOfLine(line)).second);
@@ -1025,15 +1030,15 @@ class TstShelf : public QObject {
     QCOMPARE(bar->value(), 0);
     QCOMPARE(bar->maximum(), l.contentHeight - view.viewport()->height());
 
-    // the marks are on the bay's left upright, level with their shelf, and name the shelf (a at the bottom)
+    // the marks are on the bay's left upright, level with their shelf, and name the shelf (a at the top)
     for (int line = 0; line < l.wall.sectionRows; ++line) {
       const QRect r = view.letterRect(0, line);
       QCOMPARE(view.letterAt(r.center()), line);
       QCOMPARE(view.letterAt(r.topLeft()), line);
       QVERIFY(l.wall.uprightLeft(0) <= r.left() && r.right() < l.wall.uprightLeft(0) + 28);
     }
-    QCOMPARE(l.letterOfLine(3), QStringLiteral("a"));
-    QCOMPARE(l.letterOfLine(0), QStringLiteral("d"));
+    QCOMPARE(l.letterOfLine(0), QStringLiteral("a"));
+    QCOMPARE(l.letterOfLine(3), QStringLiteral("d"));
     QCOMPARE(view.letterAt(QPoint(view.viewport()->width() / 2, 100)), -1);  // the wall is not a mark
     QCOMPARE(view.letterAt(QPoint(-5, -5)), -1);
 
@@ -1050,7 +1055,7 @@ class TstShelf : public QObject {
     const int target = l.wall.sectionRows;  // the first shelf of the second stack
     QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.letterRect(0, target).center());
     QCOMPARE(bar->value(), std::min(l.rowTop(target), bar->maximum()));
-    QCOMPARE(l.letterOfLine(target), shelf::rowLetter(2 * l.wall.sectionRows - 1));
+    QCOMPARE(l.letterOfLine(target), shelf::rowLetter(l.wall.sectionRows));
     view.jumpToLine(0);
     QCOMPARE(bar->value(), 0);
     view.jumpToLine(9999);  // not a shelf: nothing happens

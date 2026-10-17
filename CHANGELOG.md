@@ -5,6 +5,13 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. No release has been tagged yet.
 
+## 0.1.2 - 2026-10-17
+
+### Changed
+- **Shelf view: row letters run a at the TOP, ascending downward** (a to n, then aa, ab, ...), matching the order books
+  fill the wall and the sort order. They used to count up from the bottom of each stack, which read as reversed.
+  Clicking a letter still jumps to that shelf. (Designer v2.1, change 1.)
+
 ## 0.1.1 - 2026-10-17
 
 ### Changed

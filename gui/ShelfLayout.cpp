@@ -227,10 +227,9 @@ QPair<int, int> Layout::rowsIn(int y0, int y1) const {
 }
 
 int Layout::letterIndexOfLine(int line) const {
-  const int rows = std::max(wall.sectionRows, 1);
-  const int section = line / rows;
-  const int r = line % rows;
-  return section * rows + (rows - 1 - r);
+  // Books fill the wall top-down in sort order, so the marks run the same way: a at the top, ascending downward
+  // (a..n, then aa...), carrying on through every later stack of shelves.
+  return std::max(line, 0);
 }
 
 QRect Layout::letterRect(int bay, int line) const {
