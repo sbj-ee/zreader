@@ -137,6 +137,9 @@ struct Layout {
   int baseLine = 0;      // where books stand, from the top of a line
   int clearHeight = 0;   // the opening above a board, from the top of a line
   QRect propRect;        // the Atlas, in content coordinates; null when there is none
+  QRect ladderRect;      // bounding box of the leaning ladder, in content coordinates; null when there is none
+  int ladderBodyHeight = 0;  // the ladder's own length (it is drawn tilted by the tokens' lean about its foot)
+  QPoint ladderFoot;     // where the ladder's right rail stands (the pivot of the lean), content coordinates
   int rowTop(int line) const { return line * rowHeight; }
   // Occupied lines whose rect intersects [y0, y1): inclusive range, clamped to [0, rowCount-1].
   QPair<int, int> rowsIn(int y0, int y1) const;
@@ -147,12 +150,17 @@ struct Layout {
   QRect letterRect(int bay, int line) const;
 };
 
+// How much horizontal room a leaning ladder of this body height needs: its width and its lean.
+int ladderRoom(const ShelfTokens& t, int bodyHeight);
+
 // The pitch of the shelf rows (tokens: 150).
 int rowHeight(const ShelfTokens& t);
 // Places spines left to right along each shelf, bay after bay, and wraps to the next line. Every shelf holds at
 // least one spine. `props` is the user's setting; the Atlas gets its room only on a wall of 3+ bays, or when there are
 // no books at all, and only in a theme that has props. It stands at the far left of the bottom shelf of the last
-// section, where no book is placed.
+// section, where no book is placed. The ladder leans in the same bottom shelf, at the far right of the last bay,
+// where no book is placed either. Both stand at least tokens.propClearance px above the bottom edge of the wall
+// (never clipped), and every bay holds at least tokens.minSectionRows (4) shelves however few the books.
 Layout layoutSpines(const QList<SpineSpec>& specs, int viewportWidth, int viewportHeight, const ShelfTokens& t,
                     bool props = true);
 

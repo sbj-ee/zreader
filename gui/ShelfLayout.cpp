@@ -343,6 +343,11 @@ QRect Layout::letterRect(int bay, int line) const {
 
 int rowHeight(const ShelfTokens& t) { return t.rowHeight; }
 
+int ladderRoom(const ShelfTokens& t, int bodyHeight) {
+  const double a = t.ladderLeanDeg * M_PI / 180.0;
+  return int(std::ceil(t.ladderWidth * std::cos(a) + bodyHeight * std::sin(a))) + 2;
+}
+
 namespace {
 
 struct Slot {
@@ -355,7 +360,8 @@ struct Slot {
 
 }  // namespace
 
-static Layout runLayout(const QList<SpineSpec>& specs, const WallGeometry& wall, const ShelfTokens& t, int propLine) {
+static Layout runLayout(const QList<SpineSpec>& specs, const WallGeometry& wall, const ShelfTokens& t, int propLine,
+                        int ladderReserve = 0) {
   Layout l;
   l.wall = wall;
   l.rowHeight = wall.rowHeight;
@@ -381,6 +387,9 @@ static Layout runLayout(const QList<SpineSpec>& specs, const WallGeometry& wall,
     s.bay = bay;
     s.line = line;
     s.right = wall.bayLeft(bay) + wall.bayWidth - t.slotPad;
+    if (line == propLine && bay == wall.bays - 1) {
+      s.right -= ladderReserve;  // room for the ladder at the far right of the bottom shelf
+    }
     shelves.append(s);
   };
   startSlot(0);
@@ -446,17 +455,32 @@ Layout layoutSpines(const QList<SpineSpec>& specs, int viewportWidth, int viewpo
   const bool propOn = props && t.props && (wall.bays >= 3 || specs.isEmpty());
   if (propOn) {
     const int rows = wall.sectionRows;
+    // the ladder is as tall as the opening above the board (less a little), the Atlas as in the tokens
+    const int clear = wall.rowHeight - t.boardTop - t.boardFront;
+    const int ladderH = std::max(40, clear - 4);
+    const int reserve = ladderRoom(t, ladderH);
     int sections = l.sections;
-    l = runLayout(specs, wall, t, sections * rows - 1);
-    if (l.sections != sections) {  // the room kept for the prop pushed books into one more section
+    l = runLayout(specs, wall, t, sections * rows - 1, reserve);
+    if (l.sections != sections) {  // the room kept for the props pushed books into one more section
       sections = l.sections;
-      l = runLayout(specs, wall, t, sections * rows - 1);
+      l = runLayout(specs, wall, t, sections * rows - 1, reserve);
     }
     const int propLine = l.sections * rows - 1;
-    // It stands on the bottom shelf and must fit under the board above: a shorter row gets a smaller statue, same shape.
+    // They stand on the bottom shelf and must fit under the board above: a shorter row gets a smaller statue, same
+    // shape. The base is lifted just enough that at least propClearance px of wall remain below it.
+    const int lift = std::max(0, t.propClearance - (l.rowHeight - l.baseLine));
+    const int base = l.rowTop(propLine) + l.baseLine - lift;
     const int h = std::min(t.propHeight, l.clearHeight);
     const int w = std::max(1, int(std::lround((t.propWidth - 8) * double(h) / t.propHeight)));
-    l.propRect = QRect(wall.bayLeft(0) + t.slotPad, l.rowTop(propLine) + l.baseLine - h, w, h);
+    l.propRect = QRect(wall.bayLeft(0) + t.slotPad, base - h, w, h);
+    // the ladder: its right rail stands where the bounding box ends less the lean, at the far right of the last bay
+    const int room = reserve;
+    const int right = wall.bayLeft(wall.bays - 1) + wall.bayWidth - t.slotPad;  // bounding box right edge (exclusive)
+    const double lean = t.ladderLeanDeg * M_PI / 180.0;
+    const int top = base - int(std::ceil(ladderH * std::cos(lean) + t.ladderWidth * std::sin(lean)));
+    l.ladderRect = QRect(right - room, top, room, base - top);
+    l.ladderBodyHeight = ladderH;
+    l.ladderFoot = QPoint(right - int(std::ceil(ladderH * std::sin(t.ladderLeanDeg * M_PI / 180.0))) - 1, base);
   }
   return l;
 }

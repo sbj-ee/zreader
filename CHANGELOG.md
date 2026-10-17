@@ -5,6 +5,19 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. No release has been tagged yet.
 
+## 0.1.7 - 2026-10-17
+
+### Added
+- **Shelf props: the ladder.** Beside the Atlas, a plain ladder (dark wood rails `#3A2214`, rungs `#4A2C18` every 28 px,
+  leaning 12° to the right) stands at the far right of the bottom shelf of the last bay, in room kept free of books. It
+  shows and hides with the Atlas (View ▸ Shelf Props; three or more bays, or an empty library; not in zterminal).
+
+### Changed
+- **Small libraries.** Every bay always has at least four shelf rows, however few the books (tested for 0 to 40 books
+  at many window sizes); books keep filling from the top and the lower shelves stay empty. The Atlas and the ladder stand
+  in that empty area with at least 16 px of wall below them (the Atlas is lifted 2 px so the bottom edge no longer
+  clips the pedestal). (Designer v2.1, change 6.)
+
 ## 0.1.6 - 2026-10-17
 
 ### Changed

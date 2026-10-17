@@ -37,6 +37,8 @@ class SpineShelfView : public QAbstractItemView {
   bool propsEnabled() const { return props_; }
   // Where the statue stands, in viewport coordinates (null when there is none).
   QRect propRect() const;
+  // Where the leaning ladder's bounding box is, in viewport coordinates (null when there is none).
+  QRect ladderRect() const;
   QPixmap atlasPixmap() const;  // the statue alone, for tests and shots
 
   // ---- geometry (public for tests and screenshots) ----
@@ -121,6 +123,7 @@ class SpineShelfView : public QAbstractItemView {
   void paintSpine(QPainter& p, int position, bool lifted);
   void paintLetters(QPainter& p, const QRect& dirty);
   void paintProp(QPainter& p);
+  void paintLadder(QPainter& p);
   void paintEmpty(QPainter& p);
   int positionAt(const QPoint& viewportPoint) const;
   QRect contentRect(int position) const { return layout_.rects.value(position); }

@@ -1,3 +1,10 @@
+zreader (0.1.7) unstable; urgency=medium
+
+  * Shelf view: ladder prop beside the Atlas; props keep 16 px clear of the
+    bottom edge; every bay keeps at least four rows (tested).
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sat, 17 Oct 2026 12:00:00 -0500
+
 zreader (0.1.6) unstable; urgency=medium
 
   * Dim bright (white) covers on the dark and sepia themes.

@@ -69,6 +69,11 @@ struct ShelfTokens {
   int letterPx = 12;
   int propWidth = 100;         // room kept on the bottom shelf, far left, for the prop
   int propHeight = 132;        // about 140 px tall in the spec; it must fit the shelf row
+  int propClearance = 16;      // the Atlas (and the ladder) stand at least this far above the bottom edge of the wall
+  int ladderWidth = 14;        // the ladder: two rails across this width, rungs every ladderRungPitch px
+  int ladderRail = 3;          // px, one rail
+  int ladderRungPitch = 28;
+  double ladderLeanDeg = 12;   // leaning to the right, on the last upright of the wall
 
   // ---- colours: the wall ----
   QColor appBackground;
@@ -124,6 +129,9 @@ struct ShelfTokens {
   // ---- the Atlas prop (bronze, matte) ----
   bool props = true;                  // false: the theme has none
   QColor bronze, bronzeHighlight, bronzeShadow, pedestal;
+  // the ladder prop (dark wood rails #3A2214, rungs #4A2C18), shown with the Atlas
+  QColor ladderRailColor = QColor("#3A2214");
+  QColor ladderRungColor = QColor("#4A2C18");
 };
 
 // The tokens of a theme id ("light", "sepia", "dark", "zterminal"); light when unknown.

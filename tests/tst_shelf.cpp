@@ -682,6 +682,130 @@ class TstShelf : public QObject {
     QCOMPARE(l.rowStart.value(0), 0);
   }
 
+  // ---------- small libraries: at least four rows per bay; the Atlas and the ladder in the empty area (v2.1, change 6) ----------
+  void everyBayHasAtLeastFourRowsHoweverFewTheBooks() {
+    for (const char* id : {"light", "dark", "zterminal"}) {
+      const ShelfTokens& t = shelfTokens(id);
+      for (int w : {300, 700, 1100, 1280, 1920, 2600}) {
+        for (int h : {100, 300, 480, 700, 940, 1500}) {
+          for (int n : {0, 1, 2, 5, 12, 40}) {
+            const shelf::Layout l = shelf::layoutSpines(specsFor(n, t, 150), w, h, t);
+            const QString what = QStringLiteral("%1 %2x%3 %4 books").arg(QString::fromLatin1(id)).arg(w).arg(h).arg(n);
+            QVERIFY2(l.wall.sectionRows >= 4 && l.wall.sectionRows <= 6, qPrintable(what));
+            QVERIFY2(l.lineCount >= 4, qPrintable(what));
+            QVERIFY2(l.lineCount % l.wall.sectionRows == 0, qPrintable(what));
+            QCOMPARE(l.contentHeight, l.lineCount * l.rowHeight);
+            // books keep filling from the top: the first shelf holds the first book, and lines never go backwards
+            if (n > 0) {
+              QCOMPARE(l.rowOf.first(), 0);
+              for (int i = 1; i < l.rowOf.size(); ++i) {
+                QVERIFY2(l.rowOf[i] >= l.rowOf[i - 1], qPrintable(what));
+              }
+              // a few books leave the lower shelves empty, and they are still part of the wall
+              if (n <= 5 && l.wall.bays >= 2) {
+                QVERIFY2(l.rowCount < l.lineCount, qPrintable(what));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  void theAtlasAndTheLadderStandInTheEmptyAreaWithClearance() {
+    for (const char* id : {"light", "sepia", "dark"}) {
+      const ShelfTokens& t = shelfTokens(id);
+      QCOMPARE(t.propClearance, 16);
+      for (int n : {0, 1, 3, 9, 40, 150, 400, 900}) {
+        for (int h : {500, 700, 940, 1300}) {
+          const shelf::WallGeometry g = shelf::wallGeometry(1920, h, t);
+          const shelf::Layout l = shelf::layoutSpines(specsFor(n, t, g.rowHeight), 1920, h, t);
+          const QString what = QStringLiteral("%1 %2 books at %3").arg(QString::fromLatin1(id)).arg(n).arg(h);
+          QVERIFY2(l.wall.bays >= 3, qPrintable(what));
+          QVERIFY2(!l.propRect.isNull() && !l.ladderRect.isNull(), qPrintable(what));
+          const int bottomLine = l.lineCount - 1;
+          // 16 px of wall below the statue and below the ladder's foot: neither is clipped by the bottom edge
+          QVERIFY2(l.contentHeight - (l.propRect.bottom() + 1) >= 16, qPrintable(what));
+          QVERIFY2(l.contentHeight - l.ladderRect.bottom() - 1 >= 16, qPrintable(what));
+          QVERIFY2(l.contentHeight - l.ladderFoot.y() >= 16, qPrintable(what));
+          // the whole figure and the whole ladder are inside the wall, on the bottom shelf
+          QVERIFY2(l.propRect.top() >= l.rowTop(bottomLine), qPrintable(what));
+          QVERIFY2(l.ladderRect.top() >= l.rowTop(bottomLine), qPrintable(what));
+          QVERIFY2(l.propRect.left() >= l.wall.bayLeft(0), qPrintable(what));
+          // the statue at the far left of the first bay, the ladder at the far right of the last bay: apart, inside their bays
+          const int lastBay = l.wall.bays - 1;
+          QVERIFY2(l.ladderRect.left() >= l.wall.bayLeft(lastBay), qPrintable(what));
+          QVERIFY2(l.ladderRect.right() < l.wall.bayLeft(lastBay) + l.wall.bayWidth, qPrintable(what));
+          QVERIFY2(!l.ladderRect.intersects(l.propRect), qPrintable(what));
+          QCOMPARE(l.ladderRect.width(), shelf::ladderRoom(t, l.ladderBodyHeight));
+          QVERIFY(l.ladderBodyHeight > 40 && l.ladderBodyHeight < l.clearHeight);
+          // never over a book, however many there are (a leaning book included)
+          for (int i = 0; i < l.rects.size(); ++i) {
+            QVERIFY2(!l.rects[i].intersects(l.ladderRect), qPrintable(what + QStringLiteral(" book %1").arg(i)));
+            QVERIFY2(!l.rects[i].intersects(l.propRect), qPrintable(what + QStringLiteral(" book %1").arg(i)));
+          }
+        }
+      }
+      // none with fewer than three bays (unless the wall is empty), in zterminal, or when Library props is off
+      QVERIFY(shelf::layoutSpines(specsFor(40, t, 150), 1100, 700, t).ladderRect.isNull());
+      QVERIFY(!shelf::layoutSpines({}, 1100, 700, t).ladderRect.isNull());
+      QVERIFY(shelf::layoutSpines(specsFor(40, t, 150), 1920, 940, t, false).ladderRect.isNull());
+    }
+    QVERIFY(shelf::layoutSpines({}, 1920, 940, shelfTokens("zterminal")).ladderRect.isNull());
+    QVERIFY(shelf::layoutSpines({}, 1920, 940, shelfTokens("zterminal")).propRect.isNull());
+  }
+
+  void theLadderIsDarkWoodAndLeansTwelveDegrees() {
+    const ShelfTokens& t = shelfTokens("light");
+    QCOMPARE(t.ladderLeanDeg, 12.0);
+    QCOMPARE(t.ladderWidth, 14);
+    QCOMPARE(t.ladderRungPitch, 28);
+    QCOMPARE(t.ladderRailColor.name().toUpper(), QStringLiteral("#3A2214"));
+    QCOMPARE(t.ladderRungColor.name().toUpper(), QStringLiteral("#4A2C18"));
+    // the room it takes is its width plus the lean: 14 cos 12 + 120 sin 12
+    QCOMPARE(shelf::ladderRoom(t, 120), int(std::ceil(14 * std::cos(12 * M_PI / 180) + 120 * std::sin(12 * M_PI / 180))) + 2);
+  }
+
+  void theLadderAppearsInTheViewAndNeverCoversASpine() {
+    Fx f = makeLibrary(QStringLiteral("ladder"), 30);
+    BookListModel model(f.lib.get());
+    model.reload();
+    SpineShelfView view;
+    view.setModel(&model);
+    view.resize(1920, 940);
+    view.show();
+    QVERIFY(view.bayCount() >= 3);
+    QVERIFY(!view.ladderRect().isNull());
+    QVERIFY(!view.propRect().isNull());
+    view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum());
+    // fully inside the viewport with 16 px of wall to spare when scrolled to the bottom
+    QVERIFY(view.viewport()->rect().contains(view.ladderRect()));
+    QVERIFY(view.viewport()->rect().contains(view.propRect()));
+    QVERIFY(view.viewport()->height() - view.propRect().bottom() - 1 >= 16);
+    for (int r = 0; r < model.bookCount(); ++r) {
+      QVERIFY(!view.spineRect(r).intersects(view.ladderRect()));
+    }
+    // painted: the pixels of the ladder's rails are the rail colour somewhere in its box
+    const QImage img = view.viewport()->grab().toImage();
+    bool rail = false;
+    const QRect b = view.ladderRect();
+    for (int y = b.top(); y <= b.bottom() && !rail; ++y) {
+      for (int x = b.left(); x <= b.right(); ++x) {
+        const QColor c = img.pixelColor(x, y);
+        if (qAbs(c.red() - 0x3A) <= 6 && qAbs(c.green() - 0x22) <= 6 && qAbs(c.blue() - 0x14) <= 6) {
+          rail = true;
+          break;
+        }
+      }
+    }
+    QVERIFY(rail);
+    view.setPropsEnabled(false);
+    QVERIFY(view.ladderRect().isNull());
+    QVERIFY(view.propRect().isNull());
+    view.setPropsEnabled(true);
+    QVERIFY(!view.ladderRect().isNull());
+  }
+
   void theAtlasHasRoomOnlyWhereNoBookStands() {
     const ShelfTokens& t = shelfTokens("light");
     const shelf::WallGeometry three = shelf::wallGeometry(1920, 940, t);
@@ -694,7 +818,10 @@ class TstShelf : public QObject {
       QVERIFY(l.propRect.left() >= l.wall.bayLeft(0));
       QVERIFY(l.propRect.right() < l.wall.bayLeft(0) + l.wall.bayWidth);
       QVERIFY(l.propRect.bottom() < l.contentHeight);
-      QCOMPARE(l.propRect.bottom() + 1, l.rowTop(l.lineCount - 1) + l.baseLine);  // standing on the bottom shelf
+      // standing on the bottom shelf, lifted just enough to leave propClearance (16 px) of wall below
+      QCOMPARE(l.propRect.bottom() + 1,
+               l.rowTop(l.lineCount - 1) + l.baseLine - std::max(0, t.propClearance - (l.rowHeight - l.baseLine)));
+      QVERIFY(l.contentHeight - (l.propRect.bottom() + 1) >= 16);
       QVERIFY(l.propRect.height() >= 100 && l.propRect.height() <= 140);          // about 140 px tall (less in a short row)
       QCOMPARE(l.propRect.height(), std::min(132, l.clearHeight));
       QVERIFY(l.propRect.top() >= l.rowTop(l.lineCount - 1));                      // inside its own shelf
