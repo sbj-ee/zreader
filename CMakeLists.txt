@@ -13,7 +13,7 @@ endif()
 
 # Single source of truth for the version: bump ONLY the VERSION here.
 # configure_file() turns it into generated/zreader_version.hpp.
-project(zreader VERSION 0.1.4 LANGUAGES CXX)
+project(zreader VERSION 0.1.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

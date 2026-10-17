@@ -1,3 +1,9 @@
+zreader (0.1.5) unstable; urgency=medium
+
+  * Dark reader: gutter shadow and 1 px page edge on two-page spreads.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sat, 17 Oct 2026 11:40:00 -0500
+
 zreader (0.1.4) unstable; urgency=medium
 
   * Warm per-theme chrome palettes (light, sepia, dark): no pure white or

@@ -131,6 +131,18 @@ class TstReaderTheme : public QObject {
     QVERIFY(!th("light").isDark());
     QVERIFY(!th("sepia").isDark());
   }
+  void darkSpreadHasAGutterShadowAndAPageEdge() {
+    const ReaderTheme& d = th("dark");
+    QCOMPARE(d.gutterPx, 30);
+    QCOMPARE(d.gutterShadow, QColor(0, 0, 0, 89));          // rgba(0,0,0,.35)
+    QVERIFY(qAbs(d.gutterShadow.alphaF() - 0.35) < 0.005);
+    QCOMPARE(hex(d.pageEdge), QStringLiteral("#3A2214"));  // 1 px page edge
+    QCOMPARE(cssRgba(d.gutterShadow), QStringLiteral("rgba(0, 0, 0, 0.35)"));
+    for (const char* id : {"light", "sepia", "zterminal"}) {  // the others keep a plain spread
+      QCOMPARE(th(id).gutterShadow.alpha(), 0);
+      QCOMPARE(th(id).pageEdge.alpha(), 0);
+    }
+  }
   void stylesheetUsesWarmBorders() {
     const QString css = styleSheetForTheme(th("dark"));
     QVERIFY(css.contains(QStringLiteral("#3a2214")));

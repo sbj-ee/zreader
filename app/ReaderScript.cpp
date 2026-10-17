@@ -481,6 +481,21 @@ QString readerLibraryScript() {
       out.push('html { overflow: hidden !important; height: 100% !important; }');
       out.push('body { height: 100vh !important; padding: 1.4em ' + pad + 'vw 1.6em !important; column-count: ' + n +
                ' !important; column-gap: ' + (2 * pad) + 'vw !important; column-fill: auto !important; overflow: visible !important; }');
+      if (n === 2 && (s.gutterShadow || s.pageEdge)) {
+        // Two pages side by side: the shadow is painted on the root (it repeats once per window width, so every spread
+        // has it; the body is made transparent so it does not cover it) and a 1 px rule in the middle of the column gap
+        // is the page edge.
+        if (s.gutterShadow) {
+          var gp = s.gutterPx || 30;
+          out.push('html { background-image: linear-gradient(to right, transparent calc(50% - ' + gp + 'px), ' + s.gutterShadow +
+                   ' 50%, transparent calc(50% + ' + gp + 'px)) !important; background-size: 100vw 100% !important;' +
+                   ' background-repeat: repeat-x !important; }');
+          out.push('body { background-color: transparent !important; }');
+        }
+        if (s.pageEdge) {
+          out.push('body { column-rule: 1px solid ' + s.pageEdge + ' !important; }');
+        }
+      }
       out.push('h1, h2, h3, h4, h5, h6 { break-after: avoid; } p { orphans: 2; widows: 2; }');
       out.push('img, svg, figure, table { break-inside: avoid; } img, svg { max-height: calc(100vh - 4.5em); object-fit: contain; }');
     }
@@ -767,6 +782,10 @@ QString readerSettingsJson(const ReaderSettings& s, const ReaderTheme& t) {
   o.insert(QStringLiteral("border"), cssColor(t.border));
   o.insert(QStringLiteral("accent"), cssColor(t.accent));
   o.insert(QStringLiteral("accentText"), cssColor(t.accentText));
+  // two-page spread: gutter shadow and page edge (empty = none)
+  o.insert(QStringLiteral("gutterShadow"), t.gutterShadow.alpha() > 0 ? cssRgba(t.gutterShadow) : QString());
+  o.insert(QStringLiteral("gutterPx"), t.gutterPx);
+  o.insert(QStringLiteral("pageEdge"), t.pageEdge.alpha() > 0 ? cssColor(t.pageEdge) : QString());
   QJsonObject hl;
   for (const QString& name : {QStringLiteral("yellow"), QStringLiteral("green"), QStringLiteral("blue"),
                               QStringLiteral("pink"), QStringLiteral("orange")}) {

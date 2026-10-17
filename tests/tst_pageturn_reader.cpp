@@ -840,6 +840,43 @@ class TstPageTurnReader : public QObject {
       QVERIFY(waitIdle());
     }
   }
+
+  // Designer v2.1, change 4: the dark spread has a 30 px gutter shadow (rgba(0,0,0,.35)) and a 1 px page edge #3A2214;
+  // the dark page is #1B1612 with #E8DCC0 text; the light page is #FBF8F0 and has neither.
+  void darkSpreadHasAGutterShadowAndPageEdge() {
+    configure(QStringLiteral("none"), 2, false, QStringLiteral("normal"), QStringLiteral("dark"));
+    const QJsonObject st = QJsonDocument::fromJson(
+        eval(QStringLiteral("JSON.stringify({"
+                            "page: getComputedStyle(document.documentElement).backgroundColor,"
+                            "bodyBg: getComputedStyle(document.body).backgroundColor,"
+                            "text: getComputedStyle(document.body).color,"
+                            "grad: getComputedStyle(document.documentElement).backgroundImage,"
+                            "size: getComputedStyle(document.documentElement).backgroundSize,"
+                            "ruleW: getComputedStyle(document.body).columnRuleWidth,"
+                            "ruleS: getComputedStyle(document.body).columnRuleStyle,"
+                            "ruleC: getComputedStyle(document.body).columnRuleColor})")).toString().toUtf8())
+                             .object();
+    QCOMPARE(st.value(QStringLiteral("page")).toString(), QStringLiteral("rgb(27, 22, 18)"));   // #1B1612
+    QCOMPARE(st.value(QStringLiteral("text")).toString(), QStringLiteral("rgb(232, 220, 192)"));  // #E8DCC0
+    const QString grad = st.value(QStringLiteral("grad")).toString();
+    QVERIFY2(grad.contains(QStringLiteral("linear-gradient")), qPrintable(grad));
+    QVERIFY2(grad.contains(QStringLiteral("rgba(0, 0, 0, 0.35)")), qPrintable(grad));
+    QVERIFY2(grad.contains(QStringLiteral("30px")), qPrintable(grad));
+    QCOMPARE(st.value(QStringLiteral("ruleW")).toString(), QStringLiteral("1px"));
+    QCOMPARE(st.value(QStringLiteral("ruleS")).toString(), QStringLiteral("solid"));
+    QCOMPARE(st.value(QStringLiteral("ruleC")).toString(), QStringLiteral("rgb(58, 34, 20)"));  // #3A2214
+    // one page: no gutter, no edge
+    configure(QStringLiteral("none"), 1, false, QStringLiteral("normal"), QStringLiteral("dark"));
+    QVERIFY(eval(QStringLiteral("getComputedStyle(document.documentElement).backgroundImage")).toString() == QLatin1String("none"));
+    QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).columnRuleStyle")).toString(), QStringLiteral("none"));
+    // light two-page: a #FBF8F0 page, neither shadow nor edge
+    configure(QStringLiteral("none"), 2, false, QStringLiteral("normal"), QStringLiteral("light"));
+    QCOMPARE(eval(QStringLiteral("getComputedStyle(document.documentElement).backgroundColor")).toString(),
+             QStringLiteral("rgb(251, 248, 240)"));  // #FBF8F0, not #FFFFFF
+    QCOMPARE(eval(QStringLiteral("getComputedStyle(document.documentElement).backgroundImage")).toString(), QStringLiteral("none"));
+    QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).columnRuleStyle")).toString(), QStringLiteral("none"));
+    configure(QStringLiteral("curl"), 1);
+  }
 };
 
 QTEST_MAIN(TstPageTurnReader)

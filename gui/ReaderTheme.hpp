@@ -26,6 +26,11 @@ struct ReaderTheme {
   QColor accent;      // selection / highlights
   QColor accentText;  // text on the accent colour
   SpinnerTheme spinner = SpinnerTheme::Light;
+  // Two-page spread: a shadow either side of the gutter (gutterPx wide, fading to nothing) and a 1 px page edge in the
+  // gutter, so the spread reads as two pages. Alpha 0 = none (light, sepia and zterminal have neither). Dark has both.
+  QColor gutterShadow = QColor(0, 0, 0, 0);
+  QColor pageEdge = QColor(0, 0, 0, 0);
+  int gutterPx = 30;
 
   bool isDark() const { return background.lightness() < 128; }
   // The highlight colour with this name (yellow, green, blue, pink, orange) as drawn over this theme's page:
