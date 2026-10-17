@@ -280,6 +280,13 @@ QRect SpineShelfView::propRect() const {
   return layout_.propRect.translated(0, -verticalScrollBar()->value());
 }
 
+QRect SpineShelfView::ladderRect() const {
+  if (layout_.ladderRect.isNull()) {
+    return {};
+  }
+  return layout_.ladderRect.translated(0, -verticalScrollBar()->value());
+}
+
 QPixmap SpineShelfView::atlasPixmap() const {
   const qreal dpr = devicePixelRatioF();
   // the statue is drawn at the size the layout gave it (a short shelf gets a smaller one, in the same proportions)
@@ -1271,6 +1278,34 @@ void SpineShelfView::paintProp(QPainter& p) {
   p.drawPixmap(r.topLeft(), atlasPixmap());
 }
 
+// The ladder: two dark wood rails and rungs every 28 px, leaning 12 degrees to the right on the last upright, its
+// right rail on the board. Flat colour and a 1 px lighter edge on the rails: no carving.
+void SpineShelfView::paintLadder(QPainter& p) {
+  const QRect box = ladderRect();
+  if (box.isNull() || !box.intersects(viewport()->rect())) {
+    return;
+  }
+  const ShelfTokens& t = *tokens_;
+  const int h = layout_.ladderBodyHeight;
+  const int w = t.ladderWidth;
+  p.save();
+  p.setRenderHint(QPainter::Antialiasing);
+  p.translate(QPointF(layout_.ladderFoot.x() + 1, layout_.ladderFoot.y() - verticalScrollBar()->value()));
+  p.rotate(t.ladderLeanDeg);
+  p.setPen(Qt::NoPen);
+  p.setBrush(t.ladderRungColor);
+  for (int y = t.ladderRungPitch; y < h - 4; y += t.ladderRungPitch) {
+    p.drawRect(QRectF(-w + t.ladderRail, -y, w - 2 * t.ladderRail, 2));
+  }
+  p.setBrush(t.ladderRailColor);
+  p.drawRect(QRectF(-w, -h, t.ladderRail, h));
+  p.drawRect(QRectF(-t.ladderRail, -h, t.ladderRail, h));
+  p.setBrush(QColor(255, 235, 190, 26));  // a faint highlight on each rail's left edge
+  p.drawRect(QRectF(-w, -h, 1, h));
+  p.drawRect(QRectF(-t.ladderRail, -h, 1, h));
+  p.restore();
+}
+
 void SpineShelfView::paintEmpty(QPainter& p) {
   if (!order_.isEmpty()) {
     return;
@@ -1347,6 +1382,7 @@ void SpineShelfView::paintEvent(QPaintEvent* event) {
     }
   }
   paintProp(p);
+  paintLadder(p);
   // the warm light from above, over the books
   for (int s = 0; s < layout_.sections; ++s) {
     const int sy = s * sectionH - vs;
