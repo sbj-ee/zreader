@@ -15,6 +15,7 @@ struct ImportSummary {
   int duplicates = 0;
   int failed = 0;
   QList<qint64> newBookIds;
+  QList<qint64> bookIds;  // every file that is now in the library (imported or already there), in input order
   QStringList errors;  // "<file>: <reason>"
 };
 

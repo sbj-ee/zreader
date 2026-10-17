@@ -744,6 +744,14 @@ void MainWindow::importDialog() {
 }
 
 void MainWindow::importPaths(const QStringList& paths) {
+  importFiles(paths, false);
+}
+
+void MainWindow::importAndOpen(const QStringList& paths) {
+  importFiles(paths, true);
+}
+
+void MainWindow::importFiles(const QStringList& paths, bool openFirst) {
   if (!libraryOpened_) {
     return;
   }
@@ -766,6 +774,7 @@ void MainWindow::importPaths(const QStringList& paths) {
     }
     return;
   }
+  openAfterImport_.append(openFirst);
   service_->importFiles(files);
 }
 
@@ -783,6 +792,9 @@ void MainWindow::onImportFinished(const ImportSummary& s) {
   showMessage(tr("Import finished: %1.").arg(parts.isEmpty() ? tr("nothing to do") : parts.join(QStringLiteral(", "))));
   if (s.failed > 0 && dialogsEnabled()) {
     QMessageBox::warning(this, tr("Some books could not be imported"), s.errors.join(QLatin1Char('\n')));
+  }
+  if (!openAfterImport_.isEmpty() && openAfterImport_.takeFirst() && !s.bookIds.isEmpty()) {
+    openBook(s.bookIds.first());
   }
 }
 

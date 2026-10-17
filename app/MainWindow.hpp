@@ -95,6 +95,8 @@ class MainWindow : public QMainWindow {
 
   // Imports files (directories are searched for .epub files); runs on the worker thread.
   void importPaths(const QStringList& paths);
+  // Like importPaths(), then opens the first of the books in the reader (also when it was already in the library).
+  void importAndOpen(const QStringList& paths);
   void openBook(qint64 bookId);
   void showLibrary();
   void setThemeId(const QString& id);
@@ -143,6 +145,7 @@ class MainWindow : public QMainWindow {
   void dropEvent(QDropEvent* event) override;
 
  private:
+  void importFiles(const QStringList& paths, bool openFirst);
   void buildMenus();
   void buildToolbars();
   void buildStatusBar();
@@ -163,6 +166,8 @@ class MainWindow : public QMainWindow {
 
   Library library_;
   bool libraryOpened_ = false;
+  // One entry per import handed to the service (they finish in order): open the first book when it is done?
+  QList<bool> openAfterImport_;
   bool wordCountsRequested_ = false;  // the background word-count backfill (shelf view) was started
   QString libraryError_;
   std::unique_ptr<QSettings> settings_;
