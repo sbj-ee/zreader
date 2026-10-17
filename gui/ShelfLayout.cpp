@@ -131,6 +131,111 @@ QString seriesLabel(const BookRecord& book) {
   return QString::number(v, 'f', 1).remove(QRegularExpression(QStringLiteral("\\.?0+$")));
 }
 
+QString stampTitle(const QString& title) {
+  const QString simple = title.simplified();
+  static const QRegularExpression article(QStringLiteral("^(?:the|an|a)\\s+(?=\\S)"),
+                                          QRegularExpression::CaseInsensitiveOption);
+  const QRegularExpressionMatch m = article.match(simple);
+  if (!m.hasMatch()) {
+    return simple;
+  }
+  return simple.mid(m.capturedLength());
+}
+
+bool showsAuthor(int spineWidth, const ShelfTokens& t) { return spineWidth > t.wideSpine; }
+
+namespace {
+
+QString elideTo(const QString& text, double maxLen, int px, double spacingEm, const TitleMeasure& measure) {
+  if (measure(text, px, spacingEm) <= maxLen) {
+    return text;
+  }
+  const QString dots = QStringLiteral("\u2026");
+  QString cut = text;
+  while (!cut.isEmpty() && measure(cut.trimmed() + dots, px, spacingEm) > maxLen) {
+    cut.chop(1);
+  }
+  return cut.trimmed() + dots;
+}
+
+// The best break of `words` into two lines, both within maxLen; empty when there is none.
+QStringList breakInTwo(const QStringList& words, double maxLen, int px, double spacingEm, const TitleMeasure& measure) {
+  QStringList best;
+  double bestLen = 0.0;
+  for (int i = 1; i < words.size(); ++i) {
+    const QString a = words.mid(0, i).join(QLatin1Char(' '));
+    const QString b = words.mid(i).join(QLatin1Char(' '));
+    const double la = measure(a, px, spacingEm);
+    const double lb = measure(b, px, spacingEm);
+    const double longest = std::max(la, lb);
+    if (longest <= maxLen && (best.isEmpty() || longest < bestLen)) {
+      best = {a, b};
+      bestLen = longest;
+    }
+  }
+  return best;
+}
+
+}  // namespace
+
+TitleFit fitTitle(const QString& stamp, double maxLen, int spineWidth, int maxPx, const ShelfTokens& t,
+                  const TitleMeasure& measure) {
+  TitleFit fit;
+  const QString text = stamp.simplified();
+  if (text.isEmpty() || maxLen <= 0.0) {
+    return fit;
+  }
+  const int top = std::clamp(maxPx, t.titleMinPx, t.titlePx);
+  // the candidates, largest first: the type shrinks a pixel at a time, then the spacing tightens at the smallest size
+  QList<QPair<int, double>> tries;
+  for (int px = top; px >= t.titleMinPx; --px) {
+    const double f = top > t.titleMinPx ? double(px - t.titleMinPx) / double(top - t.titleMinPx) : 1.0;
+    tries.append({px, t.titleMinSpacingEm + (t.titleSpacingEm - t.titleMinSpacingEm) * f});
+  }
+  tries.append({t.titleMinPx, t.titleMinSpacingEm});
+  auto done = [&](const QStringList& lines, int px, double sp, bool elided) {
+    fit.lines = lines;
+    fit.px = px;
+    fit.spacingEm = sp;
+    fit.elided = elided;
+    for (const QString& l : lines) {
+      fit.length = std::max(fit.length, measure(l, px, sp));
+    }
+    return fit;
+  };
+  for (const auto& [px, sp] : tries) {
+    if (measure(text, px, sp) <= maxLen) {
+      return done({text}, px, sp, false);
+    }
+  }
+  const bool twoLines = spineWidth > t.wideSpine && t.titleMaxLines >= 2;
+  const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+  if (twoLines && words.size() >= 2) {
+    for (const auto& [px, sp] : tries) {
+      const QStringList two = breakInTwo(words, maxLen, px, sp, measure);
+      if (!two.isEmpty()) {
+        return done(two, px, sp, false);
+      }
+    }
+  }
+  // last resort: the smallest type, cut with an ellipsis
+  const int px = t.titleMinPx;
+  const double sp = t.titleMinSpacingEm;
+  if (twoLines && words.size() >= 2) {
+    // fill the first line with whole words, the rest (cut) on the second
+    QString first = words.first();
+    int used = 1;
+    while (used < words.size() - 1 &&
+           measure(first + QLatin1Char(' ') + words[used], px, sp) <= maxLen) {
+      first += QLatin1Char(' ') + words[used++];
+    }
+    if (measure(first, px, sp) <= maxLen) {
+      return done({first, elideTo(words.mid(used).join(QLatin1Char(' ')), maxLen, px, sp, measure)}, px, sp, true);
+    }
+  }
+  return done({elideTo(text, maxLen, px, sp, measure)}, px, sp, true);
+}
+
 ReadState readState(double progress) {
   if (progress >= 0.995) {
     return ReadState::Finished;

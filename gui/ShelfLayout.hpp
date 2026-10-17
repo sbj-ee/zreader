@@ -4,11 +4,14 @@
 #include "StyleTokens.hpp"
 
 #include <QList>
+#include <QStringList>
 #include <QPair>
 #include <QRect>
 #include <QSize>
 #include <QString>
 #include <QVector>
+
+#include <functional>
 
 // The arithmetic of the Shelf view, with no widgets: how wide and tall a spine is, which colour and wear it gets,
 // how series are grouped, and where each bay, shelf row and spine goes. Everything here is deterministic (the same
@@ -57,6 +60,33 @@ Wear wearFor(qint64 bookId, const ShelfTokens& t);
 
 // "3" or "2.5": the series position printed at the top of a spine; empty when the book has no series or number.
 QString seriesLabel(const BookRecord& book);
+
+// ---- the stamped title ----
+// The title as stamped on the spine: a leading article (The, A, An; any case) is dropped, so "The Winter of Compass"
+// is stamped "Winter of Compass". The tooltip card keeps the full title. A title that is only an article, or has
+// nothing after it, is left alone.
+QString stampTitle(const QString& title);
+
+// Width in px of `text` stamped at `px` with `spacingEm` of letter-spacing (the view measures real fonts; tests fake it).
+using TitleMeasure = std::function<double(const QString& text, int px, double spacingEm)>;
+
+// How a title is stamped on a spine so that it stays readable instead of being cut to "THE A...": first the type
+// shrinks (11 px down to 9) and the letter-spacing tightens (.06em down to .03em) on one line; then, on a spine wider
+// than the tokens' wideSpine (28 px), the title may break onto two lines (same sizes, largest first); only after that
+// the text is cut with an ellipsis (two lines on a wide spine, one on a narrow one), at the smallest size.
+struct TitleFit {
+  QStringList lines;       // 1 or 2 lines of the stamp (empty: nothing to stamp)
+  int px = 11;
+  double spacingEm = 0.06;
+  bool elided = false;     // the last line ends in an ellipsis
+  double length = 0.0;     // the longest line, in px
+};
+// `maxLen`: the room along the spine for one line. `maxPx`: the largest type this spine takes (narrow spines take less).
+TitleFit fitTitle(const QString& stamp, double maxLen, int spineWidth, int maxPx, const ShelfTokens& t,
+                  const TitleMeasure& measure);
+
+// The author line shows only on a spine wider than the tokens' wideSpine (28 px).
+bool showsAuthor(int spineWidth, const ShelfTokens& t);
 
 enum class ReadState { Unread, Reading, Finished };
 ReadState readState(double progress);

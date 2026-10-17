@@ -466,6 +466,102 @@ class TstShelf : public QObject {
     QCOMPARE(shelf::rowHeight(t), 150);
   }
 
+  // ---------- the stamped title (Designer v2.1, change 2) ----------
+  void stampDropsALeadingArticle() {
+    QCOMPARE(shelf::stampTitle(QStringLiteral("The Winter of Compass")), QStringLiteral("Winter of Compass"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("A Thistle of Signal")), QStringLiteral("Thistle of Signal"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("An Essay on Tides")), QStringLiteral("Essay on Tides"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("THE REPUBLIC")), QStringLiteral("REPUBLIC"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("  the   odyssey ")), QStringLiteral("odyssey"));
+    // only a whole leading word, and never down to nothing
+    QCOMPARE(shelf::stampTitle(QStringLiteral("Anna Karenina")), QStringLiteral("Anna Karenina"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("Theory of Games")), QStringLiteral("Theory of Games"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("Atlas Shrugged")), QStringLiteral("Atlas Shrugged"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("The")), QStringLiteral("The"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("A")), QStringLiteral("A"));
+    QCOMPARE(shelf::stampTitle(QStringLiteral("The The")), QStringLiteral("The"));  // one article only
+    QCOMPARE(shelf::stampTitle(QString()), QString());
+  }
+
+  void titleFitShrinksThenWrapsThenCuts() {
+    const ShelfTokens& t = shelfTokens("light");
+    // a fake font: every character is 0.55 em wide, plus the letter-spacing
+    const shelf::TitleMeasure measure = [](const QString& text, int px, double sp) {
+      return text.size() * (0.55 * px + sp * px);
+    };
+    auto width = [&](const QString& s, int px, double sp) { return measure(s, px, sp); };
+    // fits at full size: unchanged
+    shelf::TitleFit f = shelf::fitTitle(QStringLiteral("Walden"), 70, 20, 11, t, measure);
+    QCOMPARE(f.lines, QStringList{QStringLiteral("Walden")});
+    QCOMPARE(f.px, 11);
+    QCOMPARE(f.spacingEm, 0.06);
+    QVERIFY(!f.elided);
+    // too long for 11 px but fits smaller: shrinks one line, no cut, no second line even on a wide spine
+    const QString mid = QStringLiteral("Winter of Compass");  // 17 chars
+    QVERIFY(width(mid, 11, 0.06) > 100);
+    QVERIFY(width(mid, 9, 0.03) < 100);
+    f = shelf::fitTitle(mid, 100, 36, 11, t, measure);
+    QCOMPARE(f.lines.size(), 1);
+    QVERIFY(f.px < 11 && f.px >= 9);
+    QVERIFY(f.spacingEm < 0.06 && f.spacingEm >= 0.03 - 1e-9);
+    QVERIFY(!f.elided);
+    QVERIFY(f.length <= 100);
+    // never below 9 px or tighter than .03em
+    for (int w : {14, 20, 28, 29, 38}) {
+      f = shelf::fitTitle(QStringLiteral("A very long title that cannot possibly fit"), 60, w, 11, t, measure);
+      QVERIFY2(f.px >= 9 && f.px <= 11, qPrintable(QString::number(w)));
+      QVERIFY2(f.spacingEm >= 0.03 - 1e-9 && f.spacingEm <= 0.06 + 1e-9, qPrintable(QString::number(w)));
+    }
+    // too long even at 9 px: a wide spine breaks it onto two lines (whole words) before any ellipsis ...
+    const QString longer = QStringLiteral("Cartography of the Winter Harbour");  // 33 chars: about 110 px at 9 px/.03
+    QVERIFY(width(longer, 9, 0.03) > 100);
+    f = shelf::fitTitle(longer, 100, 36, 11, t, measure);
+    QCOMPARE(f.lines.size(), 2);
+    QVERIFY(!f.elided);
+    QCOMPARE(f.lines.join(QLatin1Char(' ')), longer);
+    QVERIFY(f.length <= 100);
+    // ... a narrow one (28 px or less) has one line, cut with an ellipsis at the smallest type
+    f = shelf::fitTitle(longer, 100, 28, 11, t, measure);
+    QCOMPARE(f.lines.size(), 1);
+    QVERIFY(f.elided);
+    QVERIFY(f.lines.first().endsWith(QChar(0x2026)));
+    QCOMPARE(f.px, 9);
+    QCOMPARE(f.spacingEm, 0.03);
+    QVERIFY(f.length <= 100);
+    // a wide spine with a title that is too long even for two lines: two lines, the second cut
+    const QString huge = QStringLiteral("A Remarkably Long Title That Needs To Be Wrapped Over Two Lines And More");
+    f = shelf::fitTitle(huge, 80, 38, 11, t, measure);
+    QCOMPARE(f.lines.size(), 2);
+    QVERIFY(f.elided);
+    QVERIFY(f.lines.last().endsWith(QChar(0x2026)));
+    QVERIFY(!f.lines.first().endsWith(QChar(0x2026)));
+    QVERIFY(f.length <= 80);
+    // nothing to stamp, nowhere to stamp it
+    QVERIFY(shelf::fitTitle(QString(), 80, 30, 11, t, measure).lines.isEmpty());
+    QVERIFY(shelf::fitTitle(QStringLiteral("x"), 0, 30, 11, t, measure).lines.isEmpty());
+    // a narrow spine takes smaller type (maxPx), never more than the tokens allow
+    f = shelf::fitTitle(QStringLiteral("Ab"), 80, 14, 10, t, measure);
+    QCOMPARE(f.px, 10);
+    f = shelf::fitTitle(QStringLiteral("Ab"), 80, 14, 30, t, measure);
+    QCOMPARE(f.px, 11);
+    QCOMPARE(t.titlePx, 11);
+    QCOMPARE(t.titleMinPx, 9);
+    QCOMPARE(t.titleSpacingEm, 0.06);
+    QCOMPARE(t.titleMinSpacingEm, 0.03);
+    QCOMPARE(t.titleMaxLines, 2);
+  }
+
+  void authorLineOnlyOnWideSpines() {
+    const ShelfTokens& t = shelfTokens("light");
+    QCOMPARE(t.wideSpine, 28);
+    for (int w = 14; w <= 28; ++w) {
+      QVERIFY2(!shelf::showsAuthor(w, t), qPrintable(QString::number(w)));
+    }
+    for (int w = 29; w <= 38; ++w) {
+      QVERIFY2(shelf::showsAuthor(w, t), qPrintable(QString::number(w)));
+    }
+  }
+
   void rowLettersCountDownFromTheTop() {
     QCOMPARE(shelf::rowLetter(0), QStringLiteral("a"));
     QCOMPARE(shelf::rowLetter(1), QStringLiteral("b"));
