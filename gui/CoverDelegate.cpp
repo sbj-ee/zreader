@@ -15,6 +15,59 @@ CoverDelegate::CoverDelegate(bool compact, QObject* parent) : QStyledItemDelegat
 QSize CoverDelegate::tileSize(bool compact) { return compact ? QSize(124, 214) : QSize(172, 300); }
 int CoverDelegate::coverHeight(bool compact) { return compact ? 150 : 222; }
 
+double CoverDelegate::averageLuminance(const QImage& image) {
+  if (image.isNull()) {
+    return 0.0;
+  }
+  const QImage small = image.scaled(24, 36, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32);
+  double sum = 0.0;
+  double weight = 0.0;
+  for (int y = 0; y < small.height(); ++y) {
+    for (int x = 0; x < small.width(); ++x) {
+      const QRgb px = small.pixel(x, y);
+      const double a = qAlpha(px) / 255.0;
+      if (a <= 0.0) {
+        continue;
+      }
+      sum += a * (0.2126 * qRed(px) + 0.7152 * qGreen(px) + 0.0722 * qBlue(px)) / 255.0;
+      weight += a;
+    }
+  }
+  return weight > 0.0 ? sum / weight : 0.0;
+}
+
+bool CoverDelegate::dimsOnTheme(const QString& themeId) {
+  return themeId == QLatin1String("dark") || themeId == QLatin1String("sepia");
+}
+
+void CoverDelegate::paintDim(QPainter* painter, const QRect& cover) {
+  painter->save();
+  painter->setPen(Qt::NoPen);
+  painter->setBrush(dimOverlay());
+  painter->drawRect(cover);
+  painter->setBrush(Qt::NoBrush);
+  painter->setPen(QPen(dimBorder(), 1));
+  painter->drawRect(cover.adjusted(0, 0, -1, -1));
+  painter->restore();
+}
+
+void CoverDelegate::setDimBrightCovers(bool on) { dimBright_ = on; }
+
+bool CoverDelegate::dimsCover(const QPixmap& pm) const {
+  if (!dimBright_ || pm.isNull()) {
+    return false;
+  }
+  const qint64 key = pm.cacheKey();
+  auto it = brightCache_.constFind(key);
+  if (it == brightCache_.constEnd()) {
+    if (brightCache_.size() > 4096) {
+      brightCache_.clear();
+    }
+    it = brightCache_.insert(key, isBright(averageLuminance(pm.toImage())));
+  }
+  return it.value();
+}
+
 QSize CoverDelegate::sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const { return tileSize(compact_); }
 
 void CoverDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const {
@@ -52,9 +105,13 @@ void CoverDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
     painter->setBrush(pal.color(QPalette::AlternateBase));
     painter->drawRect(coverRect);
   }
-  painter->setPen(QPen(pal.color(QPalette::Mid), 1));
-  painter->setBrush(Qt::NoBrush);
-  painter->drawRect(coverRect.adjusted(0, 0, -1, -1));
+  if (dimsCover(pm)) {
+    paintDim(painter, coverRect);
+  } else {
+    painter->setPen(QPen(pal.color(QPalette::Mid), 1));
+    painter->setBrush(Qt::NoBrush);
+    painter->drawRect(coverRect.adjusted(0, 0, -1, -1));
+  }
 
   const double progress = index.data(BookListModel::ProgressRole).toDouble();
   if (progress > 0.0) {

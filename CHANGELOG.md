@@ -5,6 +5,15 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. No release has been tagged yet.
 
+## 0.1.6 - 2026-10-17
+
+### Changed
+- **Bright covers are dimmed on the dark and sepia themes.** A cover whose average luminance is above 0.85 (the white
+  covers of scanned and NAS books) glared against the dark page; in Cover Grid and the Continue reading strip it now
+  gets an overlay `rgba(20,12,6,.22)` and a 1 px border `rgba(0,0,0,.4)`. Every other cover, including a book's own
+  ornate artwork, is painted exactly as before; light and zterminal are unchanged. (Designer v2.1, change 5.)
+- `CoverDelegate::averageLuminance`, `isBright`, `dimsOnTheme`, `paintDim`; `tst_cover_dim`.
+
 ## 0.1.5 - 2026-10-17
 
 ### Changed
