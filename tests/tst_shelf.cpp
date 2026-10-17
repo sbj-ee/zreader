@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
 using namespace zreader;
@@ -236,6 +237,63 @@ class TstShelf : public QObject {
     QVERIFY(dflt >= 14 && dflt <= 38);
   }
 
+  // Designer v2.1 change 7: rows looked too even. The five steps now span 62 %..100 %, every step is used about
+  // equally, and a shelf's worth of neighbours spreads over at least four of them.
+  void heightsVaryAcrossTheFiveSteps() {
+    const ShelfTokens& t = shelfTokens("light");
+    QCOMPARE(t.heightSteps.size(), 5);
+    QCOMPARE(t.heightSteps.first(), 0.62);
+    QCOMPARE(t.heightSteps.last(), 1.0);
+    const int maxH = shelf::spineMaxHeight(t, 150);
+    QCOMPARE(shelf::spineHeight(book(1, 0, 0), t, 150) > 0, true);
+    std::map<int, int> count;
+    for (qint64 id = 1; id <= 5000; ++id) {
+      ++count[shelf::spineHeight(book(id, 50000), t, 150)];
+    }
+    QCOMPARE(int(count.size()), 5);
+    QCOMPARE(count.begin()->first, int(std::lround(maxH * 0.62)));  // 78 px of 126
+    for (const auto& kv : count) {
+      QVERIFY2(kv.second > 800 && kv.second < 1200, qPrintable(QString::number(kv.first)));  // about a fifth each
+    }
+    // any shelf-sized run of books (30 in a row) shows at least four different heights and a 30 px spread
+    for (qint64 start = 1; start < 600; start += 7) {
+      std::set<int> seen;
+      for (qint64 id = start; id < start + 30; ++id) {
+        seen.insert(shelf::spineHeight(book(id, 50000), t, 150));
+      }
+      QVERIFY2(seen.size() >= 4, qPrintable(QString::number(start)));
+      QVERIFY2(*seen.rbegin() - *seen.begin() >= 30, qPrintable(QString::number(start)));
+    }
+  }
+
+  // Designer v2.1 change 7: about 40 % of books carry a label panel (hash of the id), also within one shelf, the
+  // zterminal theme none, and the same book always the same answer.
+  void aboutFortyPercentOfSpinesGetALabelPanel() {
+    const ShelfTokens& light = shelfTokens("light");
+    int all = 0;
+    for (qint64 id = 1; id <= 4000; ++id) {
+      all += shelf::wearFor(id, light).labelPanel ? 1 : 0;
+      QCOMPARE(shelf::wearFor(id, light).labelPanel, shelf::wearFor(id, shelfTokens("dark")).labelPanel);
+    }
+    QVERIFY2(all > 4000 * 0.37 && all < 4000 * 0.43, qPrintable(QString::number(all)));
+    // a run of 30 books (one shelf) is never nearly all panels, and never none
+    int worstHigh = 0;
+    int worstLow = 30;
+    for (qint64 start = 1; start < 3000; start += 11) {
+      int n = 0;
+      for (qint64 id = start; id < start + 30; ++id) {
+        n += shelf::wearFor(id, light).labelPanel ? 1 : 0;
+      }
+      worstHigh = std::max(worstHigh, n);
+      worstLow = std::min(worstLow, n);
+    }
+    QVERIFY2(worstHigh <= 21, qPrintable(QString::number(worstHigh)));  // 70 %
+    QVERIFY2(worstLow >= 3, qPrintable(QString::number(worstLow)));
+    for (qint64 id = 1; id <= 200; ++id) {
+      QVERIFY(!shelf::wearFor(id, shelfTokens("zterminal")).labelPanel);
+    }
+  }
+
   void heightIsOneOfFiveStepsAndDeterministic() {
     const ShelfTokens& t = shelfTokens("light");
     for (int rowHeight : {150, 140, 130, 120}) {
@@ -244,7 +302,7 @@ class TstShelf : public QObject {
       std::set<int> seen;
       for (qint64 id = 1; id <= 2000; ++id) {
         const int h = shelf::spineHeight(book(id, 50000), t, rowHeight);
-        QVERIFY(h >= int(std::lround(maxH * 0.70)) && h <= maxH);  // 70 %..100 % of the row's opening
+        QVERIFY(h >= int(std::lround(maxH * 0.62)) && h <= maxH);  // 62 %..100 % of the row's opening
         QCOMPARE(h, shelf::spineHeight(book(id, 50000), t, rowHeight));  // same book, same height
         seen.insert(h);
       }
