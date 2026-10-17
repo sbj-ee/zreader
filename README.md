@@ -1,29 +1,157 @@
 # zreader
 
-A native desktop ePub reader and library for macOS and Linux. It renders the
-output of [pdf2epub](http://192.168.8.77:3000/stevebj/pdf2epub), and works with
-any reflowable ePub.
+A native desktop ePub reader and library for macOS and Linux. It renders the output of
+[pdf2epub](http://192.168.8.77:3000/stevebj/pdf2epub), and works with any reflowable ePub.
 
-- **Stack:** C++ / Qt 6, with QtWebEngine for rendering books and SQLite for the library.
-- **Local only:** no cloud and no telemetry. The library database lives on your machine.
-- **Status:** v1 in progress. The core library (ePub parser, library DB, import, watch-folder scanner) is built and tested; the GUI and reader view need Qt WebEngine.
+- **Stack:** C++ / Qt 6 (Widgets, Sql with SQLite and FTS5, WebEngine and WebChannel for the reader page, Test), CMake with
+  Ninja, libzip. Offline MathJax 3.2.2 is bundled for MathML.
+- **Local only:** no cloud, no telemetry, no network access at all. The library database lives on your machine.
+- **Current version:** **0.1.1** (see [CHANGELOG.md](CHANGELOG.md)). No release has been tagged yet.
+- **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
+  preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design proposal and v1 scope.
 
-## Building
+## Features
 
-Needs CMake 3.21+, Qt 6.4+ (Core, Gui, Sql with the SQLite driver, Test) and libzip.
-The GUI app is only built when Qt6 WebEngineWidgets is installed; without it the core
-library and the tests still build.
+- **Library** with three views of the same books: **Cover Grid**, **List** and **Shelf** (the "Long Room" wall of
+  leather spines) ([Shelf view](#shelf-view)). Sidebar: All Books, Continue Reading, your collections (tags and
+  shelves), and Authors and Series groups. Sorting, drag a book onto a collection, right-click menus.
+- **Import** of ePub files: File ▸ Import ePubs… / Import Folder…, drag and drop, command-line arguments and (macOS)
+  opening an `.epub` from Finder. **Watch folders** are scanned for new ePubs. Books are **copied into the library on
+  import** and de-duplicated by SHA-256. ePub only: the importer reads the EPUB 3 nav document or the EPUB 2 NCX, the OPF
+  metadata (including calibre and EPUB 3 series) and the cover; ePubs that are not reflowable are not a goal.
+- **Search:** the library search box (title, author, series; SQLite FTS5), search inside the open book, and a
+  bookmarks / highlights / notes window across all books ([Bookmarks, highlights and notes](#bookmarks-highlights-and-notes)).
+- **Reader** (QtWebEngine): continuous scroll or **paged** reading (one page or two-page spread), contents, reading
+  position remembered per book, appearance controls (theme, font, size, line height, margins, publisher styles) and
+  offline MathML. Themes: light, sepia, dark and a "zterminal" palette ([Reading](#reading)).
+- **Page turn animation** in paged reading: **Curl** (the default), Slide, Fade or None, at Slow / Normal / Fast, with
+  drag-follow and a reduced-motion setting ([Page turn](#page-turn)).
+- **Metadata editing** for one book or several, with reset to the book's own metadata ([Editing metadata](#editing-metadata)).
+- **Bookmarks, highlights (five colours) and notes**, exportable as Markdown or HTML.
+- **Menu bar and Preferences** with every shortcut re-keyable ([Menus and preferences](#menus-and-preferences)).
+- **Version and commit** in the window title, `zreader --version` and Help ▸ About, which also shows the MIT license and
+  the third-party notices ([Version, commit and Help > About](#version-commit-and-help--about)).
+- **Packaging:** Debian/Ubuntu `.deb` (CPack) and macOS `.dmg` (script) ([Install](#install)).
+
+Style rules for the interface: no drop caps and nothing ornate in the reader text. (These are design rules, not
+something the code enforces.)
+
+## Install
+
+There is no release yet; builds are made from the repository (see [Building](#building-from-source)).
+
+### Linux (.deb)
+
+```sh
+scripts/package-deb.sh --inspect                      # writes build-pkg/zreader_<version>_<arch>.deb
+sudo apt install ./build-pkg/zreader_<version>_<arch>.deb    # needs root; apt pulls in the Qt / WebEngine packages
+```
+
+The package targets Ubuntu 24.04 (noble) and derivatives. The library and settings live in your home folder
+(`~/.local/share/zreader`, `~/.config/sbj-ee`) and are not touched by install or removal. What the package contains and
+how it is built: [Install layout](#install-layout-deb) and [docs/PACKAGING.md](docs/PACKAGING.md).
+
+### macOS (.dmg)
+
+```sh
+scripts/package-macos.sh --qt-prefix <Qt 6 prefix that includes Qt WebEngine>     # -> dist/zreader-<version>-macos-arm64.dmg
+scripts/check-macos-bundle.sh <path to zreader.app>                                # static checks, never launches the app
+```
+
+Apple Silicon only (macOS 14 or later is the app's minimum). The Qt prefix may be an official Qt install that includes Qt
+WebEngine or Homebrew's `qt` plus `qtwebengine` formulae; Qt WebEngine must be the **same Qt version** as Qt itself.
+`check-macos-bundle.sh` checks that the WebEngine helper can find the bundled frameworks and that QtCore and
+QtWebEngineCore match.
+
+- The `.dmg` is **ad-hoc signed and not notarized** (there is no Apple Developer ID). Open the image, drag zreader to
+  Applications, then open it once and use System Settings ▸ Privacy & Security ▸ **Open Anyway**, or run
+  `xattr -dr com.apple.quarantine /Applications/zreader.app`. On macOS 15 and later right-click ▸ Open no longer bypasses
+  Gatekeeper.
+- **libzip caveat:** the libzip that `macdeployqt` bundles is the one on the build machine. A `.dmg` built on a machine
+  with macOS 27 carries a `libzip.5.dylib` with a minimum macOS of 27.0 (the app itself says 14.0), so it will not load on
+  older systems. Build on the oldest macOS you want to support, or use a libzip built for an older target.
+- The Mac build has been through static checks only so far; Mac-only behaviour is untested (see [Known gaps](#known-gaps)).
+
+## Building from source
+
+Needs CMake 3.21+, a C++20 compiler, Ninja, Qt 6.4+ (Core, Gui, Sql with the SQLite driver, Widgets, Test; WebEngine
+and WebChannel for the app) and libzip. On Ubuntu 24.04:
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config qt6-base-dev qt6-webengine-dev qt6-webchannel-dev \
+                 libqt6sql6-sqlite libzip-dev xvfb dpkg-dev     # xvfb for the tests, dpkg-dev only for the .deb
+```
+
+The GUI app is only built when Qt6 WebEngineWidgets is installed; without it the core library and the tests that need
+only Core, Gui and Sql still build.
 
 ```sh
 cmake -S . -B build -G Ninja
 cmake --build build
+scripts/run.sh                                  # or build/app/zreader; --data-dir DIR keeps a separate library
+unset ZREADER_GIT_COMMIT                        # see below
 ctest --test-dir build --output-on-failure
 ```
 
-The WebEngine tests (`tst_reader`, `tst_app_window`) run under `xvfb-run` (about 6 minutes in total);
-the rest run on the offscreen platform.
+Useful options: `zreader --data-dir DIR` (or `ZREADER_DATA_DIR`), `--no-scan` (skip watch folders), `--open FILE` (import
+and open a book), `--version`. On macOS, build with `-DCMAKE_PREFIX_PATH=<Qt prefix>` or use the packaging script above.
+
+## Testing and contributing
+
+- There are **25 ctest tests** (`ctest --test-dir build -N` lists them). A full run takes about 6 minutes, almost all of it
+  `tst_reader` (about 358 s); that test has a generous timeout.
+- Most tests run on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`, set by CTest). The QtWebEngine tests
+  (`tst_reader`, `tst_annotations_reader`, `tst_pageturn_reader`, `tst_app_window`, `tst_menus`, `tst_about`) need an X
+  server because WebEngine's software scene graph crashes under `offscreen`; CMake wraps them in `xvfb-run` when it is
+  installed.
+- **Unset `ZREADER_GIT_COMMIT` before `ctest`.** The `buildinfo_script` test checks the commit detection and fails when the
+  variable is set in the environment.
+- **GUI tests and screenshots must run on a sealed virtual display, never on your real desktop session** (a window
+  shown on the real session can crash some compositors). Keep `DISPLAY`, `WAYLAND_DISPLAY` and the session bus out of the
+  environment and use a private `XDG_RUNTIME_DIR`; never run a bare `xvfb-run` next to your session. The screenshot tools
+  (`zreader_shelf_shots`, `zreader_pageturn_shots`, `zreader_about_shots` and friends) are manual tools with the same rule,
+  and use a temporary library, never your real one.
+- Tests that touch the library use a temporary data directory (`ZREADER_DATA_DIR`) and `ZREADER_NO_DIALOGS=1`.
+- Pull requests: **every PR bumps the version** (below) and updates `CHANGELOG.md`; nothing is merged without the owner's
+  yes.
+
+## Versioning and changelog
+
+zreader uses semantic versioning, and **every pull request bumps the version**: a **patch** bump for a fix or a
+documentation-only change, a **minor** bump for a feature. The version lives in one place, `project(zreader VERSION …)` in
+`CMakeLists.txt`; the generated version header, the macOS `Info.plist` and the `.deb` all take it from there. A bump also
+needs:
+
+1. an entry at the top of [CHANGELOG.md](CHANGELOG.md) (newest first);
+2. a matching top entry in `packaging/debian/changelog` (the build refuses to configure the `.deb` otherwise);
+3. docs that quote the version (the examples in this README and `docs/PACKAGING.md`) kept in step.
+
+The window title, `zreader --version` and Help ▸ About show the version and commit (see
+[below](#version-commit-and-help--about)). Releases are tagged separately, on the owner's say-so.
+
+## Known gaps
+
+- **No release tagged.** Main carries 0.1.x; `.deb` and `.dmg` builds are made by hand from the repository.
+- **Mac-only behaviour is untested.** The `.dmg` has had static checks only (image verifies, signature, bundle check) and has
+  not been launched. On macOS 3 font tests and 1 window-size test fail. The `.dmg` also needs macOS 27 for now (libzip
+  caveat above).
+- **Importer:** a Windows-1252 fix is still open; obfuscated fonts (`META-INF/encryption.xml`) are not decoded; there is no
+  total-size cap beyond 512 MB per entry (see [docs/DESIGN.md](docs/DESIGN.md)).
+- **Shelf view:** reduced motion is not wired to the Shelf hover pull-out; the Shelf ladder and bay plates from the design
+  are not built.
+- Annotation text is searchable in the all-books window only; a highlight spans one range within one chapter.
+- The library location is read-only in Preferences (use `--data-dir`); copy-on-import is always on; authors are grouped by
+  their exact author string.
+- No Windows build. No Check for Updates (by design).
+- Screenshots are not part of this README yet; add them in a follow-up.
+
+## License
+
+zreader is released under the **MIT License**: see [LICENSE](LICENSE) (Copyright (c) 2026 Stephen B. Johnson). Bundled and
+linked third-party software (MathJax, Qt, Qt WebEngine / Chromium, libzip, SQLite) and its licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which Help ▸ About also shows.
 
 ## Reading
 
@@ -175,23 +303,12 @@ About and the taskbar show it from the build tree too. On macOS the CMake build 
 `zreader_icon_shots OUTDIR` (a manual tool, run under xvfb) saves screenshots of the main window, the About box
 and the icon at launcher sizes.
 
-## Packaging
-
-- **Linux (.deb):** `scripts/package-deb.sh --inspect` (CPack; writes `build-pkg/zreader_<version>_<arch>.deb`).
-  Install with `sudo apt install ./zreader_<version>_<arch>.deb`.
-- **macOS (.dmg):** `scripts/package-macos.sh --qt-prefix <Qt 6 prefix with WebEngine>` (macdeployqt, ad-hoc signed,
-  not notarized). Open the dmg, drag zreader to Applications; the first launch needs System Settings > Privacy &
-  Security > Open Anyway (or `xattr -dr com.apple.quarantine /Applications/zreader.app`).
-
-Details, dependencies, the Qt WebEngine situation on the Mac and the Gatekeeper behaviour are in
-[docs/PACKAGING.md](docs/PACKAGING.md).
-
 ## Version, commit and Help > About
 
 The main window title shows the version and the short git commit the build was made from, for example
-`zreader 0.1.0 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
-known); while a book is open it is `<book> — zreader 0.1.0 (abc1234)`. `zreader --version` and Help > About show the
-same `0.1.0 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
+`zreader 0.1.1 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
+known); while a book is open it is `<book> — zreader 0.1.1 (abc1234)`. `zreader --version` and Help > About show the
+same `0.1.1 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
 rewrites `generated/zreader_build_info.hpp` only when the value changed, so incremental builds never show a stale
 commit. Where the commit comes from, first match wins:
 

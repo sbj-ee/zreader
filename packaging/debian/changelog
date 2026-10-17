@@ -1,3 +1,12 @@
+zreader (0.1.1) unstable; urgency=medium
+
+  * Documentation only: expanded README (features, build, install, testing,
+    versioning, known gaps), updated packaging notes, and a corrected license
+    line in THIRD_PARTY_NOTICES.md. No code changes. From this version on
+    every change bumps the version and updates CHANGELOG.md and this file.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sat, 17 Oct 2026 11:00:00 -0500
+
 zreader (0.1.0) unstable; urgency=medium
 
   * First packaged build: ePub reader and library (library with cover grid and

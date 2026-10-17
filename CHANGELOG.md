@@ -1,8 +1,21 @@
 # Changelog
 
-All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt`.
+All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (semantic versioning).
 
-## Unreleased
+Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
+entry here and in `packaging/debian/changelog`. No release has been tagged yet.
+
+## 0.1.1 - 2026-10-17
+
+### Changed
+- Documentation only. README expanded: overview and feature list, install (Linux `.deb`, macOS `.dmg` with the ad-hoc
+  signing / not notarized and libzip minimum-macOS caveats), building, testing (25 tests, `ZREADER_GIT_COMMIT`, sealed
+  virtual display rule), versioning rule, known gaps, license.
+- `docs/PACKAGING.md`: opening an `.epub` from Finder now works (PR #17), install example uses the current version.
+- `THIRD_PARTY_NOTICES.md`: the first paragraph no longer says the license is a placeholder; it is MIT (`LICENSE`).
+- Version bumped to 0.1.1 (`CMakeLists.txt`, `packaging/debian/changelog`); no code changes.
+
+## 0.1.0 - main at 9b14986 (not tagged)
 
 ### Added
 - **Page turn** in paged reading: the page lifts from its lower outer corner and curls over (450 ms,
