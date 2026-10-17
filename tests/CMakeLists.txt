@@ -45,6 +45,8 @@ if(ZREADER_HAVE_WIDGETS)
   endfunction()
   zreader_add_gui_test(tst_infinity_geometry)
   zreader_add_gui_test(tst_infinity_spinner)
+  # The app-wide colour themes: Designer v2.1 warm chrome palettes, selection colours, the palette they produce.
+  zreader_add_gui_test(tst_reader_theme)
   # The Shelf view: spine/layout maths, view behaviour against the other views, the 5,000-book benchmark.
   add_executable(tst_shelf tst_shelf.cpp)
   target_link_libraries(tst_shelf PRIVATE zreader_gui zreader_testutil Qt6::Test)

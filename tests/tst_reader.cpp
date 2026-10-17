@@ -591,14 +591,14 @@ class TstReader : public QObject {
     reader_->setSettings(s);
     QTest::qWait(500);
     const QString bg = eval(QStringLiteral("getComputedStyle(document.body).backgroundColor")).toString();
-    QCOMPARE(bg, QStringLiteral("rgb(30, 30, 30)"));
+    QCOMPARE(bg, QStringLiteral("rgb(27, 22, 18)"));  // #1B1612
     QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).fontSize")).toString(), QStringLiteral("30px"));
     s.themeId = QStringLiteral("light");
     s.fontSize = 19;
     reader_->setSettings(s);
     QTest::qWait(300);
     QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).backgroundColor")).toString(),
-             QStringLiteral("rgb(255, 255, 255)"));
+             QStringLiteral("rgb(251, 248, 240)"));  // #FBF8F0
   }
 
   // ================= polish: helpers =================
