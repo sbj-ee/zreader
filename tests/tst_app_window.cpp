@@ -355,6 +355,38 @@ class TstAppWindow : public QObject {
     win.close();
   }
 
+  // ---- import and open (--open, files opened from Finder) ----
+
+  void importAndOpenOpensTheBookAlsoWhenAlreadyInTheLibrary() {
+    const QString d = useData(QStringLiteral("importopen"));
+    MainWindow win(optionsFor(d));
+    win.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&win));
+    const QString src = dir_.filePath(QStringLiteral("importopen-src"));
+    const QString a = epub(src, QStringLiteral("Open Alpha"));
+    const QString b = epub(src, QStringLiteral("Open Bravo"));
+    // importPaths() only imports.
+    win.importPaths({a});
+    QVERIFY(win.service()->waitForIdle(30000));
+    QTRY_COMPARE_WITH_TIMEOUT(win.library()->bookCount(), 1, 10000);
+    QVERIFY(!win.readerShown());
+    // importAndOpen() of a new book: imported and opened (the first of the batch).
+    win.importAndOpen({b, a});
+    QVERIFY(win.service()->waitForIdle(30000));
+    QTRY_VERIFY_WITH_TIMEOUT(win.readerShown(), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(win.library()->bookCount(), 2, 10000);
+    const qint64 bravo = win.reader()->bookId();
+    QCOMPARE(win.library()->book(bravo)->title, QStringLiteral("Open Bravo"));
+    // ... and of a book already in the library: nothing imported, that book opened.
+    win.showLibrary();
+    win.importAndOpen({a});
+    QVERIFY(win.service()->waitForIdle(30000));
+    QTRY_VERIFY_WITH_TIMEOUT(win.readerShown(), 10000);
+    QCOMPARE(win.library()->bookCount(), 2);
+    QCOMPARE(win.library()->book(win.reader()->bookId())->title, QStringLiteral("Open Alpha"));
+    win.close();
+  }
+
   // ---- import phases ----
 
   void importShowsImportingThenIndexingAsSeparatePhases() {

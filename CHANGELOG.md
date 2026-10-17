@@ -47,6 +47,13 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt`.
   no stale value), `tst_about` (title pattern, About contents in all four themes); `zreader_about_shots` for pictures.
 
 ### Fixed
+- macOS: an `.epub` opened from Finder (double-click, Open With) is imported and opened in the reader; several
+  books opened at once are one import. `--open FILE` now opens the book too, as its help text says (it only imported).
+- `package-macos.sh`: finds Homebrew's separate `qtwebengine` keg (or `--webengine-prefix`), handles a Qt prefix with
+  spaces, and stops early when Qt WebEngine's version differs from Qt's.
+- .deb: `changelog.gz` (native package), rebuilt when `packaging/debian/changelog` changes; configure fails when its
+  version is not the project version. The Debian doc files and CPack setup need `-DZREADER_DEB_PACKAGE=ON`, so a
+  plain `cmake --install` installs none of them. The macOS bundle carries `THIRD_PARTY_NOTICES.md` from CMake.
 - A page-turn answer that arrived after a jump to another chapter could advance one chapter too far; it is now ignored.
 - `-Wshadow` warning in `ReaderTheme::highlight`.
 

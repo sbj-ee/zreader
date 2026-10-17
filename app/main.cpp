@@ -11,38 +11,47 @@
 #include <QFileOpenEvent>
 #include <QMessageBox>
 #include <QStyleFactory>
+#include <QTimer>
 
 namespace {
 
-// macOS hands files opened from Finder ("Open With", double-click) to the app as a QFileOpenEvent, not in argv.
-// Paths that arrive before the main window exists are kept until setWindow().
-class FileOpenFilter : public QObject {
+// macOS hands files opened from Finder ("Open With", double-click) to the app as QFileOpenEvents, not in argv:
+// one event per file, sent to the application object. They are collected and handed to the window in one batch
+// (selecting several books gives one import), which imports them and opens the first. Paths that arrive before
+// the window exists wait for setWindow(). Overriding event() only sees events sent to the application itself,
+// unlike an application-wide event filter.
+class Application : public QApplication {
  public:
+  using QApplication::QApplication;
+
   void setWindow(zreader::MainWindow* window) {
     window_ = window;
-    if (!pending_.isEmpty()) {
-      window_->importPaths(pending_);
-      pending_.clear();
-    }
+    flush();
   }
 
  protected:
-  bool eventFilter(QObject* watched, QEvent* event) override {
+  bool event(QEvent* event) override {
     if (event->type() != QEvent::FileOpen) {
-      return QObject::eventFilter(watched, event);
+      return QApplication::event(event);
     }
     const QString path = static_cast<QFileOpenEvent*>(event)->file();
     if (!path.isEmpty()) {
-      if (window_ != nullptr) {
-        window_->importPaths({path});
-      } else {
-        pending_ << path;
+      if (pending_.isEmpty()) {
+        QTimer::singleShot(0, this, [this] { flush(); });
       }
+      pending_ << path;
     }
     return true;
   }
 
  private:
+  void flush() {
+    if (window_ != nullptr && !pending_.isEmpty()) {
+      window_->importAndOpen(pending_);
+      pending_.clear();
+    }
+  }
+
   zreader::MainWindow* window_ = nullptr;
   QStringList pending_;
 };
@@ -53,7 +62,7 @@ int main(int argc, char* argv[]) {
   // Chromium needs to know the epub:// scheme before the application exists.
   zreader::registerEpubScheme();
 
-  QApplication app(argc, argv);
+  Application app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("zreader"));
   QApplication::setApplicationVersion(zreader::buildVersionLabel());  // "0.1.0 (abc1234)", also shown by --version
   QApplication::setOrganizationName(QStringLiteral("sbj-ee"));
@@ -62,8 +71,6 @@ int main(int argc, char* argv[]) {
   if (QStyle* fusion = QStyleFactory::create(QStringLiteral("Fusion"))) {
     QApplication::setStyle(fusion);  // themes are palettes; Fusion honours them everywhere
   }
-  FileOpenFilter fileOpen;
-  app.installEventFilter(&fileOpen);
 
   QCommandLineParser parser;
   parser.setApplicationDescription(QStringLiteral("zreader: a native ePub reader and library"));
@@ -95,13 +102,12 @@ int main(int argc, char* argv[]) {
   }
   window.resize(1180, 760);
   window.show();
-  QStringList toImport = parser.positionalArguments();
+  if (!parser.positionalArguments().isEmpty()) {
+    window.importPaths(parser.positionalArguments());
+  }
   if (parser.isSet(openFile)) {
-    toImport << parser.value(openFile);
+    window.importAndOpen({parser.value(openFile)});
   }
-  if (!toImport.isEmpty()) {
-    window.importPaths(toImport);
-  }
-  fileOpen.setWindow(&window);
+  app.setWindow(&window);
   return QApplication::exec();
 }

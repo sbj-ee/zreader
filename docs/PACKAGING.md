@@ -9,7 +9,7 @@ Both package the same app; neither puts anything in the repository except the re
 scripts/package-deb.sh --inspect       # or by hand:
 cmake -S . -B build-pkg -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DZREADER_BUILD_TESTS=OFF \
       -DZREADER_DEB_PACKAGE=ON
-cmake --build build-pkg --target zreader
+cmake --build build-pkg --target zreader zreader_deb_changelog
 (cd build-pkg && cpack -G DEB)         # -> build-pkg/zreader_<version>_<arch>.deb
 ```
 

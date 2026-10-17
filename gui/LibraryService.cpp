@@ -54,9 +54,11 @@ class LibraryWorker : public QObject {
           case ImportResult::Status::Imported:
             ++summary.imported;
             summary.newBookIds.append(r.bookId);
+            summary.bookIds.append(r.bookId);
             break;
           case ImportResult::Status::Duplicate:
             ++summary.duplicates;
+            summary.bookIds.append(r.bookId);
             break;
           case ImportResult::Status::Failed:
             ++summary.failed;

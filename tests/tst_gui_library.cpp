@@ -273,6 +273,8 @@ class TstGuiLibrary : public QObject {
     QCOMPARE(s.duplicates, 1);
     QCOMPARE(s.failed, 1);
     QCOMPARE(s.newBookIds.size(), 2);
+    // bookIds: every file now in the library, in input order (the repeated p1 is the same book).
+    QCOMPARE(s.bookIds, (QList<qint64>{s.newBookIds.at(0), s.newBookIds.at(1), s.newBookIds.at(0)}));
     QVERIFY(s.errors.first().contains(QLatin1String("bad.epub")));
     QCOMPARE(changed.count(), 1);
     // The UI-thread connection sees the new books (WAL).

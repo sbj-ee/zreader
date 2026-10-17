@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
     --build-dir) build_dir="$2"; shift 2 ;;
     --out) out_dir="$2"; shift 2 ;;
     --no-sign) sign=0; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -40,12 +40,12 @@ done
 # Qt WebEngine: in the Qt prefix (Qt online installer), or a separate prefix. Homebrew ships it as its own
 # qtwebengine keg (also linked into the Homebrew prefix), so look there too.
 if [ -z "$we_prefix" ]; then
-  candidates="$qt_prefix"
+  candidates=("$qt_prefix")
   if command -v brew >/dev/null 2>&1; then
-    candidates="$candidates $(brew --prefix qtwebengine 2>/dev/null || true) $(brew --prefix)"
+    candidates+=("$(brew --prefix qtwebengine 2>/dev/null || true)" "$(brew --prefix)")
   fi
-  for c in $candidates; do
-    if [ -d "$c/lib/QtWebEngineCore.framework" ]; then we_prefix="$c"; break; fi
+  for c in "${candidates[@]}"; do
+    if [ -n "$c" ] && [ -d "$c/lib/QtWebEngineCore.framework" ]; then we_prefix="$c"; break; fi
   done
 fi
 [ -n "$we_prefix" ] && [ -d "$we_prefix/lib/QtWebEngineCore.framework" ] || {
@@ -53,6 +53,21 @@ fi
        "module for this Qt version, or give --webengine-prefix DIR" >&2
   exit 1
 }
+# WebEngine uses Qt private APIs: its version must be exactly the Qt version (scripts/check-macos-bundle.sh checks
+# the finished bundle too; this stops a mismatch before the build).
+qt_cmake_version() {  # prefix package -> PACKAGE_VERSION from its CMake config, or nothing
+  sed -n 's/^set(PACKAGE_VERSION "\([0-9.]*\)").*/\1/p' "$1/lib/cmake/$2/$2ConfigVersion.cmake" 2>/dev/null | head -n 1
+}
+qt_version=$(qt_cmake_version "$qt_prefix" Qt6Core)
+we_version=$(qt_cmake_version "$we_prefix" Qt6WebEngineCore)
+if [ -n "$qt_version" ] && [ -n "$we_version" ]; then
+  [ "$qt_version" = "$we_version" ] || {
+    echo "Qt WebEngine $we_version (in $we_prefix) does not match Qt $qt_version (in $qt_prefix): they must be the same version" >&2
+    exit 1
+  }
+else
+  echo "warning: could not read the Qt (${qt_version:-?}) and Qt WebEngine (${we_version:-?}) versions; the bundle check will compare them" >&2
+fi
 prefix_path="$qt_prefix"
 [ "$we_prefix" = "$qt_prefix" ] || prefix_path="$qt_prefix;$we_prefix"
 
