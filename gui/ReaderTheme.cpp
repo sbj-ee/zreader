@@ -26,7 +26,7 @@ ReaderTheme make(const char* id, const char* name, const char* bg, const char* s
 }  // namespace
 
 const QList<ReaderTheme>& readerThemes() {
-  static const QList<ReaderTheme> themes = {
+  static const QList<ReaderTheme> themes = [] { QList<ReaderTheme> list = {
       // Designer v2.1, section 5: window #F3EBD8, base #FBF8F0, alt row #F0E7D0, text #2B2118, secondary #6B5A44,
       // selection #8C5430 on #F6EBCB, borders #D8C79A. (Links keep their own colour: the spec does not name one.)
       make("light", "Light", "#fbf8f0", "#f3ebd8", "#f0e7d0", "#2b2118", "#6b5a44", "#0b57d0", "#d8c79a", "#8c5430",
@@ -43,6 +43,14 @@ const QList<ReaderTheme>& readerThemes() {
       make("zterminal", "zterminal", "#000000", "#101410", "#101410", "#e5e5e5", "#8c8c8c", "#00cd00", "#2a3a2a",
            "#0a4a0a", "#e5ffe5", SpinnerTheme::Dark),
   };
+  for (ReaderTheme& t : list) {
+    if (t.id == QLatin1String("dark")) {
+      t.gutterShadow = QColor(0, 0, 0, 89);  // rgba(0,0,0,.35) over 30 px
+      t.pageEdge = QColor(QStringLiteral("#3A2214"));
+    }
+  }
+  return list;
+  }();
   return themes;
 }
 

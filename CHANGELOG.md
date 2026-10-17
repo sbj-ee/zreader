@@ -5,6 +5,16 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. No release has been tagged yet.
 
+## 0.1.5 - 2026-10-17
+
+### Changed
+- **Dark reader: a two-page spread now reads as two pages.** The dark spread gets a 30 px gutter shadow
+  (`rgba(0,0,0,.35)`, painted once per window width so every spread has it) and a 1 px page edge `#3A2214` in the
+  gutter. The dark page is `#1B1612` with `#E8DCC0` text and the light page `#FBF8F0` (set by the palette change, now
+  covered by a test in the reader). Light, sepia and zterminal spreads are unchanged; one-page mode has no gutter.
+  The page turn needs nothing more (its light front was already `#FBF8F0`). (Designer v2.1, changes 4 and 8.)
+- `ReaderTheme::gutterShadow`, `pageEdge`, `gutterPx`; the reader's settings carry them to the page script.
+
 ## 0.1.4 - 2026-10-17
 
 ### Changed
