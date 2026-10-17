@@ -3,6 +3,7 @@
 #
 #   scripts/package-macos.sh --qt-prefix /path/to/Qt/6.x.y/macos   [--build-dir build-macos] [--out dist]
 #   scripts/package-macos.sh --qt-prefix "$(brew --prefix qt)"      (Homebrew: the qt AND qtwebengine formulae)
+#   ... [--webengine-prefix DIR]   where Qt WebEngine lives if not in the Qt prefix (Homebrew: found automatically)
 #
 # Needs: Xcode command line tools, cmake, ninja, libzip (e.g. brew install libzip), and a Qt 6 that includes
 # Qt WebEngine (Qt WebEngine must be the same Qt version as Qt itself). Nothing is installed by this script.
@@ -17,16 +18,18 @@
 set -euo pipefail
 
 qt_prefix="${QT_PREFIX:-}"
+we_prefix="${WEBENGINE_PREFIX:-}"
 build_dir=""
 out_dir=""
 sign=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --qt-prefix) qt_prefix="$2"; shift 2 ;;
+    --webengine-prefix) we_prefix="$2"; shift 2 ;;
     --build-dir) build_dir="$2"; shift 2 ;;
     --out) out_dir="$2"; shift 2 ;;
     --no-sign) sign=0; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -34,10 +37,24 @@ done
 [ "$(uname -s)" = "Darwin" ] || { echo "package-macos.sh only runs on macOS" >&2; exit 1; }
 [ -n "$qt_prefix" ] || { echo "give --qt-prefix DIR (or set QT_PREFIX)" >&2; exit 2; }
 [ -x "$qt_prefix/bin/macdeployqt" ] || { echo "no macdeployqt in $qt_prefix/bin (is that a Qt 6 prefix?)" >&2; exit 1; }
-[ -d "$qt_prefix/lib/QtWebEngineCore.framework" ] || {
-  echo "Qt WebEngine not found in $qt_prefix (no lib/QtWebEngineCore.framework): install the Qt WebEngine module for this Qt version" >&2
+# Qt WebEngine: in the Qt prefix (Qt online installer), or a separate prefix. Homebrew ships it as its own
+# qtwebengine keg (also linked into the Homebrew prefix), so look there too.
+if [ -z "$we_prefix" ]; then
+  candidates="$qt_prefix"
+  if command -v brew >/dev/null 2>&1; then
+    candidates="$candidates $(brew --prefix qtwebengine 2>/dev/null || true) $(brew --prefix)"
+  fi
+  for c in $candidates; do
+    if [ -d "$c/lib/QtWebEngineCore.framework" ]; then we_prefix="$c"; break; fi
+  done
+fi
+[ -n "$we_prefix" ] && [ -d "$we_prefix/lib/QtWebEngineCore.framework" ] || {
+  echo "Qt WebEngine not found (no lib/QtWebEngineCore.framework in ${we_prefix:-$qt_prefix}): install the Qt WebEngine" \
+       "module for this Qt version, or give --webengine-prefix DIR" >&2
   exit 1
 }
+prefix_path="$qt_prefix"
+[ "$we_prefix" = "$qt_prefix" ] || prefix_path="$qt_prefix;$we_prefix"
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 build_dir="${build_dir:-$here/build-macos}"
@@ -48,19 +65,15 @@ arch=$(uname -m)   # arm64 on Apple Silicon
 app="$build_dir/app/zreader.app"
 dmg="$out_dir/zreader-$version-macos-$arch.dmg"
 
-echo "== configure and build (Qt: $qt_prefix, zreader $version, $arch)"
-cmake -S "$here" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt_prefix" -DZREADER_BUILD_TESTS=OFF
+echo "== configure and build (Qt: $qt_prefix, WebEngine: $we_prefix, zreader $version, $arch)"
+cmake -S "$here" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix_path" -DZREADER_BUILD_TESTS=OFF
 cmake --build "$build_dir" --target zreader
 [ -d "$app" ] || { echo "build did not produce $app" >&2; exit 1; }
 
-echo "== MathJax in Contents/Resources/mathjax (the app looks in <bin>/../Resources/mathjax)"
-mj="$app/Contents/Resources/mathjax"
-if [ ! -f "$mj/mml-svg.js" ]; then
-  mkdir -p "$mj"
-  cp "$here"/third_party/mathjax/mml-svg.js "$here"/third_party/mathjax/LICENSE "$here"/third_party/mathjax/README.md "$mj/"
-fi
-[ -f "$mj/mml-svg.js" ] || { echo "MathJax missing from the bundle" >&2; exit 1; }
-cp "$here/THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
+echo "== MathJax (Contents/Resources/mathjax; the app looks in <bin>/../Resources/mathjax) and notices"
+# CMake puts these in the bundle (MACOSX_PACKAGE_LOCATION in app/CMakeLists.txt); a missing file is a build bug.
+[ -f "$app/Contents/Resources/mathjax/mml-svg.js" ] || { echo "MathJax missing from the bundle" >&2; exit 1; }
+[ -f "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" ] || { echo "THIRD_PARTY_NOTICES.md missing from the bundle" >&2; exit 1; }
 
 echo "== macdeployqt"
 "$qt_prefix/bin/macdeployqt" "$app" -verbose=1

@@ -160,9 +160,8 @@ Select a book (or several) and use **Library ▸ Edit Metadata…** (Ctrl+E) or 
 `cmake --install` puts `bin/zreader`, `share/zreader/mathjax/` (the bundled MathJax and its LICENSE),
 `share/doc/zreader/THIRD_PARTY_NOTICES.md`, the icons (`share/icons/hicolor/<size>x<size>/apps/zreader.png` for
 16 to 512 px and `hicolor/scalable/apps/zreader.svg`) and `share/applications/zreader.desktop` under the prefix.
-The repo has no CPack/.deb configuration yet; when it does, these install rules are what the package should ship. In the build tree the MathJax files are copied next to
-the binary (`build/app/mathjax/`). A macOS bundle would keep them in `zreader.app/Contents/Resources/mathjax`
-(the app already looks there).
+The .deb (`scripts/package-deb.sh`) ships these plus Debian's doc files. In the build tree the MathJax files are copied next to
+the binary (`build/app/mathjax/`). A macOS bundle keeps them in `zreader.app/Contents/Resources/mathjax`.
 
 ## Icon
 

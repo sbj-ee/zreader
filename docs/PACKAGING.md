@@ -7,7 +7,8 @@ Both package the same app; neither puts anything in the repository except the re
 
 ```sh
 scripts/package-deb.sh --inspect       # or by hand:
-cmake -S . -B build-pkg -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DZREADER_BUILD_TESTS=OFF
+cmake -S . -B build-pkg -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DZREADER_BUILD_TESTS=OFF \
+      -DZREADER_DEB_PACKAGE=ON
 cmake --build build-pkg --target zreader
 (cd build-pkg && cpack -G DEB)         # -> build-pkg/zreader_<version>_<arch>.deb
 ```
@@ -19,7 +20,10 @@ What the package is:
 - `/usr/bin/zreader`, stripped, no RPATH (it links only against system libraries).
 - `/usr/share/zreader/mathjax/` (the app looks in `<bin>/../share/zreader/mathjax`), hicolor icons 16 to 512 px plus
   `scalable/apps/zreader.svg`, `/usr/share/applications/zreader.desktop` (with `MimeType=application/epub+zip`),
-  `/usr/share/doc/zreader/` (copyright, changelog.Debian.gz, THIRD_PARTY_NOTICES.md, LICENSE.MathJax).
+  `/usr/share/doc/zreader/` (copyright, changelog.gz, THIRD_PARTY_NOTICES.md, LICENSE.MathJax).
+- `ZREADER_DEB_PACKAGE=ON` turns on the CPack setup and the Debian doc files; a plain `cmake --install` leaves them
+  out. Configure fails if the top entry of `packaging/debian/changelog` is not the project version, so a version bump
+  in `CMakeLists.txt` needs a changelog entry too.
 - `Depends`: `dpkg-shlibdeps` fills in the linked libraries (Qt 6 Core/Gui/Widgets/Sql/WebEngineCore/WebEngineWidgets,
   libzip4t64, libc, libstdc++), and the recipe adds the run-time-only pieces it cannot see:
   `libqt6webengine6-data` (WebEngine resources) and `libqt6sql6-sqlite` (the SQLite driver); the
@@ -46,13 +50,15 @@ touched by install or removal.
 `scripts/package-macos.sh --qt-prefix <Qt prefix>` (Apple Silicon, macOS 14+) does, in order: configure a Release
 build, build the bundle (CMake fills in `Info.plist` from `app/Info.plist.in`: name, bundle id
 `com.sbj-ee.zreader`, version, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, the `.epub` document type, and
-puts `zreader.icns` and `mathjax/` in `Contents/Resources`), run `macdeployqt` (Qt frameworks, QtWebEngineCore with its
+puts `zreader.icns`, `THIRD_PARTY_NOTICES.md` and `mathjax/` in `Contents/Resources`), run `macdeployqt` (Qt frameworks, QtWebEngineCore with its
 `QtWebEngineProcess.app` helper, plugins incl. the SQLite driver, libzip), check the bundle (helper present, SQLite
 driver present, nothing links outside the bundle), ad-hoc sign it, and make `zreader-<version>-macos-arm64.dmg`
 (UDZO, with the app and an `/Applications` symlink), printing the sha256.
 
 Requirements: Xcode (or command line tools), cmake, ninja, libzip, and **a Qt 6 that includes Qt WebEngine at the same
-version as Qt itself** (QtWebEngine uses Qt private APIs and must match the Qt base version exactly).
+version as Qt itself** (QtWebEngine uses Qt private APIs and must match the Qt base version exactly). If WebEngine is
+not under `--qt-prefix`, the script looks in Homebrew's `qtwebengine` keg and the Homebrew prefix, or takes
+`--webengine-prefix DIR`.
 
 ### Getting Qt WebEngine on the Mac (status on the MacBook Air, 2026-10-15)
 

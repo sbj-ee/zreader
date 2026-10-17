@@ -1,32 +1,48 @@
 # Packaging: a Debian/Ubuntu .deb through CPack (Linux only). `cpack -G DEB` from a Release build configured with
-# -DZREADER_BUILD_TESTS=OFF (see scripts/package-deb.sh and docs/PACKAGING.md). The macOS .dmg is built by
+# -DZREADER_DEB_PACKAGE=ON -DZREADER_BUILD_TESTS=OFF (see scripts/package-deb.sh and docs/PACKAGING.md). Without
+# ZREADER_DEB_PACKAGE nothing here applies, so a plain `cmake --install` gets no Debian-specific files. The macOS .dmg is built by
 # scripts/package-macos.sh (macdeployqt + hdiutil), not by CPack.
 #
 # Install layout (all under /usr):
 #   bin/zreader                         stripped binary; Qt, libzip and WebEngine come from system packages
 #   share/zreader/mathjax/              bundled MathJax (the app looks in <bin>/../share/zreader/mathjax)
 #   share/icons/hicolor/..., share/applications/zreader.desktop   (from app/CMakeLists.txt)
-#   share/doc/zreader/                  copyright, changelog.Debian.gz, THIRD_PARTY_NOTICES.md, LICENSE.MathJax
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT ZREADER_HAVE_WEBENGINE)
+#   share/doc/zreader/                  copyright, changelog.gz, THIRD_PARTY_NOTICES.md, LICENSE.MathJax
+option(ZREADER_DEB_PACKAGE "Configure the Debian .deb (CPack) and its /usr/share/doc files" OFF)
+if(NOT ZREADER_DEB_PACKAGE OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT ZREADER_HAVE_WEBENGINE)
   return()
 endif()
 
 include(GNUInstallDirs)
 set(ZREADER_PKG_DIR "${PROJECT_SOURCE_DIR}/packaging/debian")
 
+# The top changelog entry must be the version being packaged (PROJECT_VERSION is the single source of truth).
+file(STRINGS "${ZREADER_PKG_DIR}/changelog" _changelog_top LIMIT_COUNT 1)
+string(REGEX MATCH "^zreader \\(([^)]+)\\)" _ "${_changelog_top}")
+if(NOT CMAKE_MATCH_1 STREQUAL PROJECT_VERSION)
+  message(FATAL_ERROR "packaging/debian/changelog starts with version '${CMAKE_MATCH_1}', but the project version "
+                      "is ${PROJECT_VERSION}: add a changelog entry for ${PROJECT_VERSION}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZREADER_PKG_DIR}/changelog")
+
 # Documentation files that Debian policy expects.
 install(FILES "${ZREADER_PKG_DIR}/copyright" DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zreader)
 install(FILES "${PROJECT_SOURCE_DIR}/third_party/mathjax/LICENSE"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zreader RENAME LICENSE.MathJax)
-find_program(ZREADER_GZIP gzip)
-if(ZREADER_GZIP)
-  set(_changelog_gz "${CMAKE_CURRENT_BINARY_DIR}/changelog.Debian.gz")
-  execute_process(COMMAND ${ZREADER_GZIP} -9nc "${ZREADER_PKG_DIR}/changelog"
-                  OUTPUT_FILE "${_changelog_gz}" RESULT_VARIABLE _gz_rc)
-  if(_gz_rc EQUAL 0)
-    install(FILES "${_changelog_gz}" DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zreader)
-  endif()
-endif()
+# The version has no Debian revision, so this is a native package: Debian policy wants changelog.gz (not
+# changelog.Debian.gz). Rebuilt whenever packaging/debian/changelog changes; zreader depends on it so that
+# `cmake --build --target zreader` (as in package-deb.sh) produces it before cpack installs it.
+find_program(ZREADER_GZIP gzip REQUIRED)
+set(_changelog_gz "${CMAKE_CURRENT_BINARY_DIR}/packaging/changelog.gz")
+add_custom_command(OUTPUT "${_changelog_gz}"
+  COMMAND ${CMAKE_COMMAND} -E copy "${ZREADER_PKG_DIR}/changelog" "${CMAKE_CURRENT_BINARY_DIR}/packaging/changelog"
+  COMMAND ${ZREADER_GZIP} -9nf "${CMAKE_CURRENT_BINARY_DIR}/packaging/changelog"
+  DEPENDS "${ZREADER_PKG_DIR}/changelog"
+  COMMENT "Compressing the Debian changelog"
+  VERBATIM)
+add_custom_target(zreader_deb_changelog ALL DEPENDS "${_changelog_gz}")
+add_dependencies(zreader zreader_deb_changelog)
+install(FILES "${_changelog_gz}" DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/zreader)
 
 set(CPACK_GENERATOR "DEB")
 set(CPACK_PACKAGE_NAME "zreader")
