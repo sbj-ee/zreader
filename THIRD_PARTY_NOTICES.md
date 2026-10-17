@@ -1,8 +1,8 @@
 # Third-party notices
 
-zreader's own license is in `LICENSE` (until one is chosen, Help > About > License shows a placeholder). The
-third-party software below is either bundled in this repository or linked/shipped with a build. This file is also
-shown in Help > About > Third-party notices.
+zreader's own license is the MIT license in `LICENSE` (Copyright (c) 2026 Stephen B. Johnson); Help > About > License
+shows it. The third-party software below is either bundled in this repository or linked/shipped with a build. This
+file is also shown in Help > About > Third-party notices.
 
 ## Bundled in this repository
 

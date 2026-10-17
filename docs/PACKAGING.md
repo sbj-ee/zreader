@@ -37,7 +37,7 @@ What the package is:
 Install and remove (needs root, run it yourself):
 
 ```sh
-sudo apt install ./zreader_0.1.0_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
+sudo apt install ./zreader_0.1.1_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
 zreader                                          # or from the application menu
 sudo apt remove zreader                          # (purge removes nothing more: no config files)
 ```
@@ -128,6 +128,5 @@ Developer ID. Apple Silicon requires at least an ad-hoc signature, which is what
   and altering the bundle after signing makes it fail to start.
 
 Install: open the `.dmg`, drag `zreader.app` onto the `Applications` shortcut, eject the image, then open it as above.
-Double-clicking an `.epub` in Finder to open it in zreader is **not wired up yet** (the document type is declared in
-`Info.plist`, but the app does not handle Finder open events); use File > Import, drag and drop, or
-`zreader.app/Contents/MacOS/zreader file.epub`.
+Double-clicking an `.epub` in Finder (or Open With) imports it and opens it in zreader (several books opened at once are
+one import); File > Import, drag and drop and `zreader.app/Contents/MacOS/zreader file.epub` work too.
