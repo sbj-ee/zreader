@@ -3,7 +3,41 @@
 All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (semantic versioning).
 
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
-entry here and in `packaging/debian/changelog`. No release has been tagged yet.
+entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
+before 0.2.0 is v0.1.8.
+
+## 0.2.0 - 2026-10-18
+
+### Added
+- **Update from the app** (Help ▸ Check for Updates…), the same flow as zterminal 1.6.0: check the release, download the
+  package, verify it, install it, offer a restart. Nothing is installed unless the release's `SHA256SUMS` carries a valid
+  **minisign signature** (`SHA256SUMS.minisig`) made with the release key built into the app **and** the package matches the
+  signed checksum; an unsigned release is refused with "Unsigned release", and the package is not even downloaded when the
+  signature does not verify.
+  - **Release source:** the Gitea Releases API of the home server (`GET /api/v1/repos/stevebj/zreader/releases/latest`,
+    default `http://192.168.8.77:3000`). The check fails **quietly** when the server is off or this computer is off the LAN
+    (an automatic check says nothing; Help ▸ Check for Updates… says why). The server address is a setting.
+  - **Private repository:** anonymous access answers 404, so Preferences ▸ Updates takes an optional **read-only access
+    token** (kept in the settings file, readable only by you; never built into the app). It is sent only to the configured
+    server, and over plain http only to an address on your own network; asset links on any other server are refused.
+  - **Startup check** (Preferences ▸ Updates, on by default): shortly after the window opens, at most once a day, offers a
+    newer release with Install / Skip This Version / Later. Off means nothing is contacted.
+  - **Linux:** `pkexec apt install` on a private, re-verified copy of the `.deb` (only for a packaged `/usr/bin/zreader`;
+    otherwise the verified package is kept and the `sudo apt install` command is shown). **macOS:** the verified `.dmg` is
+    opened so you can drag zreader.app to Applications (the same as zterminal). Then a restart prompt.
+  - **Signing key:** `core/UpdateSigningKey.cpp` holds a **placeholder** until the owner generates the release key
+    (`docs/RELEASING.md`); until then this build finds updates but refuses to install them and says so.
+  - Ed25519 comes from vendored, public-domain **TweetNaCl** (`third_party/tweetnacl/`), so there is no new system library
+    (no libsodium) in the `.deb` or the `.dmg`; Qt Network is the only new Qt module.
+  - Tests: `tst_minisign` (real `minisign` output and every way a signature can be wrong), `tst_update` (versions, Gitea
+    JSON including a real v0.1.8 record, the token rules, installability, and the check and download against a fake Gitea),
+    `tst_update_gui` (dialog and the whole flow with a stand-in installer), `tst_update_app` (Help menu, Preferences ▸
+    Updates). Screenshots: `docs/screenshots/update/`, made by `zreader_update_shots`.
+
+### Changed
+- Help ▸ About and the README no longer say "no network access at all": zreader makes no network connection except the
+  optional update check to your own server (books are still isolated from the network).
+- The README's test count is corrected (25 → 31, with the four new tests) and its stale version line updated.
 
 ## 0.1.8 - 2026-10-17
 

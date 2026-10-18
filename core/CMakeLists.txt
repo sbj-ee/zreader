@@ -14,11 +14,19 @@ add_library(zreader_core STATIC
   AnnotationExport.cpp AnnotationExport.hpp
   WatchScanner.cpp WatchScanner.hpp
   EpubResources.cpp EpubResources.hpp
+  Minisign.cpp Minisign.hpp
+  Update.cpp Update.hpp
+  UpdateSigningKey.cpp
+  UpdateChecker.cpp UpdateChecker.hpp
+  Randombytes.cpp
+  "${PROJECT_SOURCE_DIR}/third_party/tweetnacl/tweetnacl.c"
 )
+# TweetNaCl (public domain, third_party/tweetnacl) does the Ed25519 check for the update signature (Minisign.cpp).
 target_include_directories(zreader_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
+  ${PROJECT_SOURCE_DIR}/third_party/tweetnacl
   ${ZREADER_GENERATED_DIR})
-target_link_libraries(zreader_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql ${ZREADER_LIBZIP_TARGET})
+target_link_libraries(zreader_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network ${ZREADER_LIBZIP_TARGET})
 zreader_set_warnings(zreader_core)
 
 # The short git commit, baked in by a target that runs on every build and rewrites the header only when the commit

@@ -4,7 +4,8 @@ add_library(zreader_testutil STATIC
   EpubFixture.cpp EpubFixture.hpp
 )
 target_include_directories(zreader_testutil PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(zreader_testutil PUBLIC zreader_core Qt6::Test)
+target_link_libraries(zreader_testutil PUBLIC zreader_core Qt6::Test Qt6::Network)
+target_compile_definitions(zreader_testutil PUBLIC ZREADER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 function(zreader_add_test name)
   add_executable(${name} ${name}.cpp)
@@ -26,6 +27,9 @@ zreader_add_test(tst_library)
 zreader_add_test(tst_annotations)
 zreader_add_test(tst_watch)
 zreader_add_test(tst_epub_resources)
+# The in-app updater: minisign signature check (real minisign fixtures), then the logic and the network flow.
+zreader_add_test(tst_minisign)
+zreader_add_test(tst_update)
 
 # The CMake script that bakes in the git commit (override, git, git archive, tarball, no stale value).
 add_test(NAME buildinfo_script
@@ -49,6 +53,9 @@ if(ZREADER_HAVE_WIDGETS)
   zreader_add_gui_test(tst_reader_theme)
   # Bright covers dimmed on dark and sepia: luminance function, overlay/border values, delegate pixels.
   zreader_add_gui_test(tst_cover_dim)
+  # The updater's dialog and flow (check, offer, download, verify, install, restart prompt) against a fake Gitea.
+  zreader_add_gui_test(tst_update_gui)
+  target_link_libraries(tst_update_gui PRIVATE zreader_testutil)
   # The Shelf view: spine/layout maths, view behaviour against the other views, the 5,000-book benchmark.
   add_executable(tst_shelf tst_shelf.cpp)
   target_link_libraries(tst_shelf PRIVATE zreader_gui zreader_testutil Qt6::Test)
@@ -169,6 +176,17 @@ if(ZREADER_HAVE_WEBENGINE)
   endif()
   set_tests_properties(tst_menus PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 
+  # The updater in the real window: Help > Check for Updates, Preferences > Updates, nothing contacted by a bare window.
+  add_executable(tst_update_app tst_update_app.cpp)
+  target_link_libraries(tst_update_app PRIVATE zreader_app zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_update_app)
+  if(ZREADER_XVFB_RUN)
+    add_test(NAME tst_update_app COMMAND ${ZREADER_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:tst_update_app>)
+  else()
+    add_test(NAME tst_update_app COMMAND tst_update_app)
+  endif()
+  set_tests_properties(tst_update_app PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+
   # The window title (zreader <version> (<commit>)) and Help > About (version + commit, license, notices).
   add_executable(tst_about tst_about.cpp)
   target_link_libraries(tst_about PRIVATE zreader_app zreader_testutil Qt6::Test)
@@ -180,6 +198,10 @@ if(ZREADER_HAVE_WEBENGINE)
   endif()
   set_tests_properties(tst_about PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
   # Screenshots of the title and the About box (manual tool, run under zr-headless/xvfb): see the file header.
+  # Screenshots of the updater (offer, progress, install, restart prompt, unsigned, bad signature, Preferences > Updates).
+  add_executable(zreader_update_shots zreader_update_shots.cpp)
+  target_link_libraries(zreader_update_shots PRIVATE zreader_app zreader_testutil)
+  zreader_set_warnings(zreader_update_shots)
   add_executable(zreader_about_shots zreader_about_shots.cpp)
   target_link_libraries(zreader_about_shots PRIVATE zreader_app zreader_testutil)
   zreader_set_warnings(zreader_about_shots)

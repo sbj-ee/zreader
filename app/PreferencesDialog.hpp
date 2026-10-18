@@ -7,6 +7,7 @@
 class QCheckBox;
 class QKeySequenceEdit;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QSettings;
 class QSpinBox;
@@ -18,13 +19,13 @@ namespace zreader {
 class AppearanceForm;
 class ShortcutRegistry;
 
-// Preferences: General (library location, import behaviour, watch folders), Reading (the appearance controls)
-// and Shortcuts (every menu action's key). Everything applies as you change it; there is no OK/Cancel. The
+// Preferences: General (library location, import behaviour, watch folders), Reading (the appearance controls),
+// Shortcuts (every menu action's key) and Updates (check at startup, update server, access token). Everything applies as you change it; there is no OK/Cancel. The
 // settings themselves live in the settings file (~/.config/sbj-ee/ on Linux) as before.
 class PreferencesDialog : public QDialog {
   Q_OBJECT
  public:
-  enum Tab { General = 0, Reading = 1, Shortcuts = 2 };
+  enum Tab { General = 0, Reading = 1, Shortcuts = 2, Updates = 3 };
 
   struct Init {
     ReaderSettings reader;
@@ -47,6 +48,11 @@ class PreferencesDialog : public QDialog {
   QCheckBox* copyOnImportCheck() const { return copyOnImport_; }
   QTableWidget* shortcutTable() const { return table_; }
   QLabel* shortcutMessage() const { return message_; }
+  QCheckBox* updateCheckBox() const { return updateCheck_; }
+  QLineEdit* updateServerEdit() const { return updateServer_; }
+  QLineEdit* updateTokenEdit() const { return updateToken_; }
+  QLabel* updateStatusLabel() const { return updateStatus_; }
+  QLabel* updateKeyLabel() const { return updateKey_; }
   QLabel* libraryPathLabel() const { return libraryPath_; }
   // Sets the shortcut of a row as if the user had typed it (what the key editor does); false when it conflicts.
   bool assignShortcut(const QString& actionId, const QKeySequence& sequence);
@@ -57,6 +63,7 @@ class PreferencesDialog : public QDialog {
   void watchFoldersRequested();
   void showLibraryFolderRequested();
   void shortcutsChanged();
+  void checkForUpdatesRequested();
 
  private:
   void fillShortcuts();
@@ -70,6 +77,11 @@ class PreferencesDialog : public QDialog {
   QLabel* libraryPath_;
   QTableWidget* table_;
   QLabel* message_;
+  QCheckBox* updateCheck_ = nullptr;
+  QLineEdit* updateServer_ = nullptr;
+  QLineEdit* updateToken_ = nullptr;
+  QLabel* updateStatus_ = nullptr;
+  QLabel* updateKey_ = nullptr;
   QPushButton* resetAll_;
   QPushButton* resetOne_;
   QSettings* settings_;
