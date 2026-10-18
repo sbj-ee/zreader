@@ -31,6 +31,9 @@ What the package is:
   `Recommends`: `qt6-wayland`, `qt6-image-formats-plugins`, a font package.
 - `postinst` / `postrm` refresh the icon and desktop caches only if `gtk-update-icon-cache` /
   `update-desktop-database` exist, and never fail.
+- The in-app updater (0.2.0) adds Qt Network, so `dpkg-shlibdeps` adds `libqt6network6` to `Depends` and `macdeployqt` bundles
+  `QtNetwork.framework`. Its Ed25519 check is the vendored, public-domain TweetNaCl (`third_party/tweetnacl/`), so there is no
+  libsodium dependency. Release assets and signing: [RELEASING.md](RELEASING.md).
 - Targets Ubuntu 24.04 (noble) and derivatives: the Qt 6.4 / `t64` library names are the 24.04 ones. A build on
   another release gets that release's names from `dpkg-shlibdeps`.
 

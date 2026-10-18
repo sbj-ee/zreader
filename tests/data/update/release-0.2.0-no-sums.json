@@ -1,0 +1,36 @@
+{
+  "id": 9,
+  "tag_name": "v0.2.0",
+  "target_commitish": "main",
+  "name": "zreader 0.2.0",
+  "body": "### Added\n- **Update from the app.** Help > Check for Updates.\n\nSee the [release page](https://example.org/notes).",
+  "url": "@BASE@/api/v1/repos/stevebj/zreader/releases/9",
+  "html_url": "@BASE@/stevebj/zreader/releases/tag/v0.2.0",
+  "tarball_url": "",
+  "zipball_url": "",
+  "upload_url": "",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-10-18T12:00:00Z",
+  "published_at": "2026-10-18T12:00:00Z",
+  "assets": [
+    {
+      "id": 1,
+      "name": "zreader_0.2.0_amd64.deb",
+      "size": 4096,
+      "download_count": 0,
+      "created_at": "2026-10-18T12:00:00Z",
+      "uuid": "00000000-0000-0000-0000-000000000001",
+      "browser_download_url": "@BASE@/stevebj/zreader/releases/download/v0.2.0/zreader_0.2.0_amd64.deb"
+    },
+    {
+      "id": 2,
+      "name": "zreader-0.2.0-macos-arm64.dmg",
+      "size": 8192,
+      "download_count": 0,
+      "created_at": "2026-10-18T12:00:00Z",
+      "uuid": "00000000-0000-0000-0000-000000000002",
+      "browser_download_url": "@BASE@/stevebj/zreader/releases/download/v0.2.0/zreader-0.2.0-macos-arm64.dmg"
+    }
+  ]
+}

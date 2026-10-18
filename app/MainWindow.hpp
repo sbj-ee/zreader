@@ -29,6 +29,7 @@ namespace zreader {
 
 class AppearanceDialog;
 class PreferencesDialog;
+class UpdateManager;
 class InfinitySpinner;
 class ReaderWidget;
 
@@ -78,6 +79,9 @@ class MainWindow : public QMainWindow {
   QAction* annotationsAction() { return annotationsAction_; }
   QAction* resetMetadataAction() { return resetMetadataAction_; }
   QAction* aboutAction() { return aboutAction_; }
+  QAction* checkUpdatesAction() { return checkUpdatesAction_; }
+  // The in-app updater (Help > Check for Updates, the check at startup, Preferences > Updates).
+  UpdateManager* updates() { return updates_; }
   QAction* gridAction() { return gridAction_; }
   QAction* listAction() { return listAction_; }
   QAction* shelfAction() { return shelfAction_; }
@@ -202,6 +206,7 @@ class MainWindow : public QMainWindow {
   QAction* annotationsAction_ = nullptr;
   QAction* resetMetadataAction_ = nullptr;
   QAction* aboutAction_ = nullptr;
+  QAction* checkUpdatesAction_ = nullptr;
   QAction* shortcutsHelpAction_ = nullptr;
   QAction* continuousAction_ = nullptr;
   QAction* ascendingAction_ = nullptr;
@@ -211,6 +216,7 @@ class MainWindow : public QMainWindow {
   QActionGroup* orderGroup_ = nullptr;
   ShortcutRegistry shortcuts_;
   PreferencesDialog* preferences_ = nullptr;
+  UpdateManager* updates_ = nullptr;  // owned by this window (a QObject child)
   QAction* addWatchAction_ = nullptr;
   QAction* watchFoldersAction_ = nullptr;
   QAction* findLibraryAction_ = nullptr;

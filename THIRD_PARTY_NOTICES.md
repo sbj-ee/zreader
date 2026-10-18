@@ -16,12 +16,19 @@ file is also shown in Help > About > Third-party notices.
 * Source, version and checksums: `third_party/mathjax/README.md`.
 * Used unmodified, offline, only in an isolated script world and only in chapters that contain MathML.
 
+### TweetNaCl 20140427 (`third_party/tweetnacl/`)
+
+* By Daniel J. Bernstein, Wesley Janssen, Tanja Lange, Peter Schwabe and others. **Public domain** (no license
+  conditions). https://tweetnacl.cr.yp.to/
+* Used unmodified for one thing: checking the Ed25519 (minisign) signature on a release's `SHA256SUMS` in the in-app
+  updater (`core/Minisign.cpp`), so the app needs no libsodium. Source and checksums: `third_party/tweetnacl/README.md`.
+
 That is everything that is copied into the repository: there are no bundled font files and no other third-party
 source or scripts. The zreader icon (`assets/icons/`) is original to this project.
 
 ## Qt 6 (linked dynamically, not bundled in the repository)
 
-* zreader uses Qt Core, Gui, Widgets, Sql, Concurrent, WebChannel and WebEngine (Widgets and Core). Qt Test is used
+* zreader uses Qt Core, Gui, Widgets, Sql, Network, Concurrent, WebChannel and WebEngine (Widgets and Core). Qt Test is used
   only by the test programs and is not shipped.
 * Qt is licensed under the **GNU LGPL v3** (and other licenses, see Qt's own notices). zreader links to Qt
   **dynamically** (shared libraries / frameworks), never statically. The LGPL v3 text:

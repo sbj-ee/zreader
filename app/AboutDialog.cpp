@@ -66,7 +66,7 @@ AboutDialog::AboutDialog(const ReaderTheme& theme, const QString& libraryPath, Q
   version_->setObjectName(QStringLiteral("aboutVersion"));
   version_->setTextInteractionFlags(Qt::TextSelectableByMouse);
   names->addWidget(version_);
-  auto* tagline = new QLabel(tr("A native ePub reader and library. Local only: no cloud, no telemetry."), this);
+  auto* tagline = new QLabel(tr("A native ePub reader and library. No cloud, no telemetry; the only network use is the optional update check."), this);
   tagline->setObjectName(QStringLiteral("aboutTagline"));
   tagline->setWordWrap(true);
   QPalette mutedPal = tagline->palette();

@@ -5,8 +5,11 @@ A native desktop ePub reader and library for macOS and Linux. It renders the out
 
 - **Stack:** C++ / Qt 6 (Widgets, Sql with SQLite and FTS5, WebEngine and WebChannel for the reader page, Test), CMake with
   Ninja, libzip. Offline MathJax 3.2.2 is bundled for MathML.
-- **Local only:** no cloud, no telemetry, no network access at all. The library database lives on your machine.
-- **Current version:** **0.1.1** (see [CHANGELOG.md](CHANGELOG.md)). No release has been tagged yet.
+- **Local only:** no cloud, no telemetry. The library database lives on your machine, and books cannot reach the network.
+  The one network use is the optional update check against your own release server (see [Updating](#updating)); turn it
+  off in Preferences ▸ Updates and zreader contacts nothing.
+- **Current version:** **0.2.0** (see [CHANGELOG.md](CHANGELOG.md)). Tagged releases, with the `.deb` and `.dmg`, are on the
+  home Gitea's Releases page ([docs/RELEASING.md](docs/RELEASING.md)).
 - **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
   preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).
 
@@ -40,7 +43,8 @@ something the code enforces.)
 
 ## Install
 
-There is no release yet; builds are made from the repository (see [Building](#building-from-source)).
+Releases are on the home Gitea (`http://192.168.8.77:3000/stevebj/zreader/releases`, login needed); you can also build
+from the repository (see [Building](#building-from-source)). Once installed, zreader can [update itself](#updating).
 
 ### Linux (.deb)
 
@@ -100,10 +104,11 @@ and open a book), `--version`. On macOS, build with `-DCMAKE_PREFIX_PATH=<Qt pre
 
 ## Testing and contributing
 
-- There are **25 ctest tests** (`ctest --test-dir build -N` lists them). A full run takes about 6 minutes, almost all of it
+- There are **31 ctest tests** (`ctest --test-dir build -N` lists them). A full run takes about 6 minutes, almost all of it
   `tst_reader` (about 358 s); that test has a generous timeout.
 - Most tests run on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`, set by CTest). The QtWebEngine tests
-  (`tst_reader`, `tst_annotations_reader`, `tst_pageturn_reader`, `tst_app_window`, `tst_menus`, `tst_about`) need an X
+  (`tst_reader`, `tst_annotations_reader`, `tst_pageturn_reader`, `tst_app_window`, `tst_menus`, `tst_about`,
+  `tst_update_app`) need an X
   server because WebEngine's software scene graph crashes under `offscreen`; CMake wraps them in `xvfb-run` when it is
   installed.
 - **Unset `ZREADER_GIT_COMMIT` before `ctest`.** The `buildinfo_script` test checks the commit detection and fails when the
@@ -131,9 +136,34 @@ needs:
 The window title, `zreader --version` and Help ▸ About show the version and commit (see
 [below](#version-commit-and-help--about)). Releases are tagged separately, on the owner's say-so.
 
+## Updating
+
+Help ▸ **Check for Updates…** (and a quiet check shortly after start-up, at most once a day, which says nothing unless
+there is a newer release) asks your own Gitea for the latest release and offers it: release notes, **Install**, **Skip
+This Version**, **Later**. Install downloads `SHA256SUMS`, `SHA256SUMS.minisig` and the package, checks the **minisign
+signature** of `SHA256SUMS` against the release key built into the app (before the package is even downloaded), checks the
+package's SHA-256 against it, then installs: on Linux with `pkexec apt install` (the system's password prompt, no terminal
+`sudo`; only for the packaged `/usr/bin/zreader`), on macOS by opening the verified `.dmg` so you can drag zreader.app to
+Applications (same as zterminal). After a Linux install it offers a restart. The design is zterminal's updater, with Gitea
+instead of GitHub as the release source; screenshots are in [docs/screenshots/update/](docs/screenshots/update/).
+
+- **Unsigned or unverifiable means no install.** A release without `SHA256SUMS.minisig` shows "Unsigned release" and Install
+  is off; so is a build with no signing key. The verified package is never run, only handed to `apt`.
+- **Release server:** `http://192.168.8.77:3000` by default (Preferences ▸ Updates). It is on the home LAN, so a check from
+  anywhere else fails quietly (Help ▸ Check for Updates… says it could not reach the server).
+- **Access token:** the repository is private, so the server answers 404 to an anonymous check. Preferences ▸ Updates takes a
+  **read-only** token (Gitea: Settings ▸ Applications, scope `read:repository`). It is stored in the settings file
+  (readable only by you), never in the app, and sent only to the configured server (over plain http only to an address on
+  your own network). Alternative: make the releases public (a public repository, or a separate public repository that
+  only carries release files) and leave the token empty.
+- **Signing:** the owner signs each release's `SHA256SUMS` on his own machine (`minisign -Sm SHA256SUMS`); the one-time key
+  setup and the exact steps are in [docs/RELEASING.md](docs/RELEASING.md). The secret key never touches this repository.
+
 ## Known gaps
 
-- **No release tagged.** Main carries 0.1.x; `.deb` and `.dmg` builds are made by hand from the repository.
+- **Releases are tagged by hand** on the owner's say-so (`docs/RELEASING.md`); the `.deb` and `.dmg` are built by hand.
+- **The updater cannot install anything yet:** the release signing key is a placeholder in `core/UpdateSigningKey.cpp` until
+  the owner generates it, and v0.1.8 and 0.2.0 are not signed. See [Updating](#updating).
 - **Mac-only behaviour is untested.** The `.dmg` has had static checks only (image verifies, signature, bundle check) and has
   not been launched. On macOS 3 font tests and 1 window-size test fail. The `.dmg` also needs macOS 27 for now (libzip
   caveat above).
@@ -144,7 +174,7 @@ The window title, `zreader --version` and Help ▸ About show the version and co
 - Annotation text is searchable in the all-books window only; a highlight spans one range within one chapter.
 - The library location is read-only in Preferences (use `--data-dir`); copy-on-import is always on; authors are grouped by
   their exact author string.
-- No Windows build. No Check for Updates (by design).
+- No Windows build.
 - Screenshots are not part of this README yet; add them in a follow-up.
 
 ## License
@@ -170,10 +200,11 @@ linked third-party software (MathJax, Qt, Qt WebEngine / Chromium, libzip, SQLit
   Index, Remove Missing Books…, Show Library Folder, Library Statistics….
 - **View**: Cover Grid / List / Shelf (Ctrl+1 / Ctrl+2 / Ctrl+3), Sort By, Reading Mode (continuous, paged, two pages), Theme, Zoom
   (Ctrl+= / Ctrl+- / Ctrl+0), Appearance…. **Reader**: the reading actions. **Help**: About, Keyboard Shortcuts…,
-  About Qt. There is no "Check for Updates": zreader never touches the network.
+  Check for Updates… ([Updating](#updating)), About Qt.
 - Right-click a book (Open, Show File in Folder, Edit Metadata…, Add to collection, Remove…) or a tag / shelf in the sidebar.
 - **Preferences** (File ▸ Preferences…): General (library location, import behaviour, watch-folder interval),
-  Reading (the appearance controls) and Shortcuts (every menu action can be re-keyed; conflicts are refused). Changes
+  Reading (the appearance controls), Shortcuts (every menu action can be re-keyed; conflicts are refused) and Updates
+  (check at startup, update server, access token). Changes
   apply at once and are kept in the settings file (`~/.config/sbj-ee/` on Linux). The library location is shown but
   fixed for now (start with `--data-dir` to use another), and books are always copied into the library on import.
 - On macOS the menu bar is the native one and About / Preferences / Quit sit in the application menu.

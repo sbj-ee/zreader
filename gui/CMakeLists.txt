@@ -16,6 +16,8 @@ add_library(zreader_gui STATIC
   LibraryWidget.cpp LibraryWidget.hpp
   MetadataDialog.cpp MetadataDialog.hpp
   WatchFoldersDialog.cpp WatchFoldersDialog.hpp
+  UpdateDialog.cpp UpdateDialog.hpp
+  UpdateManager.cpp UpdateManager.hpp
 )
 target_include_directories(zreader_gui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(zreader_gui PUBLIC zreader_core Qt6::Widgets)

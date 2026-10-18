@@ -1,6 +1,7 @@
 #include "MainWindow.hpp"
 
 #include "AboutDialog.hpp"
+#include "UpdateManager.hpp"
 #include "AppIcon.hpp"
 #include "AppearanceDialog.hpp"
 #include "BuildInfo.hpp"
@@ -60,6 +61,7 @@ MainWindow::MainWindow(Options options, QWidget* parent)
     settings_ = std::make_unique<QSettings>();
   }
   readerSettings_ = ReaderSettings::load(*settings_);
+  updates_ = new UpdateManager(settings_.get(), this);
 
   libraryOpened_ = library_.open(&libraryError_);
   if (!libraryOpened_) {
@@ -409,11 +411,14 @@ void MainWindow::buildMenus() {
   readerMenu->addAction(reader_->findPreviousAction());
 
   // ---- Help ----
-  // No "Check for Updates": zreader is local only (no network access, no telemetry), so there is nothing to ask.
+  // Check for Updates asks the release server named in Preferences > Updates (and nothing else); no telemetry.
   QMenu* help = addMenu(tr("&Help"), QStringLiteral("helpMenu"));
   aboutAction_ = help->addAction(tr("&About zreader"));
   aboutAction_->setMenuRole(QAction::AboutRole);
   connect(aboutAction_, &QAction::triggered, this, &MainWindow::showAbout);
+  checkUpdatesAction_ = help->addAction(tr("Check for &Updates…"));
+  checkUpdatesAction_->setMenuRole(QAction::NoRole);
+  connect(checkUpdatesAction_, &QAction::triggered, this, [this] { updates_->checkNow(); });
   shortcutsHelpAction_ = help->addAction(tr("&Keyboard Shortcuts…"));
   shortcutsHelpAction_->setMenuRole(QAction::NoRole);
   connect(shortcutsHelpAction_, &QAction::triggered, this, [this] { showPreferences(PreferencesDialog::Shortcuts); });
@@ -1028,6 +1033,7 @@ void MainWindow::showPreferences(int tab) {
     connect(preferences_, &PreferencesDialog::scanMinutesChanged, this, &MainWindow::setScanMinutes);
     connect(preferences_, &PreferencesDialog::watchFoldersRequested, this, &MainWindow::showWatchFolders);
     connect(preferences_, &PreferencesDialog::showLibraryFolderRequested, this, &MainWindow::showLibraryFolder);
+    connect(preferences_, &PreferencesDialog::checkForUpdatesRequested, this, [this] { updates_->checkNow(); });
   } else {
     preferences_->setReaderSettings(readerSettings_);
   }

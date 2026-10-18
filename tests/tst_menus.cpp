@@ -124,10 +124,7 @@ class TstMenus : public QObject {
     QCOMPARE(texts(win.menu("themeMenu")), (QStringList{"Light", "Sepia", "Dark", "zterminal"}));
     QCOMPARE(texts(win.menu("zoomMenu")), (QStringList{"Bigger text", "Smaller text", "Actual size"}));
     const QStringList help = texts(win.menu("helpMenu"));
-    QCOMPARE(help, (QStringList{"About zreader", "Keyboard Shortcuts…", "About Qt"}));
-    for (const QString& h : help) {
-      QVERIFY2(!h.contains("update", Qt::CaseInsensitive), "zreader is local only: no update check");
-    }
+    QCOMPARE(help, (QStringList{"About zreader", "Check for Updates…", "Keyboard Shortcuts…", "About Qt"}));
   }
 
   void everyMenuEntryHasText() {

@@ -1,7 +1,9 @@
 #include "PreferencesDialog.hpp"
 
 #include "AppearanceDialog.hpp"
+#include "Minisign.hpp"
 #include "Shortcuts.hpp"
+#include "Update.hpp"
 
 #include <QAction>
 #include <QCheckBox>
@@ -11,11 +13,13 @@
 #include <QHeaderView>
 #include <QKeySequenceEdit>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace zreader {
@@ -146,6 +150,90 @@ PreferencesDialog::PreferencesDialog(const Init& init, QWidget* parent)
       emit shortcutsChanged();
     }
   });
+
+  // ---- Updates ----
+  auto* updates = new QWidget(tabs_);
+  auto* uform = new QFormLayout(updates);
+  updateCheck_ = new QCheckBox(tr("Check for updates when zreader starts (at most once a day)"), updates);
+  updateCheck_->setObjectName(QStringLiteral("updateCheckBox"));
+  uform->addRow(tr("Startup"), updateCheck_);
+  updateServer_ = new QLineEdit(updates);
+  updateServer_->setObjectName(QStringLiteral("updateServerEdit"));
+  updateServer_->setPlaceholderText(defaultUpdateServer());
+  uform->addRow(tr("Update server"), updateServer_);
+  updateToken_ = new QLineEdit(updates);
+  updateToken_->setObjectName(QStringLiteral("updateTokenEdit"));
+  updateToken_->setEchoMode(QLineEdit::Password);
+  updateToken_->setPlaceholderText(tr("Read-only access token (optional)"));
+  uform->addRow(tr("Access token"), updateToken_);
+  updateStatus_ = new QLabel(updates);
+  updateStatus_->setObjectName(QStringLiteral("updateStatusLabel"));
+  updateStatus_->setWordWrap(true);
+  uform->addRow(QString(), updateStatus_);
+  auto* updateNote = new QLabel(
+      tr("<small>zreader looks for new versions on your own release server (a Gitea on your network) and nowhere else; "
+         "it contacts nothing when this is off, and an automatic check that cannot reach the server says nothing. "
+         "The repository is private, so the server needs a <b>read-only</b> access token (Gitea: Settings > "
+         "Applications, scope <i>read:repository</i>). The token is kept in the settings file, readable only by you, and is "
+         "sent only to the server above (over plain http only to an address on your own network). An update is installed "
+         "only if the release's SHA256SUMS carries a minisign signature made with the release key built into this "
+         "version.</small>"),
+      updates);
+  updateNote->setWordWrap(true);
+  uform->addRow(QString(), updateNote);
+  updateKey_ = new QLabel(updates);
+  updateKey_->setObjectName(QStringLiteral("updateKeyLabel"));
+  updateKey_->setWordWrap(true);
+  updateKey_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  {
+    QString keyError;
+    const auto key = MinisignPublicKey::parse(updateSigningPublicKey(), &keyError);
+    updateKey_->setText(key ? tr("<small>Release signing key built in: %1.</small>").arg(key->keyIdHex())
+                            : tr("<small>No release signing key is built into this version, so updates can be found but "
+                                 "not installed from here.</small>"));
+  }
+  uform->addRow(QString(), updateKey_);
+  auto* checkNow = new QPushButton(tr("Check for Updates Now"), updates);
+  checkNow->setObjectName(QStringLiteral("updateCheckNow"));
+  connect(checkNow, &QPushButton::clicked, this, &PreferencesDialog::checkForUpdatesRequested);
+  uform->addRow(QString(), checkNow);
+  tabs_->addTab(updates, tr("Updates"));
+  if (settings_) {
+    const UpdateSettings us = UpdateSettings::load(*settings_);
+    updateCheck_->setChecked(us.checkAtStartup);
+    updateServer_->setText(us.serverUrl);
+    updateToken_->setText(us.token);
+  }
+  auto showUpdateStatus = [this] {
+    const QString typed = updateServer_->text().trimmed();
+    if (!typed.isEmpty() && normalizeServerUrl(typed).isEmpty()) {
+      updateStatus_->setText(tr("That is not an http(s) address; the default server (%1) is used instead.")
+                                 .arg(defaultUpdateServer()));
+    } else if (!updateToken_->text().trimmed().isEmpty() && !tokenMayBeSentTo(QUrl(normalizeServerUrl(typed).isEmpty()
+                                                                                       ? defaultUpdateServer()
+                                                                                       : normalizeServerUrl(typed)))) {
+      updateStatus_->setText(tr("The token is not sent to this server: it is on plain http beyond your own network. Use "
+                                "https."));
+    } else {
+      updateStatus_->clear();
+    }
+    updateStatus_->setVisible(!updateStatus_->text().isEmpty());
+  };
+  showUpdateStatus();
+  auto saveUpdates = [this, showUpdateStatus] {
+    if (!settings_) {
+      return;
+    }
+    UpdateSettings us = UpdateSettings::load(*settings_);
+    us.checkAtStartup = updateCheck_->isChecked();
+    us.serverUrl = updateServer_->text().trimmed();
+    us.token = updateToken_->text().trimmed();
+    us.save(*settings_);
+    showUpdateStatus();
+  };
+  connect(updateCheck_, &QCheckBox::toggled, this, saveUpdates);
+  connect(updateServer_, &QLineEdit::editingFinished, this, saveUpdates);
+  connect(updateToken_, &QLineEdit::editingFinished, this, saveUpdates);
 
   auto* layout = new QVBoxLayout(this);
   layout->addWidget(tabs_);
