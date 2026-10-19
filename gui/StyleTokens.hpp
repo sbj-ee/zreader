@@ -24,9 +24,11 @@ struct ShelfTokens {
   int maxBays = 4;             // 2-4 across by window width (1 on a narrow one), sharing uprights
   int minSectionRows = 4;      // each bay holds 4-6 shelf rows
   int maxSectionRows = 6;
-  int rowHeight = 150;         // one shelf row at most: the opening above the board, its top surface and its front edge
-  int rowHeightMin = 120;      // rows are 120-150 px: the wall's rows share the view's height, in steps of ...
-  int rowHeightStep = 10;      // ... this many px, so that dragging a window edge does not redraw every spine
+  // 0.3.0: books stand at least twice as tall as before (a row was 150 px, its tallest spine 126). A row is the opening
+  // above the board, its top surface and its front edge.
+  int rowHeight = 280;         // one shelf row at most: the tallest spine is 256 px (2.03 x the old 126)
+  int rowHeightMin = 240;      // rows are 240-280 px: half the view's height, in steps of ... (a small window shrinks them)
+  int rowHeightStep = 20;      // ... this many px, so that dragging a window edge does not redraw every spine
   int headroom = 6;            // above the tallest book
   int boardTop = 6;            // the board's top surface strip
   int boardFront = 12;         // its front edge
@@ -36,12 +38,13 @@ struct ShelfTokens {
   int baseInset = 2;           // books stand this far onto the board's top surface
 
   // ---- spines ----
-  // heights are fractions (5 steps, bottom-aligned) of the opening above a board less the headroom: 126 px in a 150 px row
-  // (62 %..100 %: Designer v2.1 change 7 wanted the rows less even than the earlier 70 %..100 %)
-  QList<double> heightSteps = {0.62, 0.715, 0.81, 0.905, 1.0};
-  int widthMin = 14;           // width 14 + pages / 25, clamped to 14..38
-  int widthMax = 38;
-  int pagesPerWidthPx = 25;
+  // heights are fractions (5 steps, bottom-aligned) of the opening above a board less the headroom: 256 px in a 280 px
+  // row. 78 %..100 % (0.3.0: books fill most of the shelf and differ only a little; every step, scaled to the new row, is
+  // still at least twice the old step of 62 %..100 % of 126 px)
+  QList<double> heightSteps = {0.78, 0.835, 0.89, 0.945, 1.0};
+  int widthMin = 20;           // width 20 + pages / 18, clamped to 20..52 (a book twice as tall is also wider, about 1.4 x)
+  int widthMax = 52;
+  int pagesPerWidthPx = 18;
   int wordsPerPage = 300;      // a page is taken as this many words (page counts are not stored)
   int gapMax = 1;              // 0 or 1 px between books (random per book)
   int leanOneIn = 3;           // a shelf with room at its end leans its last book against the one before, one shelf in this many
@@ -49,12 +52,12 @@ struct ShelfTokens {
   double leanMaxDeg = 7;
   int cornerTop = 1;
   int cornerBottom = 0;
-  int titlePx = 11;            // 11 px at 1x, minimum 9
-  int titleMinPx = 9;
+  int titlePx = 13;            // 13 px at 1x, minimum 10 (0.3.0: 11 / 9 looked small on a spine twice as tall)
+  int titleMinPx = 10;
   double titleSpacingEm = 0.06;     // letter-spacing of the stamp: .06em, tightened down to .03em to fit
   double titleMinSpacingEm = 0.03;
   int titleMaxLines = 2;            // a spine wider than wideSpine may stamp the title on two lines
-  int authorPx = 8;
+  int authorPx = 9;
   int wideSpine = 28;          // wider than this: an author line under the title
   int narrowSpine = 20;        // narrower than this: the title only
   int labelPercent = 40;       // about this share of books get a dark label panel behind the title
@@ -68,12 +71,12 @@ struct ShelfTokens {
   int contactShadowPx = 3;
   int shadowMarginBottom = 4;  // room under a spine pixmap for its contact shadow
   int letterPx = 12;
-  int propWidth = 100;         // room kept on the bottom shelf, far left, for the prop
-  int propHeight = 132;        // about 140 px tall in the spec; it must fit the shelf row
+  int propWidth = 150;         // room kept on the bottom shelf, far left, for the prop (0.3.0: 1.5 x, books are 2 x taller)
+  int propHeight = 198;        // it must fit the shelf row (clear height 262 in a 280 px row)
   int propClearance = 16;      // the Atlas (and the ladder) stand at least this far above the bottom edge of the wall
-  int ladderWidth = 14;        // the ladder: two rails across this width, rungs every ladderRungPitch px
-  int ladderRail = 3;          // px, one rail
-  int ladderRungPitch = 28;
+  int ladderWidth = 20;        // the ladder: two rails across this width, rungs every ladderRungPitch px (0.3.0: 1.4 x)
+  int ladderRail = 4;          // px, one rail
+  int ladderRungPitch = 40;
   double ladderLeanDeg = 12;   // leaning to the right, on the last upright of the wall
 
   // ---- colours: the wall ----

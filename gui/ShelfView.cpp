@@ -1318,7 +1318,7 @@ void SpineShelfView::paintEmpty(QPainter& p) {
   p.save();
   const QFontMetricsF fm(f);
   const QFontMetricsF hm(hf);
-  const int line = std::min(1, layout_.lineCount - 1);
+  const int line = 0;  // the first shelf (the Atlas stands on a lower one, or beside it on a second bay)
   const double cy = layout_.rowTop(line) + layout_.clearHeight / 2.0 - verticalScrollBar()->value();
   const double textW = std::max(fm.horizontalAdvance(text), hm.horizontalAdvance(hint));
   // centred in a bay's opening (the second one when there are two, so the Atlas keeps the first), not over an upright

@@ -313,12 +313,15 @@ WallGeometry wallGeometry(int viewportWidth, int viewportHeight, const ShelfToke
   g.bayWidth = bay;
   g.wallWidth = bestN * bay + (bestN + 1) * t.uprightWidth;
   g.x0 = std::max(0, (viewportWidth - g.wallWidth) / 2);
-  // 4-6 rows to a bay; they share the view's height (120-150 px each, in steps), so the wall fills the window
+  // Rows are 240-280 px: half the view's height, in steps of 20 so that dragging a window edge does not redraw every
+  // spine. A window under 560 px tall gets shorter rows (never under 240), so a shelf is never taller than the window
+  // for no reason; a taller one gets the full 280. Books are 2x the 0.2.0 height at every size (tested).
   const int maxRh = std::max(t.rowHeight, 1);
-  g.sectionRows = std::clamp((viewportHeight + maxRh - 1) / maxRh, t.minSectionRows, t.maxSectionRows);
+  const int minRh = std::min(t.rowHeightMin, maxRh);
   const int step = std::max(t.rowHeightStep, 1);
-  const int fit = viewportHeight / g.sectionRows / step * step;
-  g.rowHeight = std::clamp(fit, std::min(t.rowHeightMin, t.rowHeight), t.rowHeight);
+  g.rowHeight = std::clamp(viewportHeight / 2 / step * step, minRh, maxRh);
+  // 4-6 rows to a bay (a stack of shelves; the wall scrolls past the window's height)
+  g.sectionRows = std::clamp((viewportHeight + g.rowHeight - 1) / g.rowHeight, t.minSectionRows, t.maxSectionRows);
   return g;
 }
 
@@ -464,8 +467,25 @@ Layout layoutSpines(const QList<SpineSpec>& specs, int viewportWidth, int viewpo
     if (l.sections != sections) {  // the room kept for the props pushed books into one more section
       sections = l.sections;
       l = runLayout(specs, wall, t, sections * rows - 1, reserve);
+      if (l.sections < sections) {
+        // The books fit again once the room moved to the new bottom shelf: keep that section (empty but for the
+        // props) rather than leave the room reserved on a shelf the props do not stand on.
+        l.sections = sections;
+        l.lineCount = sections * rows;
+        l.contentHeight = l.lineCount * l.rowHeight;
+      }
     }
-    const int propLine = l.sections * rows - 1;
+    int propLine = l.sections * rows - 1;
+    if (specs.isEmpty()) {
+      // An empty wall is taller than the window now (rows are 240-280 px), so the Atlas stands on the lowest shelf
+      // that is wholly in view (the first one when only one is, unless the wall is a single bay, where "No books yet" is
+      // drawn on the first shelf and the Atlas keeps out of its way on the second).
+      int line = std::max(1, viewportHeight / std::max(l.rowHeight, 1)) - 1;
+      if (line == 0 && wall.bays < 2) {
+        line = 1;
+      }
+      propLine = std::min(line, l.lineCount - 1);
+    }
     // They stand on the bottom shelf and must fit under the board above: a shorter row gets a smaller statue, same
     // shape. The base is lifted just enough that at least propClearance px of wall remain below it.
     const int lift = std::max(0, t.propClearance - (l.rowHeight - l.baseLine));

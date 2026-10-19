@@ -4,7 +4,35 @@ All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (
 
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
 entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
-before 0.2.0 is v0.1.8.
+before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
+
+## 0.3.0 - 2026-10-18
+
+### Changed
+- **Shelf view: books stand at least twice as tall.** Spines were about 90 px on a shelf about 100 px high, so the books
+  looked tiny; the tallest is now **256 px** in a shelf row of 280 (0.2.0: 126 px in 150), and the shortest **200 px**
+  (0.2.0: 78). Every book is at least twice its old height at every window size (tested against 0.2.0's arithmetic for
+  window heights from 0 to 3000 px).
+  - **Heights.** The five steps are now 78 %–100 % of the opening above the board (0.2.0: 62 %–100 %), so books fill most of
+    the shelf and differ only a little; a book's step still comes from a hash of its id, so it never changes between runs,
+    themes or neighbours.
+  - **Widths.** 20 + pages / 18, clamped to 20–52 px (0.2.0: 14 + pages / 25, 14–38), so a taller book is also thicker
+    (a 300-page book is 36 px wide on a 256 px spine, about 7 : 1) instead of a thin stick.
+  - **Shelf rows** are 240–280 px (0.2.0: 120–150), half the window's height in steps of 20; a window under 560 px tall
+    gets shorter rows (never under 240), a taller one the full 280. A bay still holds 4–6 shelves and books still stand on
+    the board with 6 px of headroom; the wall is taller than the window and scrolls. Books fill from the top as before.
+  - **Type.** The spine title is 13 px (minimum 10; was 11 / 9) and the author line 9 px (was 8), so the text keeps its
+    proportion to the book. No drop caps, nothing ornate, no pure black or white (unchanged).
+  - **Props.** The Atlas is 1.5 × larger (142 × 198 px) and the ladder 1.4 × wider, to match the taller books. With no
+    books at all the Atlas stands on the lowest shelf wholly in view (the wall is now taller than the window) and "No books
+    yet" is drawn on the first shelf.
+- Tests: `tst_shelf` now has the new geometry and five new checks (`spinesAreAtLeastTwiceAsTallAsBefore`,
+  `spineHeightsVarySlightlyAndDeterministically`, `spineProportionsLookLikeBooks`, `tallSpinesStandOnTheShelfAndNeverClip`,
+  and `theViewDrawsTheTallerSpines`). Screenshots: `zreader_spine_shots OUTDIR PREFIX [--real FILE]...`.
+
+### Fixed
+- A wall with exactly enough books to fill its last stack could keep the Atlas's room on one shelf and draw the Atlas on
+  another; the stack that was needed is now kept.
 
 ## 0.2.0 - 2026-10-18
 
