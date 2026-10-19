@@ -122,8 +122,8 @@ class TstShelf : public QObject {
       QCOMPARE(t.finishedBand, 4);
       QCOMPARE(t.hoverLift, 8);
       QCOMPARE(t.hoverMs, 140);
-      QCOMPARE(t.widthMin, 14);
-      QCOMPARE(t.widthMax, 38);
+      QCOMPARE(t.widthMin, 20);
+      QCOMPARE(t.widthMax, 52);
       QCOMPARE(t.heightSteps.size(), 5);
       QCOMPARE(t.letterPx, 12);
     }
@@ -220,38 +220,39 @@ class TstShelf : public QObject {
   // ---------- spine width, height, colour, wear ----------
   void widthFollowsLengthAndIsClamped() {
     const ShelfTokens& t = shelfTokens("light");
-    QCOMPARE(shelf::spineWidth(book(1, 300 * 200), t), 14 + 8);   // 200 pages: 14 + 200/25
-    QCOMPARE(shelf::spineWidth(book(1, 3000), t), 14);           // tiny: the minimum
-    QCOMPARE(shelf::spineWidth(book(1, 300 * 600), t), 38);      // exactly the maximum
-    QCOMPARE(shelf::spineWidth(book(1, 300 * 5000), t), 38);     // huge: clamped
+    QCOMPARE(shelf::spineWidth(book(1, 300 * 200), t), 20 + 11);  // 200 pages: 20 + 200/18
+    QCOMPARE(shelf::spineWidth(book(1, 3000), t), 20);           // tiny: the minimum
+    QCOMPARE(shelf::spineWidth(book(1, 300 * 576), t), 52);      // exactly the maximum (20 + 576/18)
+    QCOMPARE(shelf::spineWidth(book(1, 300 * 5000), t), 52);     // huge: clamped
     int last = 0;
     for (qint64 words = 0; words <= 400000; words += 20000) {
       const int w = shelf::spineWidth(book(1, words + 1), t);
-      QVERIFY(w >= 14 && w <= 38);
+      QVERIFY(w >= 20 && w <= 52);
       QVERIFY(w >= last);  // longer books are never thinner
       last = w;
     }
     // not measured yet: falls back to the file size, and a book with nothing at all gets a default
-    QCOMPARE(shelf::spineWidth(book(1, 0, 6 * 300 * 200), t), 14 + 8);
+    QCOMPARE(shelf::spineWidth(book(1, 0, 6 * 300 * 200), t), 20 + 11);
     const int dflt = shelf::spineWidth(book(1, 0, 0), t);
-    QVERIFY(dflt >= 14 && dflt <= 38);
+    QVERIFY(dflt >= 20 && dflt <= 52);
   }
 
-  // Designer v2.1 change 7: rows looked too even. The five steps now span 62 %..100 %, every step is used about
-  // equally, and a shelf's worth of neighbours spreads over at least four of them.
+  // Designer v2.1 change 7: rows looked too even (a shelf's worth of neighbours spreads over at least four steps, every
+  // step is used about equally). 0.3.0: the steps are now 78 %..100 % of a 256 px spine, so books fill the shelf.
   void heightsVaryAcrossTheFiveSteps() {
     const ShelfTokens& t = shelfTokens("light");
     QCOMPARE(t.heightSteps.size(), 5);
-    QCOMPARE(t.heightSteps.first(), 0.62);
+    QCOMPARE(t.heightSteps.first(), 0.78);
     QCOMPARE(t.heightSteps.last(), 1.0);
-    const int maxH = shelf::spineMaxHeight(t, 150);
-    QCOMPARE(shelf::spineHeight(book(1, 0, 0), t, 150) > 0, true);
+    const int maxH = shelf::spineMaxHeight(t, 280);
+    QCOMPARE(maxH, 256);
+    QCOMPARE(shelf::spineHeight(book(1, 0, 0), t, 280) > 0, true);
     std::map<int, int> count;
     for (qint64 id = 1; id <= 5000; ++id) {
-      ++count[shelf::spineHeight(book(id, 50000), t, 150)];
+      ++count[shelf::spineHeight(book(id, 50000), t, 280)];
     }
     QCOMPARE(int(count.size()), 5);
-    QCOMPARE(count.begin()->first, int(std::lround(maxH * 0.62)));  // 78 px of 126
+    QCOMPARE(count.begin()->first, int(std::lround(maxH * 0.78)));  // 200 px of 256
     for (const auto& kv : count) {
       QVERIFY2(kv.second > 800 && kv.second < 1200, qPrintable(QString::number(kv.first)));  // about a fifth each
     }
@@ -259,7 +260,7 @@ class TstShelf : public QObject {
     for (qint64 start = 1; start < 600; start += 7) {
       std::set<int> seen;
       for (qint64 id = start; id < start + 30; ++id) {
-        seen.insert(shelf::spineHeight(book(id, 50000), t, 150));
+        seen.insert(shelf::spineHeight(book(id, 50000), t, 280));
       }
       QVERIFY2(seen.size() >= 4, qPrintable(QString::number(start)));
       QVERIFY2(*seen.rbegin() - *seen.begin() >= 30, qPrintable(QString::number(start)));
@@ -296,13 +297,13 @@ class TstShelf : public QObject {
 
   void heightIsOneOfFiveStepsAndDeterministic() {
     const ShelfTokens& t = shelfTokens("light");
-    for (int rowHeight : {150, 140, 130, 120}) {
+    for (int rowHeight : {280, 260, 240}) {
       const int maxH = rowHeight - 6 - 12 - 6;  // the opening above the board less the headroom
       QCOMPARE(shelf::spineMaxHeight(t, rowHeight), maxH);
       std::set<int> seen;
       for (qint64 id = 1; id <= 2000; ++id) {
         const int h = shelf::spineHeight(book(id, 50000), t, rowHeight);
-        QVERIFY(h >= int(std::lround(maxH * 0.62)) && h <= maxH);  // 62 %..100 % of the row's opening
+        QVERIFY(h >= int(std::lround(maxH * 0.78)) && h <= maxH);  // 78 %..100 % of the row's opening
         QCOMPARE(h, shelf::spineHeight(book(id, 50000), t, rowHeight));  // same book, same height
         seen.insert(h);
       }
@@ -310,12 +311,150 @@ class TstShelf : public QObject {
       QCOMPARE(*seen.rbegin(), maxH);
       QCOMPARE(shelf::spineHeight(book(7, 0, 0), t, rowHeight), shelf::spineHeight(book(8, 0, 0), t, rowHeight));  // nothing to measure
     }
-    QCOMPARE(shelf::spineMaxHeight(t, 150), 126);
-    QCOMPARE(shelf::spineHeight(book(1, 50000), t), shelf::spineHeight(book(1, 50000), t, 150));
+    QCOMPARE(shelf::spineMaxHeight(t, 280), 256);
+    QCOMPARE(shelf::spineHeight(book(1, 50000), t), shelf::spineHeight(book(1, 50000), t, 280));
     for (qint64 id = 1; id <= 500; ++id) {
       const int g = shelf::gapAfter(id, t);
       QVERIFY(g == 0 || g == 1);
       QCOMPARE(g, shelf::gapAfter(id, t));
+    }
+  }
+
+  // ---------- 0.3.0: books stand at least twice as tall as in 0.2.0 ----------
+  // What 0.2.0 did, kept here as the yardstick: rows of 120-150 px (as the window allowed), the tallest spine the row
+  // less 24 px (126 at most), five steps of 62 %..100 %.
+  static int oldRowHeight(int viewportHeight) {
+    const int rows = std::clamp((viewportHeight + 149) / 150, 4, 6);
+    return std::clamp(viewportHeight / rows / 10 * 10, 120, 150);
+  }
+  static int oldSpineHeight(int step, int rowHeight) {
+    static const double steps[5] = {0.62, 0.715, 0.81, 0.905, 1.0};
+    return int(std::lround((rowHeight - 24) * steps[step]));
+  }
+
+  void spinesAreAtLeastTwiceAsTallAsBefore() {
+    const ShelfTokens& t = shelfTokens("light");
+    // the same book, the same step, in a full row (150 px before, 280 now): at least double, never past the row's opening
+    for (qint64 id = 1; id <= 5000; ++id) {
+      const BookRecord b = book(id, 50000);
+      const int step = shelf::heightStep(b, t);
+      const int before = oldSpineHeight(step, 150);
+      const int now = shelf::spineHeight(b, t, 280);
+      QVERIFY2(now >= 2 * before, qPrintable(QStringLiteral("book %1: %2 -> %3").arg(id).arg(before).arg(now)));
+      QVERIFY(now <= shelf::spineMaxHeight(t, 280));
+    }
+    QVERIFY(shelf::spineMaxHeight(t, 280) >= 2 * 126);  // the tallest: 256 against 126
+    // ... and at every window height, against the rows the 0.2.0 wall had at that same height
+    for (int vh = 0; vh <= 3000; vh += 3) {
+      const int rowNow = shelf::wallGeometry(1280, vh, t).rowHeight;
+      const int rowOld = oldRowHeight(vh);
+      QVERIFY2(shelf::spineMaxHeight(t, rowNow) >= 2 * (rowOld - 24), qPrintable(QString::number(vh)));
+      for (int step = 0; step < 5; ++step) {
+        const int now = int(std::lround(shelf::spineMaxHeight(t, rowNow) * t.heightSteps.value(step)));
+        QVERIFY2(now >= 2 * oldSpineHeight(step, rowOld), qPrintable(QStringLiteral("%1 px, step %2").arg(vh).arg(step)));
+      }
+    }
+  }
+
+  void spineHeightsVarySlightlyAndDeterministically() {
+    const ShelfTokens& t = shelfTokens("light");
+    const int maxH = shelf::spineMaxHeight(t, 280);
+    int lowest = maxH;
+    int highest = 0;
+    for (qint64 id = 1; id <= 3000; ++id) {
+      const int h = shelf::spineHeight(book(id, 50000), t, 280);
+      // the same book always gets the same height: on a second call, in another theme, whatever its length or neighbours
+      QCOMPARE(h, shelf::spineHeight(book(id, 50000), t, 280));
+      QCOMPARE(h, shelf::spineHeight(book(id, 50000), shelfTokens("dark"), 280));
+      QCOMPARE(h, shelf::spineHeight(book(id, 50000), shelfTokens("sepia"), 280));
+      QCOMPARE(h, shelf::spineHeight(book(id, 450000), t, 280));
+      lowest = std::min(lowest, h);
+      highest = std::max(highest, h);
+      QVERIFY(h >= int(std::lround(0.78 * maxH)) && h <= maxH);  // bounds: books fill 78 %..100 % of the opening
+    }
+    QCOMPARE(highest, maxH);
+    QCOMPARE(lowest, 200);
+    QVERIFY(double(highest) / lowest < 1.3);  // "slightly": the shortest book is within 22 % of the tallest
+    QVERIFY(highest - lowest >= 50);           // yet the row is visibly uneven
+    for (const char* id : {"light", "sepia", "dark", "zterminal"}) {
+      QCOMPARE(shelfTokens(id).heightSteps, t.heightSteps);
+    }
+    // the tokens' own ordering: ascending, inside (0, 1]
+    for (int i = 1; i < t.heightSteps.size(); ++i) {
+      QVERIFY(t.heightSteps[i] > t.heightSteps[i - 1]);
+    }
+    QVERIFY(t.heightSteps.first() >= 0.75 && t.heightSteps.last() == 1.0);
+  }
+
+  void spineProportionsLookLikeBooks() {
+    const ShelfTokens& t = shelfTokens("light");
+    for (qint64 words = 5000; words <= 700000; words += 5000) {
+      for (qint64 id : {1, 2, 3, 4, 5, 6, 7}) {
+        const BookRecord b = book(id, words);
+        const double w = shelf::spineWidth(b, t);
+        const double h = shelf::spineHeight(b, t, 280);
+        QVERIFY(w >= 20 && w <= 52);
+        const double ratio = h / w;
+        QVERIFY2(ratio >= 3.8 && ratio <= 13.0, qPrintable(QStringLiteral("%1 words: %2").arg(words).arg(ratio)));
+      }
+    }
+    // a 300-page book (90,000 words) is a believable 37 px wide on a 256 px spine: about 7:1
+    const double r = double(shelf::spineHeight(book(1, 90000), t, 280)) / shelf::spineWidth(book(1, 90000), t);
+    QVERIFY(r > 5.0 && r < 8.5);
+    // the stamped type is bigger than before, and the author line appears on nearly every spine
+    QVERIFY(t.titlePx >= 13 && t.authorPx >= 9);
+    QVERIFY(shelf::showsAuthor(shelf::spineWidth(book(1, 90000), t), t));
+  }
+
+  // The books stand ON the board: bottoms on the shelf's base line, tops under the shelf above with the headroom left,
+  // at every window size and library size, and the shelf row itself grew to fit.
+  void tallSpinesStandOnTheShelfAndNeverClip() {
+    for (const char* theme : {"light", "zterminal"}) {
+      const ShelfTokens& t = shelfTokens(theme);
+      for (int w : {300, 700, 1100, 1920}) {
+        for (int h : {100, 440, 520, 700, 800, 1000, 1500}) {
+          const shelf::WallGeometry g = shelf::wallGeometry(w, h, t);
+          const QList<shelf::SpineSpec> specs = specsFor(120, t, g.rowHeight);
+          const shelf::Layout l = shelf::layoutSpines(specs, w, h, t);
+          QCOMPARE(l.rowHeight, g.rowHeight);
+          QVERIFY(l.clearHeight >= shelf::spineMaxHeight(t, g.rowHeight) + t.headroom);  // the opening holds the tallest + headroom
+          for (int i = 0; i < l.rects.size(); ++i) {
+            const QRect& r = l.rects[i];
+            const int top = l.rowTop(l.rowOf[i]);
+            const QString what = QStringLiteral("%1 %2x%3 book %4").arg(QLatin1String(theme)).arg(w).arg(h).arg(i);
+            QVERIFY2(r.height() >= int(std::lround(0.78 * shelf::spineMaxHeight(t, g.rowHeight))), qPrintable(what));
+            QVERIFY2(r.bottom() + 1 == top + l.baseLine, qPrintable(what));              // stands on the board
+            QVERIFY2(r.top() >= top + t.headroom, qPrintable(what));                     // headroom under the board above
+            QVERIFY2(r.bottom() + 1 <= top + l.rowHeight - t.boardFront, qPrintable(what));  // not into the front edge
+          }
+        }
+      }
+    }
+  }
+
+  void theViewDrawsTheTallerSpines() {
+    Fx f = makeLibrary(QStringLiteral("tall"), 30);
+    BookListModel model(f.lib.get());
+    model.reload();
+    SpineShelfView view;
+    view.setModel(&model);
+    for (const QSize& size : {QSize(1100, 800), QSize(1100, 400), QSize(700, 1000)}) {
+      view.resize(size);
+      view.show();
+      const shelf::Layout& l = view.layout();
+      QCOMPARE(l.rowHeight, shelf::wallGeometry(view.viewport()->width(), view.viewport()->height(), shelfTokens("light")).rowHeight);
+      QVERIFY(l.rowHeight >= 240 && l.rowHeight <= 280);
+      QCOMPARE(l.rects.size(), 30);
+      for (const QRect& r : l.rects) {
+        QVERIFY(r.height() >= int(std::lround(0.78 * (l.rowHeight - 24))) && r.height() <= l.rowHeight - 24);
+        QVERIFY(r.height() >= 2 * 62 * 126 / 100);  // twice the shortest 0.2.0 spine, at least
+      }
+      // a spine's drawn pixmap is as tall as its rect (plus the margins), so nothing is stretched or cut
+      for (int row = 0; row < 3; ++row) {
+        const QPixmap pm = view.spinePixmap(row);
+        QVERIFY(!pm.isNull());
+        QVERIFY(pm.height() / pm.devicePixelRatio() >= view.layout().rects[view.positionOfRow(row)].height());
+      }
     }
   }
 
@@ -509,19 +648,21 @@ class TstShelf : public QObject {
     const shelf::WallGeometry tiny = shelf::wallGeometry(300, 800, t);
     QCOMPARE(tiny.bays, 1);
     QVERIFY(tiny.bayWidth > 0 && tiny.bayWidth <= 300);
-    // rows: 4-6 per bay, 120-150 px each in steps of 10, sharing the height of the window
+    // rows (0.3.0): 4-6 per bay, 240-280 px each in steps of 20 (half the window's height; a short window gets shorter
+    // rows, a tall one the full 280), so books are twice as tall as before
     for (int h : {0, 200, 480, 560, 600, 640, 700, 800, 900, 940, 1080, 1440, 4000}) {
       const shelf::WallGeometry g = shelf::wallGeometry(1280, h, t);
       QVERIFY2(g.sectionRows >= 4 && g.sectionRows <= 6, qPrintable(QString::number(h)));
-      QVERIFY2(g.rowHeight >= 120 && g.rowHeight <= 150 && g.rowHeight % 10 == 0, qPrintable(QString::number(h)));
-      if (h >= 480 && h <= 900) {
-        QVERIFY2(g.sectionRows * g.rowHeight <= h, qPrintable(QString::number(h)));      // the wall fits the window ...
-        QVERIFY2(g.sectionRows * g.rowHeight > h - g.sectionRows * 10, qPrintable(QString::number(h)));  // ... without a gap
-      }
+      QVERIFY2(g.rowHeight >= 240 && g.rowHeight <= 280 && g.rowHeight % 20 == 0, qPrintable(QString::number(h)));
+      QVERIFY2(g.rowHeight == std::clamp(h / 2 / 20 * 20, 240, 280), qPrintable(QString::number(h)));
     }
-    QCOMPARE(shelf::wallGeometry(1280, 600, t).rowHeight, 150);
+    QCOMPARE(shelf::wallGeometry(1280, 600, t).rowHeight, 280);
     QCOMPARE(shelf::wallGeometry(1280, 600, t).sectionRows, 4);
-    QCOMPARE(shelf::rowHeight(t), 150);
+    QCOMPARE(shelf::wallGeometry(1280, 800, t).rowHeight, 280);
+    QCOMPARE(shelf::wallGeometry(1280, 520, t).rowHeight, 260);
+    QCOMPARE(shelf::wallGeometry(1280, 440, t).rowHeight, 240);
+    QCOMPARE(shelf::wallGeometry(1280, 100, t).rowHeight, 240);  // a tiny window: never shorter than 240
+    QCOMPARE(shelf::rowHeight(t), 280);
   }
 
   // ---------- the stamped title (Designer v2.1, change 2) ----------
@@ -549,61 +690,61 @@ class TstShelf : public QObject {
     };
     auto width = [&](const QString& s, int px, double sp) { return measure(s, px, sp); };
     // fits at full size: unchanged
-    shelf::TitleFit f = shelf::fitTitle(QStringLiteral("Walden"), 70, 20, 11, t, measure);
+    shelf::TitleFit f = shelf::fitTitle(QStringLiteral("Walden"), 70, 20, 13, t, measure);
     QCOMPARE(f.lines, QStringList{QStringLiteral("Walden")});
-    QCOMPARE(f.px, 11);
+    QCOMPARE(f.px, 13);
     QCOMPARE(f.spacingEm, 0.06);
     QVERIFY(!f.elided);
-    // too long for 11 px but fits smaller: shrinks one line, no cut, no second line even on a wide spine
+    // too long for 13 px but fits smaller: shrinks one line, no cut, no second line even on a wide spine
     const QString mid = QStringLiteral("Winter of Compass");  // 17 chars
-    QVERIFY(width(mid, 11, 0.06) > 100);
-    QVERIFY(width(mid, 9, 0.03) < 100);
-    f = shelf::fitTitle(mid, 100, 36, 11, t, measure);
+    QVERIFY(width(mid, 13, 0.06) > 100);
+    QVERIFY(width(mid, 10, 0.03) < 100);
+    f = shelf::fitTitle(mid, 100, 36, 13, t, measure);
     QCOMPARE(f.lines.size(), 1);
-    QVERIFY(f.px < 11 && f.px >= 9);
+    QVERIFY(f.px < 13 && f.px >= 10);
     QVERIFY(f.spacingEm < 0.06 && f.spacingEm >= 0.03 - 1e-9);
     QVERIFY(!f.elided);
     QVERIFY(f.length <= 100);
-    // never below 9 px or tighter than .03em
-    for (int w : {14, 20, 28, 29, 38}) {
-      f = shelf::fitTitle(QStringLiteral("A very long title that cannot possibly fit"), 60, w, 11, t, measure);
-      QVERIFY2(f.px >= 9 && f.px <= 11, qPrintable(QString::number(w)));
+    // never below 10 px or tighter than .03em
+    for (int w : {20, 28, 29, 38, 52}) {
+      f = shelf::fitTitle(QStringLiteral("A very long title that cannot possibly fit"), 60, w, 13, t, measure);
+      QVERIFY2(f.px >= 10 && f.px <= 13, qPrintable(QString::number(w)));
       QVERIFY2(f.spacingEm >= 0.03 - 1e-9 && f.spacingEm <= 0.06 + 1e-9, qPrintable(QString::number(w)));
     }
-    // too long even at 9 px: a wide spine breaks it onto two lines (whole words) before any ellipsis ...
-    const QString longer = QStringLiteral("Cartography of the Winter Harbour");  // 33 chars: about 110 px at 9 px/.03
-    QVERIFY(width(longer, 9, 0.03) > 100);
-    f = shelf::fitTitle(longer, 100, 36, 11, t, measure);
+    // too long even at 10 px: a wide spine breaks it onto two lines (whole words) before any ellipsis ...
+    const QString longer = QStringLiteral("Cartography of the Winter Harbour");  // 33 chars: about 190 px at 10 px/.03
+    QVERIFY(width(longer, 10, 0.03) > 110);
+    f = shelf::fitTitle(longer, 110, 36, 13, t, measure);
     QCOMPARE(f.lines.size(), 2);
     QVERIFY(!f.elided);
     QCOMPARE(f.lines.join(QLatin1Char(' ')), longer);
-    QVERIFY(f.length <= 100);
+    QVERIFY(f.length <= 110);
     // ... a narrow one (28 px or less) has one line, cut with an ellipsis at the smallest type
-    f = shelf::fitTitle(longer, 100, 28, 11, t, measure);
+    f = shelf::fitTitle(longer, 110, 28, 13, t, measure);
     QCOMPARE(f.lines.size(), 1);
     QVERIFY(f.elided);
     QVERIFY(f.lines.first().endsWith(QChar(0x2026)));
-    QCOMPARE(f.px, 9);
+    QCOMPARE(f.px, 10);
     QCOMPARE(f.spacingEm, 0.03);
-    QVERIFY(f.length <= 100);
+    QVERIFY(f.length <= 110);
     // a wide spine with a title that is too long even for two lines: two lines, the second cut
     const QString huge = QStringLiteral("A Remarkably Long Title That Needs To Be Wrapped Over Two Lines And More");
-    f = shelf::fitTitle(huge, 80, 38, 11, t, measure);
+    f = shelf::fitTitle(huge, 80, 38, 13, t, measure);
     QCOMPARE(f.lines.size(), 2);
     QVERIFY(f.elided);
     QVERIFY(f.lines.last().endsWith(QChar(0x2026)));
     QVERIFY(!f.lines.first().endsWith(QChar(0x2026)));
     QVERIFY(f.length <= 80);
     // nothing to stamp, nowhere to stamp it
-    QVERIFY(shelf::fitTitle(QString(), 80, 30, 11, t, measure).lines.isEmpty());
-    QVERIFY(shelf::fitTitle(QStringLiteral("x"), 0, 30, 11, t, measure).lines.isEmpty());
+    QVERIFY(shelf::fitTitle(QString(), 80, 30, 13, t, measure).lines.isEmpty());
+    QVERIFY(shelf::fitTitle(QStringLiteral("x"), 0, 30, 13, t, measure).lines.isEmpty());
     // a narrow spine takes smaller type (maxPx), never more than the tokens allow
-    f = shelf::fitTitle(QStringLiteral("Ab"), 80, 14, 10, t, measure);
-    QCOMPARE(f.px, 10);
-    f = shelf::fitTitle(QStringLiteral("Ab"), 80, 14, 30, t, measure);
+    f = shelf::fitTitle(QStringLiteral("Ab"), 80, 20, 11, t, measure);
     QCOMPARE(f.px, 11);
-    QCOMPARE(t.titlePx, 11);
-    QCOMPARE(t.titleMinPx, 9);
+    f = shelf::fitTitle(QStringLiteral("Ab"), 80, 20, 30, t, measure);
+    QCOMPARE(f.px, 13);
+    QCOMPARE(t.titlePx, 13);
+    QCOMPARE(t.titleMinPx, 10);
     QCOMPARE(t.titleSpacingEm, 0.06);
     QCOMPARE(t.titleMinSpacingEm, 0.03);
     QCOMPARE(t.titleMaxLines, 2);
@@ -615,7 +756,7 @@ class TstShelf : public QObject {
     for (int w = 14; w <= 28; ++w) {
       QVERIFY2(!shelf::showsAuthor(w, t), qPrintable(QString::number(w)));
     }
-    for (int w = 29; w <= 38; ++w) {
+    for (int w = 29; w <= 52; ++w) {
       QVERIFY2(shelf::showsAuthor(w, t), qPrintable(QString::number(w)));
     }
   }
@@ -634,7 +775,7 @@ class TstShelf : public QObject {
       QVERIFY(seen.insert(shelf::rowLetter(i)).second);  // never the same mark twice
     }
     const ShelfTokens& t = shelfTokens("light");
-    const shelf::Layout l = shelf::layoutSpines(specsFor(300, t, 150), 1100, 800, t);
+    const shelf::Layout l = shelf::layoutSpines(specsFor(300, t, 280), 1100, 800, t);
     QVERIFY(l.sections >= 2);
     QCOMPARE(l.lineCount, l.sections * l.wall.sectionRows);
     const int rows = l.wall.sectionRows;
@@ -688,7 +829,7 @@ class TstShelf : public QObject {
           QCOMPARE(r.bottom() + 1, l.rowTop(line) + l.baseLine);  // every book stands on its shelf
           QVERIFY(r.left() >= left && r.right() < right);          // between its uprights
           QVERIFY(r.top() >= l.rowTop(line));                      // under the board above
-          QVERIFY(r.width() >= 14 && r.width() <= 38);
+          QVERIFY(r.width() >= 20 && r.width() <= 52);
           const bool leans = l.lean[pos[k]] != 0.0;
           if (k > 0 && !leans) {  // (a leaning book is given the room of its tilt)
             const QRect prev = l.rects[pos[k - 1]];
@@ -721,7 +862,7 @@ class TstShelf : public QObject {
     }
     QCOMPARE(shelf::layoutSpines({}, 1100, 800, t).rowCount, 0);
     // a view too narrow for even one spine still puts one on each shelf
-    const shelf::Layout narrow = shelf::layoutSpines(specsFor(25, t, 150), 10, 800, t);
+    const shelf::Layout narrow = shelf::layoutSpines(specsFor(25, t, 280), 10, 800, t);
     QCOMPARE(narrow.wall.bayWidth, 80);
     QVERIFY(narrow.rowCount >= 12 && narrow.rowCount <= 25);
     for (int line = 0; line < narrow.rowCount; ++line) {
@@ -731,7 +872,7 @@ class TstShelf : public QObject {
 
   void rowsInAVerticalSpan() {
     const ShelfTokens& t = shelfTokens("light");
-    const shelf::Layout l = shelf::layoutSpines(specsFor(300, t, 150), 1100, 700, t, false);
+    const shelf::Layout l = shelf::layoutSpines(specsFor(300, t, 280), 1100, 700, t, false);
     QVERIFY(l.rowCount > 3);
     QCOMPARE(l.rowsIn(0, 1), (QPair<int, int>(0, 0)));
     QCOMPARE(l.rowsIn(l.rowHeight - 1, l.rowHeight + 1), (QPair<int, int>(0, 1)));
@@ -747,7 +888,7 @@ class TstShelf : public QObject {
       for (int w : {300, 700, 1100, 1280, 1920, 2600}) {
         for (int h : {100, 300, 480, 700, 940, 1500}) {
           for (int n : {0, 1, 2, 5, 12, 40}) {
-            const shelf::Layout l = shelf::layoutSpines(specsFor(n, t, 150), w, h, t);
+            const shelf::Layout l = shelf::layoutSpines(specsFor(n, t, 280), w, h, t);
             const QString what = QStringLiteral("%1 %2x%3 %4 books").arg(QString::fromLatin1(id)).arg(w).arg(h).arg(n);
             QVERIFY2(l.wall.sectionRows >= 4 && l.wall.sectionRows <= 6, qPrintable(what));
             QVERIFY2(l.lineCount >= 4, qPrintable(what));
@@ -781,7 +922,8 @@ class TstShelf : public QObject {
           const QString what = QStringLiteral("%1 %2 books at %3").arg(QString::fromLatin1(id)).arg(n).arg(h);
           QVERIFY2(l.wall.bays >= 3, qPrintable(what));
           QVERIFY2(!l.propRect.isNull() && !l.ladderRect.isNull(), qPrintable(what));
-          const int bottomLine = l.lineCount - 1;
+          // (an empty wall is taller than the window: the statue stands on the lowest shelf wholly in view)
+          const int bottomLine = n == 0 ? std::min(std::max(1, h / g.rowHeight) - 1, l.lineCount - 1) : l.lineCount - 1;
           // 16 px of wall below the statue and below the ladder's foot: neither is clipped by the bottom edge
           QVERIFY2(l.contentHeight - (l.propRect.bottom() + 1) >= 16, qPrintable(what));
           QVERIFY2(l.contentHeight - l.ladderRect.bottom() - 1 >= 16, qPrintable(what));
@@ -805,9 +947,9 @@ class TstShelf : public QObject {
         }
       }
       // none with fewer than three bays (unless the wall is empty), in zterminal, or when Library props is off
-      QVERIFY(shelf::layoutSpines(specsFor(40, t, 150), 1100, 700, t).ladderRect.isNull());
+      QVERIFY(shelf::layoutSpines(specsFor(40, t, 280), 1100, 700, t).ladderRect.isNull());
       QVERIFY(!shelf::layoutSpines({}, 1100, 700, t).ladderRect.isNull());
-      QVERIFY(shelf::layoutSpines(specsFor(40, t, 150), 1920, 940, t, false).ladderRect.isNull());
+      QVERIFY(shelf::layoutSpines(specsFor(40, t, 280), 1920, 940, t, false).ladderRect.isNull());
     }
     QVERIFY(shelf::layoutSpines({}, 1920, 940, shelfTokens("zterminal")).ladderRect.isNull());
     QVERIFY(shelf::layoutSpines({}, 1920, 940, shelfTokens("zterminal")).propRect.isNull());
@@ -816,12 +958,12 @@ class TstShelf : public QObject {
   void theLadderIsDarkWoodAndLeansTwelveDegrees() {
     const ShelfTokens& t = shelfTokens("light");
     QCOMPARE(t.ladderLeanDeg, 12.0);
-    QCOMPARE(t.ladderWidth, 14);
-    QCOMPARE(t.ladderRungPitch, 28);
+    QCOMPARE(t.ladderWidth, 20);
+    QCOMPARE(t.ladderRungPitch, 40);
     QCOMPARE(t.ladderRailColor.name().toUpper(), QStringLiteral("#3A2214"));
     QCOMPARE(t.ladderRungColor.name().toUpper(), QStringLiteral("#4A2C18"));
-    // the room it takes is its width plus the lean: 14 cos 12 + 120 sin 12
-    QCOMPARE(shelf::ladderRoom(t, 120), int(std::ceil(14 * std::cos(12 * M_PI / 180) + 120 * std::sin(12 * M_PI / 180))) + 2);
+    // the room it takes is its width plus the lean: 20 cos 12 + 120 sin 12
+    QCOMPARE(shelf::ladderRoom(t, 120), int(std::ceil(20 * std::cos(12 * M_PI / 180) + 120 * std::sin(12 * M_PI / 180))) + 2);
   }
 
   void theLadderAppearsInTheViewAndNeverCoversASpine() {
@@ -876,13 +1018,16 @@ class TstShelf : public QObject {
       QVERIFY(l.propRect.left() >= l.wall.bayLeft(0));
       QVERIFY(l.propRect.right() < l.wall.bayLeft(0) + l.wall.bayWidth);
       QVERIFY(l.propRect.bottom() < l.contentHeight);
-      // standing on the bottom shelf, lifted just enough to leave propClearance (16 px) of wall below
+      // standing on the lowest shelf wholly in view (700 px: two shelves of 280, so the second), lifted just enough that
+      // at least propClearance (16 px) of wall remain below it
+      QCOMPARE(l.rowHeight, 280);
       QCOMPARE(l.propRect.bottom() + 1,
-               l.rowTop(l.lineCount - 1) + l.baseLine - std::max(0, t.propClearance - (l.rowHeight - l.baseLine)));
+               l.rowTop(1) + l.baseLine - std::max(0, t.propClearance - (l.rowHeight - l.baseLine)));
       QVERIFY(l.contentHeight - (l.propRect.bottom() + 1) >= 16);
-      QVERIFY(l.propRect.height() >= 100 && l.propRect.height() <= 140);          // about 140 px tall (less in a short row)
-      QCOMPARE(l.propRect.height(), std::min(132, l.clearHeight));
-      QVERIFY(l.propRect.top() >= l.rowTop(l.lineCount - 1));                      // inside its own shelf
+      QVERIFY(l.propRect.height() >= 150 && l.propRect.height() <= 198);          // about 200 px tall (less in a short row)
+      QCOMPARE(l.propRect.height(), std::min(198, l.clearHeight));
+      QVERIFY(l.propRect.top() >= l.rowTop(1) && l.propRect.bottom() < l.rowTop(2));  // inside its own shelf, in view
+      QVERIFY(l.propRect.bottom() < 700);
       QVERIFY(shelf::layoutSpines({}, 1100, 700, t, false).propRect.isNull());     // the setting is off
       QVERIFY(shelf::layoutSpines({}, 1100, 700, shelfTokens("zterminal")).propRect.isNull());  // none in zterminal
       QVERIFY(!shelf::layoutSpines({}, 700, 700, t).propRect.isNull());            // empty: on any width
@@ -904,7 +1049,7 @@ class TstShelf : public QObject {
         QVERIFY(three3.propRect.left() >= three3.wall.bayLeft(0));
         QVERIFY(three3.propRect.bottom() < three3.contentHeight);
         // fewer bays: none (the books keep every shelf)
-        const shelf::Layout two = shelf::layoutSpines(specsFor(n, tk, 150), 1100, 700, tk);
+        const shelf::Layout two = shelf::layoutSpines(specsFor(n, tk, 280), 1100, 700, tk);
         QVERIFY(two.propRect.isNull());
         // switched off, or in zterminal: none; and the books flow into the room it would have used
         QVERIFY(shelf::layoutSpines(specsFor(n, tk, three.rowHeight), 1920, 940, tk, false).propRect.isNull());
@@ -1299,12 +1444,12 @@ class TstShelf : public QObject {
     model.reload();
     SpineShelfView view;
     view.setModel(&model);
-    view.resize(300, 560);  // one bay: four shelves of 140 px fill the window; 40 books spill into a second stack
+    view.resize(300, 560);  // one bay: four shelves of 280 px (two windows high); 40 books spill into a second stack
     view.show();
     const shelf::Layout& l = view.layout();
     QCOMPARE(l.wall.bays, 1);
     QCOMPARE(l.wall.sectionRows, 4);
-    QCOMPARE(l.rowHeight, 140);
+    QCOMPARE(l.rowHeight, 280);
     QVERIFY(l.sections >= 2);
     QVERIFY(l.rowCount > l.wall.sectionRows);
     QScrollBar* bar = view.verticalScrollBar();
@@ -1325,7 +1470,7 @@ class TstShelf : public QObject {
 
     // clicking a mark scrolls to its shelf (as far as the wall allows) and makes its first book current
     QTest::mouseClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.letterRect(0, 2).center());
-    QCOMPARE(bar->value(), std::min(2 * 140, bar->maximum()));
+    QCOMPARE(bar->value(), std::min(2 * 280, bar->maximum()));
     QCOMPARE(view.currentIndex().row(), view.rowAtPosition(l.rowStart[2]));
     QVERIFY(view.selectionModel()->selectedIndexes().isEmpty());  // a mark is navigation, not selection
     bar->setValue(bar->maximum());
@@ -1395,7 +1540,7 @@ class TstShelf : public QObject {
     wide.show();
     QCOMPARE(wide.bayCount(), 3);
     QVERIFY(!wide.propRect().isNull());
-    QCOMPARE(wide.propRect().height() <= 140, true);
+    QCOMPARE(wide.propRect().height() <= 198, true);
     for (int r = 0; r < model.rowCount(); ++r) {
       QVERIFY(!wide.spineRect(r).intersects(wide.propRect()));
     }

@@ -8,7 +8,7 @@ A native desktop ePub reader and library for macOS and Linux. It renders the out
 - **Local only:** no cloud, no telemetry. The library database lives on your machine, and books cannot reach the network.
   The one network use is the optional update check against your own release server (see [Updating](#updating)); turn it
   off in Preferences ▸ Updates and zreader contacts nothing.
-- **Current version:** **0.2.0** (see [CHANGELOG.md](CHANGELOG.md)). Tagged releases, with the `.deb` and `.dmg`, are on the
+- **Current version:** **0.3.0** (see [CHANGELOG.md](CHANGELOG.md)). Tagged releases, with the `.deb` and `.dmg`, are on the
   home Gitea's Releases page ([docs/RELEASING.md](docs/RELEASING.md)).
 - **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
   preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).
@@ -215,10 +215,12 @@ View ▸ **Shelf** (Ctrl+3, or the toolbar button) shows the library as a wall o
 style, next to the cover grid and the list. The choice is remembered.
 
 - **The wall.** Bays 480–560 px wide (two to four across, by window width, sharing 28 px uprights), each with 4–6
-  shelves of 120–150 px that share the window's height. A gold row letter on each bay's left upright marks every
+  shelves of 240–280 px (half the window's height, never shorter than 240), so the books stand tall; the wall is
+  taller than the window and scrolls. A gold row letter on each bay's left upright marks every
   shelf, **a** at the bottom of a stack and going up (a–n, then aa, ab…); **click a letter to jump to that shelf**.
-- **Spines.** Tightly packed (0–1 px apart), 14–38 px wide by length (14 + pages / 25; a page is 300 words), in five
-  height steps (70–100 % of the shelf), at most one leaning book on a shelf with room. Colour is one of ten leather
+- **Spines.** Tightly packed (0–1 px apart), 20–52 px wide by length (20 + pages / 18; a page is 300 words) and up
+  to 256 px tall (twice the 0.2.0 height), in five height steps (78–100 % of the shelf opening, the same for a given
+  book every time), at most one leaning book on a shelf with room. Colour is one of ten leather
   tones chosen from the book's id (never three of one colour in a row); wear is seeded from the id too: rubbed ends,
   2–4 raised bands, grain, a rubbed patch on about one book in three. Thin gold bands, a gold small-caps title running
   down the spine (and the author under it on a wide spine), a dark label panel behind it on about 40 % of books, and a

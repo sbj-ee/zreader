@@ -29,13 +29,13 @@ QVector<int> paletteSequence(const QVector<qint64>& idsInShelfOrder, int count);
 
 // Estimated pages of a book: words / wordsPerPage; a book never measured falls back to its file size.
 int estimatedPages(const BookRecord& book, const ShelfTokens& t);
-// Width 14 + pages/25, clamped to 14..38 (spec).
+// Width 20 + pages/18, clamped to 20..52 (0.3.0; it was 14 + pages/25, 14..38).
 int spineWidth(const BookRecord& book, const ShelfTokens& t);
 // One of the five height steps (0..4) from a hash of the id; the middle one for a book there is nothing to measure for.
 int heightStep(const BookRecord& book, const ShelfTokens& t);
-// The tallest spine in a row of this height (the opening above the board less the headroom: 126 px for 150).
+// The tallest spine in a row of this height (the opening above the board less the headroom: 256 px for 280).
 int spineMaxHeight(const ShelfTokens& t, int rowHeight);
-// 70 %..100 % of the tallest spine, in those five steps (rowHeight 0: the full 150 px row).
+// 78 %..100 % of the tallest spine, in those five steps (rowHeight 0: the full 280 px row).
 int spineHeight(const BookRecord& book, const ShelfTokens& t, int rowHeight = 0);
 // 0 or 1 px beside the book, from a hash of its id.
 int gapAfter(qint64 bookId, const ShelfTokens& t);
@@ -106,7 +106,7 @@ struct WallGeometry {
   int x0 = 0;             // left edge of the first upright (the wall is centred when it cannot fill the width)
   int uprightWidth = 28;
   int sectionRows = 4;    // shelf rows per bay
-  int rowHeight = 150;    // 120-150: the bay's rows share the view's height
+  int rowHeight = 280;    // 240-280: half the view's height, in steps of 20
   int wallWidth = 0;
   int uprightLeft(int i) const { return x0 + i * (bayWidth + uprightWidth); }  // i = 0..bays (the last closes the wall)
   int bayLeft(int bay) const { return uprightLeft(bay) + uprightWidth; }
@@ -153,12 +153,13 @@ struct Layout {
 // How much horizontal room a leaning ladder of this body height needs: its width and its lean.
 int ladderRoom(const ShelfTokens& t, int bodyHeight);
 
-// The pitch of the shelf rows (tokens: 150).
+// The pitch of the shelf rows (tokens: 280 at most).
 int rowHeight(const ShelfTokens& t);
 // Places spines left to right along each shelf, bay after bay, and wraps to the next line. Every shelf holds at
 // least one spine. `props` is the user's setting; the Atlas gets its room only on a wall of 3+ bays, or when there are
 // no books at all, and only in a theme that has props. It stands at the far left of the bottom shelf of the last
-// section, where no book is placed. The ladder leans in the same bottom shelf, at the far right of the last bay,
+// section, where no book is placed (with no books at all, on the lowest shelf wholly in view: the wall is taller than
+// the window). The ladder leans in the same bottom shelf, at the far right of the last bay,
 // where no book is placed either. Both stand at least tokens.propClearance px above the bottom edge of the wall
 // (never clipped), and every bay holds at least tokens.minSectionRows (4) shelves however few the books.
 Layout layoutSpines(const QList<SpineSpec>& specs, int viewportWidth, int viewportHeight, const ShelfTokens& t,

@@ -1,3 +1,11 @@
+zreader (0.3.0) unstable; urgency=medium
+
+  * Shelf view: books stand at least twice as tall (spines up to 256 px in a
+    280 px shelf row, 200-256 px, wider by page count 20-52 px), larger
+    spine type, shelf rows of 240-280 px, larger Atlas and ladder.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sun, 18 Oct 2026 21:30:00 -0500
+
 zreader (0.2.0) unstable; urgency=medium
 
   * Update from the app: Help > Check for Updates checks the home Gitea
