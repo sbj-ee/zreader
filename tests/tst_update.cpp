@@ -2,6 +2,7 @@
 // v0.1.8 record), checksums, the update-server setting and the token rules, what makes a release installable (an
 // unsigned release never is), the once-a-day / skip rules, and the check and download against a fake Gitea served from a
 // local QTcpServer. Nothing here touches the real network.
+#include "Minisign.hpp"
 #include "MinisignTestSigner.hpp"
 #include "MockGitea.hpp"
 #include "Update.hpp"
@@ -99,7 +100,19 @@ class TstUpdate : public QObject {
     QNetworkProxy::setApplicationProxy(QNetworkProxy::NoProxy);
     setUpdateSigningPublicKeyForTests(signKey.publicKeyBase64());
   }
-  void cleanupTestCase() { setUpdateSigningPublicKeyForTests(QString()); }
+  void cleanupTestCase() { resetUpdateSigningPublicKeyForTests(); }
+
+  void theBuiltInReleaseKeyIsTheZreaderKey() {
+    resetUpdateSigningPublicKeyForTests();
+    QCOMPARE(updateSigningPublicKey(), builtInUpdateSigningPublicKey());
+    QString error;
+    const auto key = MinisignPublicKey::parse(builtInUpdateSigningPublicKey(), &error);
+    QVERIFY2(key.has_value(), qPrintable(error));
+    QCOMPARE(key->keyIdHex(), QStringLiteral("E6FF6C6C95786F70"));
+    setUpdateSigningPublicKeyForTests(QString());
+    QVERIFY(updateSigningPublicKey().isEmpty());  // tests can still act as a build with no key
+    setUpdateSigningPublicKeyForTests(signKey.publicKeyBase64());
+  }
 
   // ---- versions ----
   void semverCompare_data() {

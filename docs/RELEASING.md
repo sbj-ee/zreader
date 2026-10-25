@@ -19,24 +19,28 @@ A Gitea release on `stevebj/zreader`, tag `v<version>` (for example `v0.2.1`), n
 The release body is shown in the update dialog as the release notes (Markdown); put the changelog section there.
 A release without `SHA256SUMS.minisig` is shown as "Unsigned release" and cannot be installed from the app (v0.1.8 is one).
 
-## Signing key (once)
+## Signing key
 
-On **your own machine** (not dragon, not a build box):
+The release key was made on 2026-10-25 (0.3.1) on vertex, the owner's desktop and Linux build machine:
+
+- secret key: `~/.minisign/zreader-release.key` (mode 600, password-protected)
+- its password: `~/.minisign/zreader-release.password` (mode 600)
+- public key: `~/.minisign/zreader-release.pub`, key ID **E6FF6C6C95786F70**, built into `core/UpdateSigningKey.cpp`
+
+Neither the secret key nor its password goes in the repository, the app, chat or another machine. Keep an offline backup.
+Sign a release's checksums on vertex:
 
 ```sh
-minisign -G -p zreader-release.pub -s ~/.minisign/zreader-release.key     # asks for a password; keep the key and the password safe
-cat zreader-release.pub                                                    # two lines: a comment and the key, which starts with "RW"
+minisign -S -s ~/.minisign/zreader-release.key -m SHA256SUMS < ~/.minisign/zreader-release.password
+minisign -V -p ~/.minisign/zreader-release.pub -m SHA256SUMS
 ```
 
-1. Put the **second line** of `zreader-release.pub` (the `RW...` string, public, not secret) between the quotes of
-   `kUpdateSigningPublicKey` in `core/UpdateSigningKey.cpp`. Preferences ▸ Updates then shows "Release signing key built in:
-   <key id>".
-2. That is a code change, so it is a pull request with a version bump like any other. Builds made **before** it (0.2.0,
-   which ships the empty placeholder) can find updates but never install one; install the first release that carries the key
-   by hand (`sudo apt install ./zreader_<version>_amd64.deb`). From then on the app updates itself.
-3. Keep a backup of the secret key. If it is lost or leaked, make a new key pair, ship a release that carries the new public
-   key (signed with the old key if it is still safe), and stop using the old one. An app updates only to releases signed with
-   the key it was built with.
+Builds before 0.3.1 have no key and can find updates but never install one; install 0.3.1 by hand once
+(`sudo apt install ./zreader_0.3.1_amd64.deb`, or the .dmg). From then on the app updates itself.
+
+If the key is lost or leaked, make a new pair (`minisign -G`), ship a release that carries the new public key (signed with
+the old key if it is still safe), and stop using the old one. An app updates only to releases signed with the key it was
+built with.
 
 ## Each release
 
