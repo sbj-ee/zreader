@@ -19,7 +19,7 @@ class AboutDialog : public QDialog {
   Q_OBJECT
 
  public:
-  static constexpr const char* kRepoUrl = "http://192.168.8.77:3000/stevebj/zreader";
+  static constexpr const char* kRepoUrl = "http://192.168.8.77:3000/stevebj/zreader-releases";
 
   AboutDialog(const ReaderTheme& theme, const QString& libraryPath, QWidget* parent = nullptr);
 

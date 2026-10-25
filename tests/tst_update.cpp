@@ -163,14 +163,14 @@ class TstUpdate : public QObject {
     QCOMPARE(r.dmgAsset()->name, QStringLiteral("zreader-0.1.8-macos-arm64.dmg"));
     QVERIFY(r.checksumAsset().has_value());
     QVERIFY(!r.signatureAsset().has_value());  // no .minisig on v0.1.8
-    QVERIFY(r.debAsset()->url.endsWith(QStringLiteral("/stevebj/zreader/releases/download/v0.1.8/zreader_0.1.8_amd64.deb")));
+    QVERIFY(r.debAsset()->url.endsWith(QStringLiteral("/stevebj/zreader-releases/releases/download/v0.1.8/zreader_0.1.8_amd64.deb")));
     QVERIFY(r.debAsset()->size > 1000000);
   }
   void releaseFixtures() {
     const ReleaseInfo r = release(QStringLiteral("release-0.2.0.json"), QStringLiteral("http://h:3000"));
     QCOMPARE(r.tag, QStringLiteral("v0.2.0"));
     QVERIFY(r.signatureAsset().has_value());
-    QCOMPARE(r.signatureAsset()->url, QStringLiteral("http://h:3000/stevebj/zreader/releases/download/v0.2.0/SHA256SUMS.minisig"));
+    QCOMPARE(r.signatureAsset()->url, QStringLiteral("http://h:3000/stevebj/zreader-releases/releases/download/v0.2.0/SHA256SUMS.minisig"));
     QVERIFY(r.notes.contains(QStringLiteral("Update from the app")));
     const ReleaseInfo rc = release(QStringLiteral("release-0.3.0-rc.1.json"));
     QVERIFY(rc.prerelease);
@@ -248,9 +248,9 @@ class TstUpdate : public QObject {
   }
   void apiUrlAndOrigins() {
     QCOMPARE(latestReleaseApiUrl(QStringLiteral("http://192.168.8.77:3000")).toString(),
-             QStringLiteral("http://192.168.8.77:3000/api/v1/repos/stevebj/zreader/releases/latest"));
+             QStringLiteral("http://192.168.8.77:3000/api/v1/repos/stevebj/zreader-releases/releases/latest"));
     QCOMPARE(latestReleaseApiUrl(QStringLiteral("https://e.org/gitea")).toString(),
-             QStringLiteral("https://e.org/gitea/api/v1/repos/stevebj/zreader/releases/latest"));
+             QStringLiteral("https://e.org/gitea/api/v1/repos/stevebj/zreader-releases/releases/latest"));
     QVERIFY(sameOrigin(QUrl("http://h:3000/a"), QUrl("http://H:3000/b")));
     QVERIFY(sameOrigin(QUrl("https://h/a"), QUrl("https://h:443/b")));
     QVERIFY(!sameOrigin(QUrl("http://h:3000"), QUrl("http://h:3001")));
@@ -282,13 +282,21 @@ class TstUpdate : public QObject {
     QFETCH(bool, allowed);
     QCOMPARE(tokenMayBeSentTo(QUrl(url)), allowed);
   }
+  void updatesComeFromThePublicRepository() {
+    QCOMPARE(updateRepository(), QStringLiteral("stevebj/zreader-releases"));
+    QCOMPARE(defaultUpdateServer(), QStringLiteral("http://192.168.8.77:3000"));
+    QCOMPARE(latestReleaseApiUrl(defaultUpdateServer()).toString(),
+             QStringLiteral("http://192.168.8.77:3000/api/v1/repos/stevebj/zreader-releases/releases/latest"));
+  }
   void releasePageUrlIsChecked() {
     const QString s = QStringLiteral("http://192.168.8.77:3000");
-    QVERIFY(isTrustedReleasePageUrl(s + "/stevebj/zreader/releases/tag/v0.2.0", s));
-    QVERIFY(!isTrustedReleasePageUrl("http://evil.example/stevebj/zreader/releases/tag/v0.2.0", s));
+    QVERIFY(isTrustedReleasePageUrl(s + "/stevebj/zreader-releases/releases/tag/v0.2.0", s));
+    QVERIFY(!isTrustedReleasePageUrl("http://evil.example/stevebj/zreader-releases/releases/tag/v0.2.0", s));
     QVERIFY(!isTrustedReleasePageUrl(s + "/stevebj/other/releases/tag/v1", s));
+    // 0.3.2: releases come from the public stevebj/zreader-releases; the old private repository is no longer trusted.
+    QVERIFY(!isTrustedReleasePageUrl(s + "/stevebj/zreader/releases/tag/v0.3.1", s));
     QVERIFY(!isTrustedReleasePageUrl("file:///etc/passwd", s));
-    QVERIFY(!isTrustedReleasePageUrl("http://u:p@192.168.8.77:3000/stevebj/zreader/releases/x", s));
+    QVERIFY(!isTrustedReleasePageUrl("http://u:p@192.168.8.77:3000/stevebj/zreader-releases/releases/x", s));
     QVERIFY(!isTrustedReleasePageUrl(QString(), s));
   }
 

@@ -1,7 +1,7 @@
 #pragma once
 // A tiny local stand-in for the Gitea release server, for the updater tests and screenshots: HTTP/1.1 on 127.0.0.1,
-// one response per connection. Routes are paths ("/api/v1/repos/stevebj/zreader/releases/latest",
-// "/stevebj/zreader/releases/download/v0.2.0/SHA256SUMS"). With `requireToken` set, any request without
+// one response per connection. Routes are paths ("/api/v1/repos/stevebj/zreader-releases/releases/latest",
+// "/stevebj/zreader-releases/releases/download/v0.2.0/SHA256SUMS"). With `requireToken` set, any request without
 // "Authorization: token <it>" gets a 404, like a private Gitea repository. Nothing here touches the real network.
 #include <QByteArray>
 #include <QHash>
@@ -56,9 +56,9 @@ class MockGitea : public QObject {
   QString url(const QString& path) const { return base() + path; }
   int requestCount(const QString& path) const { return int(requests.count(path)); }
 
-  static QString latestPath() { return QStringLiteral("/api/v1/repos/stevebj/zreader/releases/latest"); }
+  static QString latestPath() { return QStringLiteral("/api/v1/repos/stevebj/zreader-releases/releases/latest"); }
   static QString downloadPath(const QString& tag, const QString& name) {
-    return QStringLiteral("/stevebj/zreader/releases/download/%1/%2").arg(tag, name);
+    return QStringLiteral("/stevebj/zreader-releases/releases/download/%1/%2").arg(tag, name);
   }
 
  private:

@@ -245,7 +245,7 @@ QString defaultUpdateServer() {
 }
 
 QString updateRepository() {
-  return QStringLiteral("stevebj/zreader");
+  return QStringLiteral("stevebj/zreader-releases");
 }
 
 QString normalizeServerUrl(const QString& text) {

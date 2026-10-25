@@ -47,7 +47,7 @@ struct ReleaseAsset {
 enum class UpdatePlatform { Linux, MacOS };
 UpdatePlatform currentUpdatePlatform();
 
-// GET /api/v1/repos/stevebj/zreader/releases/latest (Gitea), the parts we use.
+// GET /api/v1/repos/stevebj/zreader-releases/releases/latest (Gitea), the parts we use.
 struct ReleaseInfo {
   QString tag;      // "v0.2.0"
   SemVer version;   // parsed tag
@@ -76,12 +76,12 @@ struct ReleaseInfo {
 
 // The home Gitea on the LAN. Settable in Preferences > Updates (the app never contacts anything else).
 QString defaultUpdateServer();
-// "stevebj/zreader": the repository whose releases are checked.
+// "stevebj/zreader-releases": the repository whose releases are checked.
 QString updateRepository();
 // Trims, adds http:// when no scheme is given, drops a trailing '/', and accepts only http(s) URLs with a host, no
 // user info, query or fragment. Empty when the text is not usable.
 QString normalizeServerUrl(const QString& text);
-// <server>/api/v1/repos/stevebj/zreader/releases/latest
+// <server>/api/v1/repos/stevebj/zreader-releases/releases/latest
 QUrl latestReleaseApiUrl(const QString& server);
 // Same scheme, host and port (default ports resolved).
 bool sameOrigin(const QUrl& a, const QUrl& b);
@@ -89,7 +89,7 @@ bool sameOrigin(const QUrl& a, const QUrl& b);
 // (RFC 1918 / link-local / unique-local) address or a single-label or .local/.lan/.home.arpa host name: never in the
 // clear across the internet.
 bool tokenMayBeSentTo(const QUrl& url);
-// The release page we may open in a browser: on the update server, under /stevebj/zreader/releases/ (the URL comes
+// The release page we may open in a browser: on the update server, under /stevebj/zreader-releases/releases/ (the URL comes
 // from the API response, so nothing else is opened).
 bool isTrustedReleasePageUrl(const QString& url, const QString& server);
 

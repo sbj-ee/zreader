@@ -7,7 +7,7 @@ repository, in the app, on dragon or on any build machine).
 
 ## What a release must contain
 
-A Gitea release on `stevebj/zreader`, tag `v<version>` (for example `v0.2.1`), not a draft, with these assets:
+A Gitea release on `stevebj/zreader-releases`, tag `v<version>` (for example `v0.2.1`), not a draft, with these assets:
 
 | asset | what |
 |---|---|

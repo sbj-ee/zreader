@@ -4,8 +4,8 @@
   "target_commitish": "main",
   "name": "zreader 0.2.0",
   "body": "### Added\n- **Update from the app.** Help > Check for Updates.\n\nSee the [release page](https://example.org/notes).",
-  "url": "@BASE@/api/v1/repos/stevebj/zreader/releases/9",
-  "html_url": "@BASE@/stevebj/zreader/releases/tag/v0.2.0",
+  "url": "@BASE@/api/v1/repos/stevebj/zreader-releases/releases/9",
+  "html_url": "@BASE@/stevebj/zreader-releases/releases/tag/v0.2.0",
   "tarball_url": "",
   "zipball_url": "",
   "upload_url": "",
@@ -21,7 +21,7 @@
       "download_count": 0,
       "created_at": "2026-10-18T12:00:00Z",
       "uuid": "00000000-0000-0000-0000-000000000001",
-      "browser_download_url": "@BASE@/stevebj/zreader/releases/download/v0.2.0/SHA256SUMS"
+      "browser_download_url": "@BASE@/stevebj/zreader-releases/releases/download/v0.2.0/SHA256SUMS"
     },
     {
       "id": 2,
@@ -30,7 +30,7 @@
       "download_count": 0,
       "created_at": "2026-10-18T12:00:00Z",
       "uuid": "00000000-0000-0000-0000-000000000002",
-      "browser_download_url": "@BASE@/stevebj/zreader/releases/download/v0.2.0/SHA256SUMS.minisig"
+      "browser_download_url": "@BASE@/stevebj/zreader-releases/releases/download/v0.2.0/SHA256SUMS.minisig"
     },
     {
       "id": 3,
@@ -39,7 +39,7 @@
       "download_count": 0,
       "created_at": "2026-10-18T12:00:00Z",
       "uuid": "00000000-0000-0000-0000-000000000003",
-      "browser_download_url": "@BASE@/stevebj/zreader/releases/download/v0.2.0/zreader_0.2.0_amd64.deb"
+      "browser_download_url": "@BASE@/stevebj/zreader-releases/releases/download/v0.2.0/zreader_0.2.0_amd64.deb"
     },
     {
       "id": 4,
@@ -48,7 +48,7 @@
       "download_count": 0,
       "created_at": "2026-10-18T12:00:00Z",
       "uuid": "00000000-0000-0000-0000-000000000004",
-      "browser_download_url": "@BASE@/stevebj/zreader/releases/download/v0.2.0/zreader-0.2.0-macos-arm64.dmg"
+      "browser_download_url": "@BASE@/stevebj/zreader-releases/releases/download/v0.2.0/zreader-0.2.0-macos-arm64.dmg"
     }
   ]
 }
