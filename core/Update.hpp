@@ -115,7 +115,9 @@ ChecksumResult verifyChecksum(const QString& filePath, const QByteArray& sha256s
 // release key: the base64 public key line, compiled in (core/UpdateSigningKey.cpp). Empty: this build can't verify
 // updates and refuses to install them. The key is not secret; the secret key never touches this repository or the app.
 QString updateSigningPublicKey();
-void setUpdateSigningPublicKeyForTests(const QString& base64);  // empty: back to the built-in key
+QString builtInUpdateSigningPublicKey();                          // the key compiled into this build
+void setUpdateSigningPublicKeyForTests(const QString& base64);  // tests: use this key (empty: act as a build with no key)
+void resetUpdateSigningPublicKeyForTests();                       // tests: back to the built-in key
 
 // Whether a release can be installed from the app, and if not, why (shown in the dialog and the message box).
 struct Installability {

@@ -6,6 +6,19 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
 before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
 
+## 0.3.1 - 2026-10-25
+
+### Added
+- **Release signing key built in.** `core/UpdateSigningKey.cpp` now carries the zreader release public key (minisign key ID
+  `E6FF6C6C95786F70`), so in-app updates can verify a release's `SHA256SUMS.minisig` and install it. Builds before 0.3.1
+  have no key and can't install updates; install 0.3.1 by hand once, and later releases update in place.
+  Preferences ▸ Updates shows "Release signing key built in: E6FF6C6C95786F70".
+
+### Tests
+- `tst_update`: the built-in key parses and has the expected key ID; a build with no key still refuses to install
+  (tests now force that state with `setUpdateSigningPublicKeyForTests(QString())` and restore the built-in key with
+  `resetUpdateSigningPublicKeyForTests()`).
+
 ## 0.3.0 - 2026-10-18
 
 ### Changed

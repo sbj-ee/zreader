@@ -1,3 +1,11 @@
+zreader (0.3.1) unstable; urgency=medium
+
+  * Build in the release signing public key (minisign key ID
+    E6FF6C6C95786F70) so in-app updates can verify and install signed
+    releases.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sun, 25 Oct 2026 10:50:00 -0500
+
 zreader (0.3.0) unstable; urgency=medium
 
   * Shelf view: books stand at least twice as tall (spines up to 256 px in a
