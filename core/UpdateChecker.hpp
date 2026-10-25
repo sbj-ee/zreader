@@ -14,7 +14,7 @@ class QNetworkAccessManager;
 namespace zreader {
 
 // Asks the update server (Gitea) for the latest release:
-//   GET <server>/api/v1/repos/stevebj/zreader/releases/latest
+//   GET <server>/api/v1/repos/stevebj/zreader-releases/releases/latest
 // zreader's repository is private, so the server answers 404 to an anonymous request; an optional read-only access
 // token (Preferences > Updates) is sent as "Authorization: token ...", only to that server (tokenMayBeSentTo). One
 // request per check(); finished() always fires exactly once per check, and a server that is off or off-network just

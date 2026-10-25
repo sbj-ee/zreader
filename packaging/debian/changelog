@@ -1,3 +1,10 @@
+zreader (0.3.2) unstable; urgency=medium
+
+  * Check for updates in the public stevebj/zreader-releases repository
+    on the home Gitea (no access token needed).
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sun, 25 Oct 2026 11:30:00 -0500
+
 zreader (0.3.1) unstable; urgency=medium
 
   * Build in the release signing public key (minisign key ID

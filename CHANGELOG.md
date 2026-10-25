@@ -6,6 +6,18 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
 before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
 
+## 0.3.2 - 2026-10-25
+
+### Changed
+- **Updates come from the public `stevebj/zreader-releases` repository** on the home Gitea (same default server,
+  `http://192.168.8.77:3000`). Its releases can be read without a login, so no access token is needed; a token set in
+  Preferences ▸ Updates is still sent (same server only) if present. Release pages are trusted only under
+  `/stevebj/zreader-releases/releases/`. The About box links to the new repository.
+
+### Tests
+- `tst_update`: the update repository and the default `releases/latest` URL; a release page on the old private
+  `stevebj/zreader` is not trusted. Test fixtures and the mock Gitea use the new path.
+
 ## 0.3.1 - 2026-10-25
 
 ### Added
