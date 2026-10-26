@@ -159,6 +159,39 @@ const QList<Migration>& libraryMigrations() {
       {4, {
               QStringLiteral("ALTER TABLE books ADD COLUMN word_count INTEGER NOT NULL DEFAULT 0"),
           }},
+      // Version 5: PDF books and linked formats. A book (one row in books, one item on the shelf) can have an ePub,
+      // a PDF or both; book_formats holds one row per file (backfilled with every existing ePub). books.file_path /
+      // content_hash / format stay the primary file: the ePub when the book has one (so every ePub path is
+      // unchanged), else the PDF. A PDF's reading position (page, place on the page, zoom, fit) lives in pdf_state,
+      // beside the ePub's reading_state, so a linked book keeps both. PDF bookmarks reuse bookmarks with
+      // spine_href "pdf:page:<n>"; PDF page text goes into book_text_fts under scope "p<id>" (ePub text is "b<id>").
+      {5, {
+              QStringLiteral("ALTER TABLE books ADD COLUMN format TEXT NOT NULL DEFAULT 'epub'"),
+              QStringLiteral("ALTER TABLE books ADD COLUMN page_count INTEGER NOT NULL DEFAULT 0"),
+              QStringLiteral(
+                  "CREATE TABLE book_formats ("
+                  " book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,"
+                  " format TEXT NOT NULL,"
+                  " file_path TEXT NOT NULL,"
+                  " content_hash TEXT NOT NULL UNIQUE,"
+                  " size INTEGER NOT NULL DEFAULT 0,"
+                  " page_count INTEGER NOT NULL DEFAULT 0,"
+                  " added_at INTEGER NOT NULL,"
+                  " PRIMARY KEY (book_id, format))"),
+              QStringLiteral(
+                  "INSERT INTO book_formats (book_id, format, file_path, content_hash, size, page_count, added_at)"
+                  " SELECT id, 'epub', file_path, content_hash, size, 0, added_at FROM books"),
+              QStringLiteral(
+                  "CREATE TABLE pdf_state ("
+                  " book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,"
+                  " page INTEGER NOT NULL DEFAULT 0,"
+                  " page_y REAL NOT NULL DEFAULT 0,"
+                  " zoom REAL NOT NULL DEFAULT 1,"
+                  " fit TEXT NOT NULL DEFAULT 'width',"
+                  " progress REAL NOT NULL DEFAULT 0,"
+                  " finished INTEGER NOT NULL DEFAULT 0,"
+                  " updated_at INTEGER NOT NULL DEFAULT 0)"),
+          }},
   };
   return migrations;
 }

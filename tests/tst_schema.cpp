@@ -251,6 +251,60 @@ class TstSchema : public QObject {
     QVERIFY(q2.exec(QStringLiteral("SELECT word_count FROM books")));
   }
 
+  void upgradeFromV4AddsFormatsAndPdfStateKeepingEverything() {
+    Conn c(dir_.filePath(QStringLiteral("v4.db")), QStringLiteral("v4"));
+    QVERIFY(c.db().open());
+    const QList<Migration> all = libraryMigrations();
+    QVERIFY(all.size() >= 5);
+    QString err;
+    QVERIFY2(migrateSchema(c.db(), all.mid(0, 4), &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), 4);
+    QSqlQuery q(c.db());
+    QVERIFY(!tableExists(c.db(), QStringLiteral("book_formats")));
+    for (int i = 1; i <= 3; ++i) {
+      QVERIFY2(q.exec(QStringLiteral(
+                   "INSERT INTO books (id, uuid, content_hash, file_path, title, sort_title, added_at, size, word_count) "
+                   "VALUES (%1, 'u-%1', 'h-%1', '/b/%1.epub', 'T%1', 't%1', %2, %3, 77)").arg(i).arg(i * 1000).arg(i * 11)),
+               qPrintable(q.lastError().text()));
+    }
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO reading_state (book_id, spine_href, char_offset, progress, finished, "
+                                  "updated_at) VALUES (2, 'c.xhtml', 5, 0.5, 0, 1)")));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO bookmarks (book_id, spine_href, char_offset, snippet, label, created_at) "
+                                  "VALUES (3, 'd.xhtml', 9, 's', 'l', 2)")));
+    QVERIFY2(migrateSchema(c.db(), all, &err), qPrintable(err));
+    QCOMPARE(currentSchemaVersion(c.db()), latestSchemaVersion());
+    QVERIFY(latestSchemaVersion() >= 5);
+    // every existing book is an ePub with one file row, same path/hash/size
+    QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM books WHERE format = 'epub' AND page_count = 0")));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 3);
+    QVERIFY(q.exec(QStringLiteral("SELECT b.id FROM books b JOIN book_formats f ON f.book_id = b.id "
+                                  "WHERE f.format = 'epub' AND f.file_path = b.file_path AND f.content_hash = "
+                                  "b.content_hash AND f.size = b.size AND f.added_at = b.added_at ORDER BY b.id")));
+    QList<int> ids;
+    while (q.next()) {
+      ids << q.value(0).toInt();
+    }
+    QCOMPARE(ids, (QList<int>{1, 2, 3}));
+    QVERIFY(q.exec(QStringLiteral("SELECT word_count FROM books WHERE id = 1")) && q.next());
+    QCOMPARE(q.value(0).toInt(), 77);
+    QVERIFY(q.exec(QStringLiteral("SELECT char_offset FROM reading_state WHERE book_id = 2")) && q.next());
+    QCOMPARE(q.value(0).toInt(), 5);
+    QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM bookmarks")) && q.next());
+    QCOMPARE(q.value(0).toInt(), 1);
+    QVERIFY(tableExists(c.db(), QStringLiteral("pdf_state")));
+    // a hash is one file only, across books
+    QVERIFY(!q.exec(QStringLiteral("INSERT INTO book_formats (book_id, format, file_path, content_hash, added_at) "
+                                   "VALUES (1, 'pdf', '/b/x.pdf', 'h-2', 0)")));
+    // deleting a book drops its file rows and PDF state
+    QVERIFY(q.exec(QStringLiteral("PRAGMA foreign_keys = ON")));
+    QVERIFY(q.exec(QStringLiteral("INSERT INTO pdf_state (book_id, page) VALUES (1, 3)")));
+    QVERIFY(q.exec(QStringLiteral("DELETE FROM books WHERE id = 1")));
+    QVERIFY(q.exec(QStringLiteral("SELECT (SELECT COUNT(*) FROM book_formats WHERE book_id = 1) + "
+                                  "(SELECT COUNT(*) FROM pdf_state WHERE book_id = 1)")) && q.next());
+    QCOMPARE(q.value(0).toInt(), 0);
+  }
+
   void migrationVersionsAreContiguous() {
     int expect = 1;
     for (const Migration& m : libraryMigrations()) {

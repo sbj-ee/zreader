@@ -5,6 +5,7 @@
 #include <QList>
 #include <QSqlDatabase>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 #include <optional>
@@ -42,7 +43,38 @@ struct BookRecord {
   bool edited = false;                 // metadata or cover differs from the ePub's own (see resetMetadata)
   bool coverCustom = false;            // the cover was chosen by the user
   qint64 wordCount = 0;                // words in the book (0 = not measured yet); sets a spine's thickness
+  QString format = QStringLiteral("epub");  // the primary file's format: "epub" when the book has one, else "pdf"
+  int pageCount = 0;                   // pages of the PDF, when the book has one
+  QStringList formats;                 // every format the book has ("epub", "pdf"), ePub first
+  bool hasFormat(const QString& f) const { return formats.contains(f); }
 };
+
+// One file of a book (schema 5): a book has at most one per format.
+struct BookFile {
+  qint64 bookId = 0;
+  QString format;  // "epub" or "pdf"
+  QString filePath;
+  QString contentHash;
+  qint64 size = 0;
+  int pageCount = 0;
+  qint64 addedAt = 0;
+};
+
+// Where a PDF was left (schema 5, pdf_state).
+struct PdfState {
+  qint64 bookId = 0;
+  int page = 0;          // 0-based
+  double pageY = 0.0;    // 0..1 down the page at the top of the view
+  double zoom = 1.0;     // only used with fit "custom"
+  QString fit = QStringLiteral("width");  // "width", "page" or "custom"
+  double progress = 0.0;
+  bool finished = false;
+  qint64 updatedAt = 0;
+};
+
+// The spine_href of a PDF bookmark / search hit on a 0-based page, and back (-1 when it is not one).
+QString pdfPageHref(int page);
+int pdfPageFromHref(const QString& href);
 
 // The metadata a user can edit. Stored in the library database only; the ePub copy is never modified.
 struct BookMetadata {
@@ -180,6 +212,7 @@ struct ImportResult {
   Status status = Status::Failed;
   qint64 bookId = 0;  // the new book, or the existing one for a duplicate
   QString error;
+  bool linked = false;  // the file became the other format of an existing book (bookId)
   bool ok() const { return status != Status::Failed; }
 };
 
@@ -223,7 +256,24 @@ class Library {
   // Copies the ePub into booksDir (read-only on the source), dedupes by sha256,
   // fills metadata (OPF, then the file name), stores a scaled cover or a
   // generated tile, and indexes title/author and chapter text.
-  ImportResult importBook(const QString& path, std::optional<qint64> sourceId = std::nullopt);
+  // Imports an ePub or a PDF (told apart by content, not by name). A PDF or ePub whose title and author match a
+  // book that lacks that format is linked to it (one book, two formats) unless linkMatching is false.
+  ImportResult importBook(const QString& path, std::optional<qint64> sourceId = std::nullopt,
+                          bool linkMatching = true);
+  // The files of a book (ePub first), and one of them.
+  QList<BookFile> bookFiles(qint64 bookId) const;
+  std::optional<BookFile> bookFile(qint64 bookId, const QString& format) const;
+  // Makes `other` a format of `keep`: its files move to `keep` and the `other` row goes (its tags and shelves are
+  // added to keep's). Fails if both have the same format. Reading positions of the moved format are kept.
+  bool linkBooks(qint64 keep, qint64 other);
+  // The book an import of `format` with this title/author would be linked to, if any.
+  std::optional<qint64> linkTargetFor(const QString& title, const QString& author, const QString& format) const;
+  bool savePdfState(const PdfState& state);  // also stamps last_opened_at
+  std::optional<PdfState> pdfState(qint64 bookId) const;
+  // Hits in a book's PDF text, in page order (spineIndex = 0-based page, spineHref = pdfPageHref(page)).
+  QList<TextHit> searchInPdf(qint64 bookId, const QString& query, int limit = 500) const;
+  // The PDF bookmarks of a book (bookmarks() lists only the ePub ones).
+  QList<Bookmark> pdfBookmarks(qint64 bookId) const;
   // Removes a book and its state/bookmarks/index entries; optionally its managed file.
   bool removeBook(qint64 id, bool deleteFile = true);
   // Re-checks every managed file and updates the missing flag. Returns how many are missing.
@@ -348,6 +398,9 @@ class Library {
   bool ensureOriginal(qint64 bookId);
   void refreshEditedFlag(qint64 bookId);
   void unindexBook(qint64 bookId);
+  ImportResult importPdfFile(QString* tmpPath, const QString& srcPath, const QString& hex, qint64 total,
+                             std::optional<qint64> sourceId, bool linkMatching);
+  bool attachFormat(qint64 bookId, const BookFile& file, bool makePrimary);
 
   Options options_;
   QString connectionName_;

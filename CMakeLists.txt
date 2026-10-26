@@ -30,7 +30,7 @@ option(ZREADER_BUILD_APP "Build the GUI app when Qt6 WebEngineWidgets is availab
 
 # Core needs no WebEngine/Widgets: Core, Gui (QImage/QPainter for generated
 # covers), Sql (SQLite library DB) and libzip (ePub archives).
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Sql Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Sql Network Pdf)
 
 # libzip: prefer pkg-config (Debian, Homebrew), fall back to its CMake package.
 find_package(PkgConfig QUIET)

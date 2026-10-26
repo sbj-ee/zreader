@@ -3,9 +3,12 @@
 #include "CoverImage.hpp"
 #include "EpubBook.hpp"
 #include "HtmlText.hpp"
+#include "PdfBook.hpp"
 #include "Schema.hpp"
 
+#include <QBuffer>
 #include <QCryptographicHash>
+#include <QImage>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -19,6 +22,8 @@
 #include <QUuid>
 #include <QVariant>
 
+#include <algorithm>
+
 namespace zreader {
 
 namespace {
@@ -26,7 +31,8 @@ namespace {
 const char kBookCols[] =
     "b.id, b.uuid, b.content_hash, b.file_path, b.title, b.sort_title, b.author, b.sort_author, "
     "b.language, b.publisher, b.description, b.identifier, b.cover_generated, b.size, b.added_at, "
-    "b.last_opened_at, b.source_id, b.missing, b.series, b.sort_series, b.series_index, b.edited, b.cover_custom, b.word_count";
+    "b.last_opened_at, b.source_id, b.missing, b.series, b.sort_series, b.series_index, b.edited, b.cover_custom, b.word_count, b.format, b.page_count, "
+    "(SELECT group_concat(f.format) FROM book_formats f WHERE f.book_id = b.id)";
 
 BookRecord rowToBook(const QSqlQuery& q) {
   BookRecord b;
@@ -64,6 +70,13 @@ BookRecord rowToBook(const QSqlQuery& q) {
   b.edited = q.value(i++).toInt() != 0;
   b.coverCustom = q.value(i++).toInt() != 0;
   b.wordCount = q.value(i++).toLongLong();
+  b.format = q.value(i++).toString();
+  b.pageCount = q.value(i++).toInt();
+  b.formats = q.value(i++).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+  if (b.formats.isEmpty()) {
+    b.formats = {b.format};
+  }
+  std::sort(b.formats.begin(), b.formats.end());  // "epub" before "pdf"
   return b;
 }
 
@@ -160,6 +173,56 @@ bool insertChunkRows(QSqlDatabase db, qint64 bookId, const QList<ChunkRow>& rows
   return true;
 }
 
+// The searchable text of a PDF, one row set per page (spine_href "pdf:page:<n>", spine_index = page).
+QList<ChunkRow> pdfChunkRows(const PdfBook& pdf, qint64* words = nullptr) {
+  QList<ChunkRow> rows;
+  if (words) {
+    *words = 0;
+  }
+  for (int p = 0; p < pdf.pageCount(); ++p) {
+    const QString text = pdf.pageText(p);
+    if (text.trimmed().isEmpty()) {
+      continue;
+    }
+    if (words) {
+      *words += countWords(text);
+    }
+    for (const TextChunk& c : chunkText(text)) {
+      rows.append({pdfPageHref(p), p, c});
+    }
+  }
+  return rows;
+}
+
+bool insertChunkRowsScoped(QSqlDatabase db, const QString& scope, const QList<ChunkRow>& rows, QString* error) {
+  QSqlQuery ins(db);
+  ins.prepare(QStringLiteral(
+      "INSERT INTO book_text_fts (body, scope, spine_href, spine_index, char_offset) VALUES (?,?,?,?,?)"));
+  for (const ChunkRow& r : rows) {
+    ins.addBindValue(r.chunk.text);
+    ins.addBindValue(scope);
+    ins.addBindValue(r.href);
+    ins.addBindValue(r.index);
+    ins.addBindValue(r.chunk.offset);
+    if (!ins.exec()) {
+      if (error) {
+        *error = ins.lastError().text();
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+void deleteScope(QSqlDatabase db, const QString& scope) {
+  QSqlQuery t(db);
+  t.prepare(QStringLiteral(
+      "DELETE FROM book_text_fts WHERE rowid IN "
+      "(SELECT rowid FROM book_text_fts WHERE book_text_fts MATCH ?)"));
+  t.addBindValue(QStringLiteral("scope : \"%1\"").arg(scope));
+  t.exec();
+}
+
 QString foldKey(const QString& s) {
   const QString decomposed = s.normalized(QString::NormalizationForm_KD);
   QString out;
@@ -202,6 +265,18 @@ QVariant txt(const QString& s) {
 int g_connectionCounter = 0;
 
 }  // namespace
+
+QString pdfPageHref(int page) { return QStringLiteral("pdf:page:%1").arg(page); }
+
+int pdfPageFromHref(const QString& href) {
+  static const QLatin1String prefix("pdf:page:");
+  if (!href.startsWith(prefix)) {
+    return -1;
+  }
+  bool ok = false;
+  const int p = href.mid(prefix.size()).toInt(&ok);
+  return ok && p >= 0 ? p : -1;
+}
 
 // ---------------------------------------------------------------- paths / setup
 
@@ -360,9 +435,10 @@ void Library::unindexBook(qint64 bookId) {
       "(SELECT rowid FROM book_text_fts WHERE book_text_fts MATCH ?)"));
   t.addBindValue(QStringLiteral("scope : \"b%1\"").arg(bookId));
   t.exec();
+  deleteScope(db(), QStringLiteral("p%1").arg(bookId));
 }
 
-ImportResult Library::importBook(const QString& path, std::optional<qint64> sourceId) {
+ImportResult Library::importBook(const QString& path, std::optional<qint64> sourceId, bool linkMatching) {
   ImportResult res;
   auto failWith = [&](const QString& msg) {
     res.status = ImportResult::Status::Failed;
@@ -434,6 +510,11 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
     return res;  // tmp is removed by its destructor
   }
 
+  // 3. A PDF goes its own way (same copy-and-hash above, same duplicate check).
+  if (PdfBook::looksLikePdf(tmpCleanup.path)) {
+    return importPdfFile(&tmpCleanup.path, path, hex, total, sourceId, linkMatching);
+  }
+
   // 3. Parse the copy and gather everything for the database before touching it.
   QString parseError;
   auto epub = EpubBook::open(tmp.fileName(), &parseError);
@@ -455,6 +536,8 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   qint64 wordCount = 0;
   const QList<ChunkRow> rows = chunkRowsFor(*epub, &wordCount);
   epub.reset();  // release the zip handle before renaming the file
+  const std::optional<qint64> linkTo =
+      linkMatching ? linkTargetFor(title, author, QStringLiteral("epub")) : std::nullopt;
 
   // 4. Move the copy into place.
   const QString destName = hex.left(16) + QLatin1Char('-') + safeFileStem(srcInfo.completeBaseName()) +
@@ -473,6 +556,33 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   if (!tx.started()) {
     QFile::remove(dest);
     return failWith(QStringLiteral("cannot start transaction: %1").arg(db().lastError().text()));
+  }
+  if (linkTo) {
+    // The PDF of this book is already in the library: the ePub becomes its primary file (one shelf item).
+    BookFile f;
+    f.bookId = *linkTo;
+    f.format = QStringLiteral("epub");
+    f.filePath = dest;
+    f.contentHash = hex;
+    f.size = total;
+    f.addedAt = nowMs();
+    QString err;
+    if (!attachFormat(*linkTo, f, true) || !insertChunkRows(db(), *linkTo, rows, &err)) {
+      const QString why = err.isEmpty() ? lastError_ : err;
+      QFile::remove(dest);
+      return failWith(QStringLiteral("cannot link the ePub: %1").arg(why));
+    }
+    if (wordCount > 0) {
+      setWordCount(*linkTo, wordCount);
+    }
+    if (!tx.commit()) {
+      QFile::remove(dest);
+      return failWith(QStringLiteral("cannot link the ePub: %1").arg(db().lastError().text()));
+    }
+    res.status = ImportResult::Status::Imported;
+    res.bookId = *linkTo;
+    res.linked = true;
+    return res;
   }
   QSqlQuery q(db());
   q.prepare(QStringLiteral(
@@ -506,6 +616,21 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   }
   const qint64 bookId = q.lastInsertId().toLongLong();
   q.finish();
+  {
+    QSqlQuery f(db());
+    f.prepare(QStringLiteral("INSERT INTO book_formats (book_id, format, file_path, content_hash, size, page_count, "
+                             "added_at) VALUES (?, 'epub', ?, ?, ?, 0, ?)"));
+    f.addBindValue(bookId);
+    f.addBindValue(dest);
+    f.addBindValue(hex);
+    f.addBindValue(total);
+    f.addBindValue(nowMs());
+    if (!f.exec()) {
+      const QString why = f.lastError().text();
+      QFile::remove(dest);
+      return failWith(QStringLiteral("cannot add book: %1").arg(why));
+    }
+  }
 
   if (importProgress_) {
     importProgress_(ImportPhase::Indexing, title);
@@ -533,6 +658,12 @@ bool Library::removeBook(qint64 id, bool deleteFile) {
   if (!b) {
     return fail(QStringLiteral("no such book"));
   }
+  QStringList extraFiles;  // the other formats' files
+  for (const BookFile& f : bookFiles(id)) {
+    if (f.filePath != b->filePath) {
+      extraFiles.append(f.filePath);
+    }
+  }
   Tx tx(db());
   if (!tx.started()) {
     return fail(db().lastError().text());
@@ -555,6 +686,9 @@ bool Library::removeBook(qint64 id, bool deleteFile) {
   }
   if (deleteFile) {
     QFile::remove(b->filePath);
+    for (const QString& extra : std::as_const(extraFiles)) {
+      QFile::remove(extra);
+    }
   }
   return true;
 }
@@ -656,13 +790,23 @@ int Library::backfillWordCounts(int limit, const std::function<bool(int, int)>& 
     if (!QFileInfo::exists(t.path)) {
       continue;
     }
-    auto epub = EpubBook::open(t.path);
-    if (!epub) {
-      continue;
-    }
     qint64 words = 0;
-    for (int i = 0; i < epub->spine().size(); ++i) {
-      words += countWords(epub->chapterText(i));
+    if (PdfBook::looksLikePdf(t.path)) {
+      auto pdf = PdfBook::open(t.path);
+      if (!pdf) {
+        continue;
+      }
+      for (int p = 0; p < pdf->pageCount(); ++p) {
+        words += countWords(pdf->pageText(p));
+      }
+    } else {
+      auto epub = EpubBook::open(t.path);
+      if (!epub) {
+        continue;
+      }
+      for (int i = 0; i < epub->spine().size(); ++i) {
+        words += countWords(epub->chapterText(i));
+      }
     }
     if (setWordCount(t.id, std::max<qint64>(words, 1))) {  // 0 would mean "not measured"
       ++done;
@@ -683,11 +827,22 @@ int Library::rebuildSearchIndex(const IndexProgress& progress) {
       progress(done, int(books.size()), b.title);
     }
     QList<ChunkRow> rows;
+    QList<ChunkRow> pdfRows;
     qint64 words = 0;
     const bool haveFile = QFileInfo::exists(b.filePath);
-    if (haveFile) {
+    if (haveFile && b.format == QLatin1String("epub")) {
       if (auto epub = EpubBook::open(b.filePath)) {
         rows = chunkRowsFor(*epub, &words);
+      }
+    }
+    const std::optional<BookFile> pdfFile = bookFile(b.id, QStringLiteral("pdf"));
+    if (pdfFile && QFileInfo::exists(pdfFile->filePath)) {
+      if (auto pdf = PdfBook::open(pdfFile->filePath)) {
+        qint64 pdfWords = 0;
+        pdfRows = pdfChunkRows(*pdf, &pdfWords);
+        if (words == 0) {
+          words = pdfWords;
+        }
       }
     }
     Tx tx(db());
@@ -695,8 +850,11 @@ int Library::rebuildSearchIndex(const IndexProgress& progress) {
       fail(db().lastError().text());
       return -1;
     }
+    if (!pdfRows.isEmpty()) {
+      deleteScope(db(), QStringLiteral("p%1").arg(b.id));
+    }
     if (haveFile && !rows.isEmpty()) {
-      unindexBook(b.id);  // title/author and text
+      unindexBook(b.id);  // title/author and text (both formats; the PDF text is put back below)
     } else {
       QSqlQuery d(db());
       d.prepare(QStringLiteral("DELETE FROM books_fts WHERE rowid = ?"));
@@ -708,6 +866,10 @@ int Library::rebuildSearchIndex(const IndexProgress& progress) {
       if (!err.isEmpty()) {
         fail(err);
       }
+      return -1;
+    }
+    if (!pdfRows.isEmpty() && !insertChunkRowsScoped(db(), QStringLiteral("p%1").arg(b.id), pdfRows, &err)) {
+      fail(err);
       return -1;
     }
     if (words > 0) {
@@ -1201,7 +1363,9 @@ std::optional<BookRecord> Library::book(qint64 id) const {
 
 std::optional<BookRecord> Library::bookByHash(const QString& contentHash) const {
   QSqlQuery q(db());
-  q.prepare(QStringLiteral("SELECT %1 FROM books b WHERE b.content_hash = ?").arg(QLatin1String(kBookCols)));
+  q.prepare(QStringLiteral("SELECT %1 FROM books b WHERE b.content_hash = ? OR b.id IN "
+                           "(SELECT book_id FROM book_formats WHERE content_hash = ?)").arg(QLatin1String(kBookCols)));
+  q.addBindValue(contentHash);
   q.addBindValue(contentHash);
   if (q.exec() && q.next()) {
     return rowToBook(q);
@@ -1317,9 +1481,14 @@ QList<BookRecord> Library::listBooks(const ListOptions& o) const {
 QList<BookRecord> Library::continueReading(int limit) const {
   QList<BookRecord> out;
   QSqlQuery q(db());
-  q.prepare(QStringLiteral("SELECT %1 FROM books b JOIN reading_state rs ON rs.book_id = b.id "
-                           "WHERE rs.finished = 0 AND b.missing = 0 "
-                           "ORDER BY rs.updated_at DESC, b.id DESC LIMIT ?").arg(QLatin1String(kBookCols)));
+  // A book is "in progress" by its ePub position or its PDF position, whichever was saved last.
+  q.prepare(QStringLiteral("SELECT %1 FROM books b JOIN ("
+                           " SELECT book_id, MAX(updated_at) AS u FROM ("
+                           "  SELECT book_id, updated_at FROM reading_state WHERE finished = 0"
+                           "  UNION ALL SELECT book_id, updated_at FROM pdf_state WHERE finished = 0)"
+                           " GROUP BY book_id) rs ON rs.book_id = b.id "
+                           "WHERE b.missing = 0 "
+                           "ORDER BY rs.u DESC, b.id DESC LIMIT ?").arg(QLatin1String(kBookCols)));
   q.addBindValue(limit);
   if (!q.exec()) {
     fail(q.lastError().text());
@@ -1414,7 +1583,7 @@ QList<Bookmark> Library::bookmarks(qint64 bookId) const {
   QSqlQuery q(db());
   q.prepare(QStringLiteral(
       "SELECT id, book_id, spine_href, char_offset, snippet, label, created_at, note FROM bookmarks "
-      "WHERE book_id = ? ORDER BY created_at, id"));
+      "WHERE book_id = ? AND spine_href NOT LIKE 'pdf:%' ORDER BY created_at, id"));
   q.addBindValue(bookId);
   if (!q.exec()) {
     fail(q.lastError().text());
@@ -1981,6 +2150,451 @@ bool Library::recordWatchFile(qint64 folderId, const WatchFileRecord& r) {
   q.addBindValue(r.status);
   q.addBindValue(txt(r.error));
   return q.exec() || fail(q.lastError().text());
+}
+
+// ---------------------------------------------------------------- PDF books and linked formats (schema 5)
+
+QList<BookFile> Library::bookFiles(qint64 bookId) const {
+  QList<BookFile> out;
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT book_id, format, file_path, content_hash, size, page_count, added_at "
+                           "FROM book_formats WHERE book_id = ? ORDER BY format"));
+  q.addBindValue(bookId);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    BookFile f;
+    f.bookId = q.value(0).toLongLong();
+    f.format = q.value(1).toString();
+    f.filePath = q.value(2).toString();
+    f.contentHash = q.value(3).toString();
+    f.size = q.value(4).toLongLong();
+    f.pageCount = q.value(5).toInt();
+    f.addedAt = q.value(6).toLongLong();
+    out.append(f);
+  }
+  return out;
+}
+
+std::optional<BookFile> Library::bookFile(qint64 bookId, const QString& format) const {
+  for (const BookFile& f : bookFiles(bookId)) {
+    if (f.format == format) {
+      return f;
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<qint64> Library::linkTargetFor(const QString& title, const QString& author,
+                                             const QString& format) const {
+  const QString key = sortKeyForTitle(title);
+  if (key.size() < 3) {
+    return std::nullopt;  // "A", "1": too weak to link on
+  }
+  const QString authorKey = foldKey(author);
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT b.id, b.author FROM books b WHERE b.sort_title = ? AND NOT EXISTS "
+                           "(SELECT 1 FROM book_formats f WHERE f.book_id = b.id AND f.format = ?) ORDER BY b.id"));
+  q.addBindValue(key);
+  q.addBindValue(format);
+  if (!q.exec()) {
+    return std::nullopt;
+  }
+  while (q.next()) {
+    const QString other = foldKey(q.value(1).toString());
+    // Same author, or one side does not say (PDF metadata often has no author).
+    if (other.isEmpty() || authorKey.isEmpty() || other == authorKey) {
+      return q.value(0).toLongLong();
+    }
+  }
+  return std::nullopt;
+}
+
+bool Library::attachFormat(qint64 bookId, const BookFile& f, bool makePrimary) {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("INSERT INTO book_formats (book_id, format, file_path, content_hash, size, page_count, "
+                           "added_at) VALUES (?,?,?,?,?,?,?)"));
+  q.addBindValue(bookId);
+  q.addBindValue(f.format);
+  q.addBindValue(f.filePath);
+  q.addBindValue(f.contentHash);
+  q.addBindValue(f.size);
+  q.addBindValue(f.pageCount);
+  q.addBindValue(f.addedAt ? f.addedAt : nowMs());
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  if (f.format == QLatin1String("pdf")) {
+    QSqlQuery u(db());
+    u.prepare(QStringLiteral("UPDATE books SET page_count = ? WHERE id = ?"));
+    u.addBindValue(f.pageCount);
+    u.addBindValue(bookId);
+    u.exec();
+  }
+  if (makePrimary) {
+    QSqlQuery u(db());
+    u.prepare(QStringLiteral("UPDATE books SET file_path = ?, content_hash = ?, size = ?, format = ?, missing = 0 "
+                             "WHERE id = ?"));
+    u.addBindValue(f.filePath);
+    u.addBindValue(f.contentHash);
+    u.addBindValue(f.size);
+    u.addBindValue(f.format);
+    u.addBindValue(bookId);
+    if (!u.exec()) {
+      return fail(u.lastError().text());
+    }
+  }
+  return true;
+}
+
+ImportResult Library::importPdfFile(QString* tmpPath, const QString& srcPath, const QString& hex, qint64 total,
+                                    std::optional<qint64> sourceId, bool linkMatching) {
+  ImportResult res;
+  auto failWith = [&](const QString& msg) {
+    res.status = ImportResult::Status::Failed;
+    res.error = msg;
+    lastError_ = msg;
+    return res;
+  };
+  const QFileInfo srcInfo(srcPath);
+  QString parseError;
+  auto pdf = PdfBook::open(*tmpPath, &parseError);
+  if (!pdf) {
+    return failWith(QStringLiteral("cannot import %1: %2").arg(srcInfo.fileName(), parseError));
+  }
+  const PdfMetadata meta = pdf->metadata();
+  // PDF titles are often junk ("Microsoft Word - draft3.doc", "untitled"): fall back to the file name.
+  QString title = meta.title;
+  if (title.isEmpty() || title.startsWith(QLatin1String("Microsoft Word")) ||
+      title.compare(QLatin1String("untitled"), Qt::CaseInsensitive) == 0) {
+    title = titleFromFileName(srcPath);
+  }
+  const QString author = meta.author;
+  const int pages = pdf->pageCount();
+  QByteArray coverBytes;
+  {
+    const QImage cover = pdf->coverImage();
+    if (!cover.isNull()) {
+      QByteArray png;
+      QBuffer b(&png);
+      b.open(QIODevice::WriteOnly);
+      cover.save(&b, "PNG");
+      coverBytes = scaledCoverFromImageData(png);
+    }
+  }
+  bool coverGenerated = false;
+  if (coverBytes.isEmpty()) {
+    coverBytes = generatedCoverTile(title, author);
+    coverGenerated = true;
+  }
+  qint64 wordCount = 0;
+  const QList<ChunkRow> rows = pdfChunkRows(*pdf, &wordCount);
+  pdf.reset();
+  const std::optional<qint64> linkTo =
+      linkMatching ? linkTargetFor(title, author, QStringLiteral("pdf")) : std::nullopt;
+
+  const QString dest = QDir(options_.booksDir)
+                           .filePath(hex.left(16) + QLatin1Char('-') + safeFileStem(srcInfo.completeBaseName()) +
+                                     QStringLiteral(".pdf"));
+  if (QFile::exists(dest)) {
+    QFile::remove(dest);
+  }
+  if (!QFile::rename(*tmpPath, dest)) {
+    return failWith(QStringLiteral("cannot store %1").arg(dest));
+  }
+  tmpPath->clear();
+
+  Tx tx(db());
+  if (!tx.started()) {
+    QFile::remove(dest);
+    return failWith(QStringLiteral("cannot start transaction: %1").arg(db().lastError().text()));
+  }
+  BookFile f;
+  f.format = QStringLiteral("pdf");
+  f.filePath = dest;
+  f.contentHash = hex;
+  f.size = total;
+  f.pageCount = pages;
+  f.addedAt = nowMs();
+  qint64 bookId = 0;
+  if (linkTo) {
+    bookId = *linkTo;
+    f.bookId = bookId;
+    if (!attachFormat(bookId, f, false)) {
+      const QString why = lastError_;
+      QFile::remove(dest);
+      return failWith(QStringLiteral("cannot link the PDF: %1").arg(why));
+    }
+    res.linked = true;
+  } else {
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral(
+        "INSERT INTO books (uuid, content_hash, file_path, title, sort_title, author, sort_author, "
+        " description, cover_blob, cover_generated, size, added_at, source_id, missing, word_count, format, page_count)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,'pdf',?)"));
+    q.addBindValue(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    q.addBindValue(hex);
+    q.addBindValue(dest);
+    q.addBindValue(txt(title));
+    q.addBindValue(txt(sortKeyForTitle(title)));
+    q.addBindValue(txt(author));
+    q.addBindValue(txt(sortKeyForAuthor(author.section(QLatin1Char(','), 0, 0).trimmed())));
+    q.addBindValue(txt(meta.subject));
+    q.addBindValue(coverBytes);
+    q.addBindValue(coverGenerated ? 1 : 0);
+    q.addBindValue(total);
+    q.addBindValue(nowMs());
+    q.addBindValue(sourceId ? QVariant(*sourceId) : QVariant(QMetaType(QMetaType::LongLong)));
+    q.addBindValue(std::max<qint64>(wordCount, 1));
+    q.addBindValue(pages);
+    if (!q.exec()) {
+      const QString why = q.lastError().text();
+      QFile::remove(dest);
+      return failWith(QStringLiteral("cannot add book: %1").arg(why));
+    }
+    bookId = q.lastInsertId().toLongLong();
+    q.finish();
+    f.bookId = bookId;
+    QSqlQuery fq(db());
+    fq.prepare(QStringLiteral("INSERT INTO book_formats (book_id, format, file_path, content_hash, size, page_count, "
+                              "added_at) VALUES (?,?,?,?,?,?,?)"));
+    for (const QVariant& v : {QVariant(bookId), QVariant(f.format), QVariant(dest), QVariant(hex), QVariant(total),
+                              QVariant(pages), QVariant(f.addedAt)}) {
+      fq.addBindValue(v);
+    }
+    if (!fq.exec() || !indexBook(bookId, title, author, QString())) {
+      const QString why = fq.lastError().text().isEmpty() ? lastError_ : fq.lastError().text();
+      QFile::remove(dest);
+      return failWith(QStringLiteral("cannot add book: %1").arg(why));
+    }
+  }
+  if (importProgress_) {
+    importProgress_(ImportPhase::Indexing, title);
+  }
+  QString err;
+  if (!insertChunkRowsScoped(db(), QStringLiteral("p%1").arg(bookId), rows, &err) || !tx.commit()) {
+    QFile::remove(dest);
+    return failWith(QStringLiteral("cannot index book: %1").arg(err.isEmpty() ? db().lastError().text() : err));
+  }
+  res.status = ImportResult::Status::Imported;
+  res.bookId = bookId;
+  return res;
+}
+
+bool Library::linkBooks(qint64 keep, qint64 other) {
+  if (keep == other) {
+    return fail(QStringLiteral("cannot link a book to itself"));
+  }
+  const auto a = book(keep);
+  const auto b = book(other);
+  if (!a || !b) {
+    return fail(QStringLiteral("no such book"));
+  }
+  for (const QString& f : b->formats) {
+    if (a->hasFormat(f)) {
+      return fail(QStringLiteral("both books have a %1").arg(f.toUpper()));
+    }
+  }
+  const QList<BookFile> moving = bookFiles(other);
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  QSqlQuery q(db());
+  auto run = [&](const QString& sql) {
+    q.prepare(sql);
+    q.addBindValue(keep);
+    q.addBindValue(other);
+    return q.exec();
+  };
+  bool ok = run(QStringLiteral("UPDATE book_formats SET book_id = ? WHERE book_id = ?")) &&
+            run(QStringLiteral("UPDATE bookmarks SET book_id = ? WHERE book_id = ?")) &&
+            run(QStringLiteral("UPDATE annotations SET book_id = ? WHERE book_id = ?")) &&
+            run(QStringLiteral("INSERT OR IGNORE INTO book_collections (book_id, collection_id) "
+                               "SELECT ?, collection_id FROM book_collections WHERE book_id = ?"));
+  // Positions: the moved format's own state follows it, unless keep already has one.
+  if (ok && b->hasFormat(QStringLiteral("pdf"))) {
+    ok = run(QStringLiteral("INSERT OR IGNORE INTO pdf_state (book_id, page, page_y, zoom, fit, progress, finished, "
+                            "updated_at) SELECT ?, page, page_y, zoom, fit, progress, finished, updated_at "
+                            "FROM pdf_state WHERE book_id = ?"));
+  }
+  if (ok && b->hasFormat(QStringLiteral("epub"))) {
+    ok = run(QStringLiteral("INSERT OR IGNORE INTO reading_state (book_id, spine_href, char_offset, progress, "
+                            "finished, updated_at) SELECT ?, spine_href, char_offset, progress, finished, updated_at "
+                            "FROM reading_state WHERE book_id = ?"));
+  }
+  if (!ok) {
+    return fail(q.lastError().text());
+  }
+  // Text index rows: re-scope the other book's ePub ("b") / PDF ("p") text to keep.
+  for (const QString& prefix : {QStringLiteral("b"), QStringLiteral("p")}) {
+    QSqlQuery t(db());
+    t.prepare(QStringLiteral("UPDATE book_text_fts SET scope = ? WHERE rowid IN "
+                             "(SELECT rowid FROM book_text_fts WHERE book_text_fts MATCH ?)"));
+    t.addBindValue(prefix + QString::number(keep));
+    t.addBindValue(QStringLiteral("scope : \"%1%2\"").arg(prefix).arg(other));
+    if (!t.exec()) {
+      return fail(t.lastError().text());
+    }
+  }
+  for (const BookFile& f : moving) {
+    if (f.format == QLatin1String("pdf")) {
+      QSqlQuery u(db());
+      u.prepare(QStringLiteral("UPDATE books SET page_count = ? WHERE id = ?"));
+      u.addBindValue(f.pageCount);
+      u.addBindValue(keep);
+      u.exec();
+    } else if (f.format == QLatin1String("epub")) {
+      // The ePub becomes the primary file (see schema 5).
+      QSqlQuery u(db());
+      u.prepare(QStringLiteral("UPDATE books SET file_path = ?, content_hash = ?, size = ?, format = 'epub' "
+                               "WHERE id = ?"));
+      u.addBindValue(f.filePath);
+      u.addBindValue(QStringLiteral("linked:") + f.contentHash);  // books.content_hash is UNIQUE; freed below
+      u.addBindValue(f.size);
+      u.addBindValue(keep);
+      if (!u.exec()) {
+        return fail(u.lastError().text());
+      }
+    }
+  }
+  {
+    QSqlQuery d(db());
+    d.prepare(QStringLiteral("DELETE FROM books_fts WHERE rowid = ?"));
+    d.addBindValue(other);
+    d.exec();
+    QSqlQuery r(db());
+    r.prepare(QStringLiteral("DELETE FROM books WHERE id = ?"));
+    r.addBindValue(other);
+    if (!r.exec()) {
+      return fail(r.lastError().text());
+    }
+  }
+  for (const BookFile& f : moving) {
+    if (f.format == QLatin1String("epub")) {
+      QSqlQuery u(db());
+      u.prepare(QStringLiteral("UPDATE books SET content_hash = ? WHERE id = ?"));
+      u.addBindValue(f.contentHash);
+      u.addBindValue(keep);
+      if (!u.exec()) {
+        return fail(u.lastError().text());
+      }
+    }
+  }
+  return tx.commit() || fail(db().lastError().text());
+}
+
+bool Library::savePdfState(const PdfState& s) {
+  const qint64 now = nowMs();
+  Tx tx(db());
+  if (!tx.started()) {
+    return fail(db().lastError().text());
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "INSERT INTO pdf_state (book_id, page, page_y, zoom, fit, progress, finished, updated_at) "
+      "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET page = excluded.page, page_y = excluded.page_y, "
+      "zoom = excluded.zoom, fit = excluded.fit, progress = excluded.progress, finished = excluded.finished, "
+      "updated_at = excluded.updated_at"));
+  q.addBindValue(s.bookId);
+  q.addBindValue(std::max(0, s.page));
+  q.addBindValue(qBound(0.0, s.pageY, 1.0));
+  q.addBindValue(qBound(0.1, s.zoom, 8.0));
+  q.addBindValue(s.fit.isEmpty() ? QStringLiteral("width") : s.fit);
+  q.addBindValue(qBound(0.0, s.progress, 1.0));
+  q.addBindValue(s.finished ? 1 : 0);
+  q.addBindValue(now);
+  if (!q.exec()) {
+    return fail(q.lastError().text());
+  }
+  QSqlQuery u(db());
+  u.prepare(QStringLiteral("UPDATE books SET last_opened_at = ? WHERE id = ?"));
+  u.addBindValue(now);
+  u.addBindValue(s.bookId);
+  u.exec();
+  return tx.commit() || fail(db().lastError().text());
+}
+
+std::optional<PdfState> Library::pdfState(qint64 bookId) const {
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT book_id, page, page_y, zoom, fit, progress, finished, updated_at FROM pdf_state "
+                           "WHERE book_id = ?"));
+  q.addBindValue(bookId);
+  if (!q.exec() || !q.next()) {
+    return std::nullopt;
+  }
+  PdfState s;
+  s.bookId = q.value(0).toLongLong();
+  s.page = q.value(1).toInt();
+  s.pageY = q.value(2).toDouble();
+  s.zoom = q.value(3).toDouble();
+  s.fit = q.value(4).toString();
+  s.progress = q.value(5).toDouble();
+  s.finished = q.value(6).toInt() != 0;
+  s.updatedAt = q.value(7).toLongLong();
+  return s;
+}
+
+QList<TextHit> Library::searchInPdf(qint64 bookId, const QString& query, int limit) const {
+  QList<TextHit> out;
+  const QString terms = ftsQueryFromText(query);
+  if (terms.isEmpty()) {
+    return out;
+  }
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "SELECT spine_href, CAST(spine_index AS INTEGER) AS si, CAST(char_offset AS INTEGER) AS co, "
+      "snippet(book_text_fts, 0, ?, ?, '\u2026', 24) "
+      "FROM book_text_fts WHERE book_text_fts MATCH ? ORDER BY si, co LIMIT ?"));
+  q.addBindValue(QString(kHitStart));
+  q.addBindValue(QString(kHitEnd));
+  q.addBindValue(QStringLiteral("scope : \"p%1\" AND body : (%2)").arg(bookId).arg(terms));
+  q.addBindValue(limit);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    TextHit h;
+    h.bookId = bookId;
+    h.spineHref = q.value(0).toString();
+    h.spineIndex = q.value(1).toInt();
+    h.charOffset = q.value(2).toLongLong();
+    h.snippet = q.value(3).toString();
+    out.append(h);
+  }
+  return out;
+}
+
+QList<Bookmark> Library::pdfBookmarks(qint64 bookId) const {
+  QList<Bookmark> out;
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral(
+      "SELECT id, book_id, spine_href, char_offset, snippet, label, created_at, note FROM bookmarks "
+      "WHERE book_id = ? AND spine_href LIKE 'pdf:%' ORDER BY created_at, id"));
+  q.addBindValue(bookId);
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    Bookmark b;
+    b.id = q.value(0).toLongLong();
+    b.bookId = q.value(1).toLongLong();
+    b.spineHref = q.value(2).toString();
+    b.charOffset = q.value(3).toLongLong();
+    b.snippet = q.value(4).toString();
+    b.label = q.value(5).toString();
+    b.createdAt = q.value(6).toLongLong();
+    b.note = q.value(7).toString();
+    out.append(b);
+  }
+  std::sort(out.begin(), out.end(), [](const Bookmark& x, const Bookmark& y) {
+    return pdfPageFromHref(x.spineHref) < pdfPageFromHref(y.spineHref);
+  });
+  return out;
 }
 
 }  // namespace zreader

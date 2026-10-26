@@ -24,6 +24,8 @@ zreader_add_test(tst_schema)
 zreader_add_test(tst_cover)
 zreader_add_test(tst_cover_gui)
 zreader_add_test(tst_library)
+# PDF books (0.4.0): PdfBook over QtPdf, PDF import, linked ePub+PDF books, PDF positions and search.
+zreader_add_test(tst_pdf)
 zreader_add_test(tst_annotations)
 zreader_add_test(tst_watch)
 zreader_add_test(tst_epub_resources)

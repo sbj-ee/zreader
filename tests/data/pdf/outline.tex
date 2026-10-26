@@ -1,0 +1,21 @@
+% Source of outline.pdf (tests): 3 pages, a 2-level outline, metadata, real text.
+% Rebuild: pdflatex outline.tex (twice), keep only outline.pdf and this file.
+\documentclass{article}
+\usepackage[a5paper,margin=2cm]{geometry}
+\usepackage[pdftitle={Fixture Calculus},pdfauthor={Ada Fixture},bookmarks=true,bookmarksopen=true]{hyperref}
+\pdfinfoomitdate=1 \pdftrailerid{} \pdfsuppressptexinfo=-1
+\begin{document}
+\section{Limits}
+The derivative is the limit of the slope. Searchword alpha appears on page one.
+\[ f'(x) = \lim_{\Delta x \to 0} \frac{f(x+\Delta x) - f(x)}{\Delta x} \]
+\subsection{One-sided limits}
+Left and right limits.
+\newpage
+\section{Integrals}
+The area under the curve. Searchword beta appears on page two.
+\[ \int_0^1 x^2\,dx = \frac{1}{3} \]
+\newpage
+\section{Series}
+Searchword alpha appears again on page three. See section \ref{sec:end}.
+\label{sec:end}
+\end{document}
