@@ -10,6 +10,7 @@
 #include "AnnotationsDialog.hpp"
 #include "ReaderTheme.hpp"
 #include "ReaderWidget.hpp"
+#include "PdfReaderWidget.hpp"
 #include "Version.hpp"
 #include "WatchFoldersDialog.hpp"
 
@@ -75,6 +76,8 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   reader_ = new ReaderWidget(&library_, stack_);
   stack_->addWidget(libraryWidget_);
   stack_->addWidget(reader_);
+  pdfReader_ = new PdfReaderWidget(&library_, stack_);
+  stack_->addWidget(pdfReader_);
   setCentralWidget(stack_);
 
   buildMenus();
@@ -105,6 +108,14 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   });
 
   connect(reader_, &ReaderWidget::backRequested, this, &MainWindow::showLibrary);
+  connect(pdfReader_, &PdfReaderWidget::backRequested, this, &MainWindow::showLibrary);
+  connect(pdfReader_, &PdfReaderWidget::allAnnotationsRequested, this, &MainWindow::showAnnotations);
+  connect(pdfReader_, &PdfReaderWidget::statusMessage, this, [this](const QString& m) { showMessage(m); });
+  connect(pdfReader_, &PdfReaderWidget::positionChanged, this, [this] {
+    if (pdfReaderShown()) {
+      progressLabel_->setText(pdfReader_->positionText());
+    }
+  });
   connect(reader_, &ReaderWidget::allAnnotationsRequested, this, &MainWindow::showAnnotations);
   connect(reader_, &ReaderWidget::loadingChanged, this,
           [this](bool on, const QString& msg) { setBusy(QStringLiteral("reader"), on, msg); });
@@ -163,6 +174,7 @@ MainWindow::~MainWindow() {
 }
 
 bool MainWindow::readerShown() const { return stack_ && stack_->currentWidget() == reader_; }
+bool MainWindow::pdfReaderShown() const { return stack_ && stack_->currentWidget() == pdfReader_; }
 
 QMenu* MainWindow::menu(const QString& objectName) const {
   return menuBar()->findChild<QMenu*>(objectName);
@@ -180,13 +192,13 @@ void MainWindow::buildMenus() {
 
   // ---- File ----
   QMenu* file = addMenu(tr("&File"), QStringLiteral("fileMenu"));
-  importAction_ = file->addAction(tr("Import &ePubs…"));
+  importAction_ = file->addAction(tr("Import &Books…"));
   importAction_->setShortcut(QKeySequence::Open);
-  importAction_->setStatusTip(tr("Copy ePub files into the library"));
+  importAction_->setStatusTip(tr("Copy ePub and PDF files into the library"));
   connect(importAction_, &QAction::triggered, this, &MainWindow::importDialog);
   importFolderAction_ = file->addAction(tr("Import &Folder…"));
   importFolderAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
-  importFolderAction_->setStatusTip(tr("Import every ePub in a folder, including sub-folders"));
+  importFolderAction_->setStatusTip(tr("Import every ePub and PDF in a folder, including sub-folders"));
   connect(importFolderAction_, &QAction::triggered, this, &MainWindow::importFolderDialog);
   file->addSeparator();
   addWatchAction_ = file->addAction(tr("Add &Watch Folder…"));
@@ -537,14 +549,20 @@ void MainWindow::updateCountLabel() {
 void MainWindow::updateWindowTitle() {
   if (readerShown() && reader_->hasBook()) {
     setWindowTitle(buildWindowTitle(reader_->bookTitle()));
+  } else if (pdfReaderShown() && pdfReader_->hasBook()) {
+    setWindowTitle(buildWindowTitle(pdfReader_->bookTitle()));
   } else {
     setWindowTitle(buildWindowTitle());
   }
 }
 
-void MainWindow::showPage(bool readerPage) {
-  stack_->setCurrentWidget(readerPage ? static_cast<QWidget*>(reader_) : libraryWidget_);
-  libraryToolbar_->setVisible(!readerPage);
+void MainWindow::showPage(bool readerPage) { showPageFor(readerPage, false); }
+
+void MainWindow::showPageFor(bool anyReader, bool pdf) {
+  const bool readerPage = anyReader && !pdf;  // the ePub reader's actions and toolbar
+  stack_->setCurrentWidget(pdf ? static_cast<QWidget*>(pdfReader_)
+                               : readerPage ? static_cast<QWidget*>(reader_) : libraryWidget_);
+  libraryToolbar_->setVisible(!anyReader);
   readerToolbar_->setVisible(readerPage);
   importAction_->setEnabled(true);
   gridAction_->setEnabled(!readerPage);
@@ -558,12 +576,22 @@ void MainWindow::showPage(bool readerPage) {
   for (QAction* a : std::as_const(readerActions_)) {
     a->setEnabled(readerPage);
   }
-  progressLabel_->setVisible(readerPage);
-  if (!readerPage) {
+  gridAction_->setEnabled(!anyReader);
+  listAction_->setEnabled(!anyReader);
+  shelfAction_->setEnabled(!anyReader);
+  shelfPropsAction_->setEnabled(!anyReader);
+  findLibraryAction_->setEnabled(!anyReader);
+  editMetadataAction_->setEnabled(!anyReader);
+  sortGroup_->setEnabled(!anyReader);
+  orderGroup_->setEnabled(!anyReader);
+  progressLabel_->setVisible(anyReader);
+  if (!anyReader) {
     progressLabel_->clear();
   }
   updateWindowTitle();
-  if (readerPage) {
+  if (pdf) {
+    pdfReader_->setFocus();
+  } else if (readerPage) {
     reader_->setFocus();
   } else {
     libraryWidget_->setFocus();
@@ -574,6 +602,57 @@ void MainWindow::openBook(qint64 bookId) {
   if (!libraryOpened_) {
     return;
   }
+  const std::optional<BookRecord> rec = library_.book(bookId);
+  if (!rec) {
+    return;
+  }
+  QString format = rec->hasFormat(QStringLiteral("epub")) ? QStringLiteral("epub") : QStringLiteral("pdf");
+  if (rec->hasFormat(QStringLiteral("epub")) && rec->hasFormat(QStringLiteral("pdf"))) {
+    // One book, two files: ask. Without dialogs, the format read most recently (else the ePub).
+    const std::optional<PdfState> pdfState = library_.pdfState(bookId);
+    const std::optional<ReadingState> epubState = library_.readingState(bookId);
+    const bool pdfLast = pdfState && (!epubState || pdfState->updatedAt > epubState->updatedAt);
+    format = pdfLast ? QStringLiteral("pdf") : QStringLiteral("epub");
+    if (dialogsEnabled()) {
+      QMessageBox box(QMessageBox::Question, tr("Open %1").arg(rec->title),
+                      tr("This book is in your library as an ePub and as a PDF. Which would you like to read?"),
+                      QMessageBox::Cancel, this);
+      QPushButton* epub = box.addButton(tr("ePub (reflowing text)"), QMessageBox::AcceptRole);
+      QPushButton* pdf = box.addButton(tr("PDF (original pages)"), QMessageBox::AcceptRole);
+      box.setDefaultButton(pdfLast ? pdf : epub);
+      box.exec();
+      if (box.clickedButton() == epub) {
+        format = QStringLiteral("epub");
+      } else if (box.clickedButton() == pdf) {
+        format = QStringLiteral("pdf");
+      } else {
+        return;
+      }
+    }
+  }
+  openBookAs(bookId, format);
+}
+
+void MainWindow::openBookAs(qint64 bookId, const QString& format) {
+  if (!libraryOpened_) {
+    return;
+  }
+  if (format == QLatin1String("pdf")) {
+    reader_->closeBook();
+    QString error;
+    pdfReader_->setThemeId(readerSettings_.themeId);
+    if (!pdfReader_->openBook(bookId, &error)) {
+      showMessage(error);
+      if (dialogsEnabled()) {
+        QMessageBox::warning(this, tr("Could not open the book"), error);
+      }
+      return;
+    }
+    showPageFor(true, true);
+    progressLabel_->setText(pdfReader_->positionText());
+    return;
+  }
+  pdfReader_->closeBook();
   showPage(true);
   connect(reader_, &ReaderWidget::bookOpened, this, [this](qint64, const QString&) { updateWindowTitle(); },
           Qt::SingleShotConnection);
@@ -582,6 +661,7 @@ void MainWindow::openBook(qint64 bookId) {
 
 void MainWindow::showLibrary() {
   reader_->closeBook();
+  pdfReader_->closeBook();
   showPage(false);
   libraryWidget_->reload();  // progress and the Continue Reading shelf may have changed
   updateCountLabel();
@@ -647,6 +727,7 @@ void MainWindow::applyReaderSettings(const ReaderSettings& settings) {
     a->setChecked(a->data().toString() == theme.id);
   }
   reader_->setSettings(s);
+  pdfReader_->setThemeId(theme.id);
   if (appearance_) {
     appearance_->setSettings(s);
   }
@@ -675,7 +756,7 @@ void MainWindow::syncPagedActions() {
     it.value()->setChecked(it.key() == readerSettings_.turnStyle);
     it.value()->setEnabled(readerSettings_.paged);
   }
-  progressLabel_->setText(reader_->positionText());
+  progressLabel_->setText(pdfReaderShown() ? pdfReader_->positionText() : reader_->positionText());
 }
 
 void MainWindow::applySort() {
@@ -743,8 +824,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 // ---- import ----
 
 void MainWindow::importDialog() {
-  const QStringList files = QFileDialog::getOpenFileNames(this, tr("Import ePubs"), QString(),
-                                                          tr("ePub books (*.epub);;All files (*)"));
+  const QStringList files = QFileDialog::getOpenFileNames(this, tr("Import Books"), QString(),
+                                                          tr("Books (*.epub *.pdf);;ePub books (*.epub);;PDF documents (*.pdf);;All files (*)"));
   importPaths(files);
 }
 
@@ -764,18 +845,19 @@ void MainWindow::importFiles(const QStringList& paths, bool openFirst) {
   for (const QString& p : paths) {
     const QFileInfo fi(p);
     if (fi.isDir()) {
-      QDirIterator it(p, {QStringLiteral("*.epub"), QStringLiteral("*.EPUB")}, QDir::Files, QDirIterator::Subdirectories);
+      QDirIterator it(p, {QStringLiteral("*.epub"), QStringLiteral("*.EPUB"), QStringLiteral("*.pdf"), QStringLiteral("*.PDF")}, QDir::Files, QDirIterator::Subdirectories);
       while (it.hasNext()) {
         files.append(it.next());
       }
-    } else if (fi.isFile() && fi.suffix().compare(QLatin1String("epub"), Qt::CaseInsensitive) == 0) {
+    } else if (fi.isFile() && (fi.suffix().compare(QLatin1String("epub"), Qt::CaseInsensitive) == 0 ||
+                                fi.suffix().compare(QLatin1String("pdf"), Qt::CaseInsensitive) == 0)) {
       files.append(fi.absoluteFilePath());
     }
   }
   files.removeDuplicates();
   if (files.isEmpty()) {
     if (!paths.isEmpty()) {
-      showMessage(tr("No .epub files to import."));
+      showMessage(tr("No .epub or .pdf files to import."));
     }
     return;
   }
@@ -1088,6 +1170,14 @@ void MainWindow::showAnnotations() {
   AnnotationsDialog dlg(&library_, readerThemeById(readerSettings_.themeId), this);
   connect(&dlg, &AnnotationsDialog::openRequested, this, [this, &dlg](qint64 bookId, const QString& href, qint64 offset) {
     dlg.accept();
+    if (href.startsWith(QLatin1String("pdf:"))) {
+      openBookAs(bookId, QStringLiteral("pdf"));
+      if (pdfReaderShown()) {
+        pdfReader_->view()->goToPage(pdfPageFromHref(href), double(offset) / 1000.0);
+      }
+      return;
+    }
+    pdfReader_->closeBook();
     showPage(true);
     connect(reader_, &ReaderWidget::bookOpened, this, [this](qint64, const QString&) { updateWindowTitle(); },
             Qt::SingleShotConnection);

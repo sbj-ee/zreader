@@ -125,6 +125,26 @@ void CoverDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
     painter->drawRect(QRect(track.left(), track.top(), int(track.width() * std::min(1.0, progress)), barH));
   }
 
+  // Format pill (0.4.0): "PDF", or "ePub + PDF" on a linked book, top-left on the cover.
+  const QStringList formats = index.data(BookListModel::FormatsRole).toStringList();
+  if (formats.contains(QStringLiteral("pdf"))) {
+    const QString label = formats.contains(QStringLiteral("epub")) ? tr("ePub + PDF") : tr("PDF");
+    QFont f = option.font;
+    f.setPixelSize(10);
+    f.setBold(true);
+    const QFontMetrics fm(f);
+    const QRect pill(coverRect.left() + 4, coverRect.top() + 4, fm.horizontalAdvance(label) + 10, fm.height() + 2);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(pal.color(QPalette::Highlight));
+    painter->drawRoundedRect(pill, 3, 3);
+    painter->setFont(f);
+    painter->setPen(pal.color(QPalette::HighlightedText));
+    painter->drawText(pill, Qt::AlignCenter, label);
+    painter->restore();
+  }
+
   if (index.data(BookListModel::MissingRole).toBool()) {
     painter->setPen(Qt::NoPen);
     painter->setBrush(QColor(0, 0, 0, 150));

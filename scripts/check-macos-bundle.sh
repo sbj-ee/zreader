@@ -115,6 +115,13 @@ else
   fi
 fi
 
+echo "== QtPdf (0.4.0: PDF books)"
+if [ -d "$app/Contents/Frameworks/QtPdf.framework" ]; then
+  echo "  QtPdf.framework present"
+else
+  echo "  MISSING: QtPdf.framework (macdeployqt should copy it; PDF books cannot open without it)"; rc=1
+fi
+
 echo "== Qt version consistency"
 ver() { otool -L "$1" 2>/dev/null | sed -n 2p | sed -n 's/.*current version \([0-9]*\.[0-9]*\).*/\1/p'; }
 fwdir="$app/Contents/Frameworks"

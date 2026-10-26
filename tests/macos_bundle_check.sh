@@ -49,6 +49,8 @@ build() {
   mk "$fw/QtWebEngineCore.framework/Versions/A/QtWebEngineCore" 6.11.2 "$ep/QtWebEngineCore.framework/Versions/A/QtWebEngineCore" \
     "$ep/QtWebChannel.framework/Versions/A/QtWebChannel" "$ep/QtCore.framework/Versions/A/QtCore"
   rpath "$fw/QtWebEngineCore.framework/Versions/A/QtWebEngineCore" '@loader_path/../../../'
+  mk "$fw/QtPdf.framework/Versions/A/QtPdf" 6.11.2 "$ep/QtPdf.framework/Versions/A/QtPdf" \
+    "$ep/QtCore.framework/Versions/A/QtCore"
   local h="$fw/QtWebEngineCore.framework/Versions/A/Helpers/QtWebEngineProcess.app/Contents/MacOS/QtWebEngineProcess"
   mk "$h" 6.11.2 "" '@rpath/QtWebEngineCore.framework/Versions/A/QtWebEngineCore' /usr/lib/libc++.1.dylib
   rpath "$h" '@loader_path/../../../../../../../'
@@ -68,6 +70,14 @@ link="$work/a/zreader.app/Contents/Frameworks/QtWebEngineCore.framework/Versions
   && ok "helper Contents/Frameworks is a symlink to the app's Contents/Frameworks" || bad "helper link wrong: $(readlink "$link" 2>&1)"
 out=$("$scripts/check-macos-bundle.sh" "$work/a/zreader.app" 2>&1); rc=$?
 [ "$rc" = 0 ] && ok "fixed bundle is accepted" || bad "fixed bundle rejected ($rc): $out"
+
+# 0.4.0: a bundle without QtPdf.framework cannot open PDF books -> rejected
+build "$work/p" 6.11.2
+"$scripts/macos-link-helper-frameworks.sh" "$work/p/zreader.app" >/dev/null 2>&1
+rm -rf "$work/p/zreader.app/Contents/Frameworks/QtPdf.framework"
+out=$("$scripts/check-macos-bundle.sh" "$work/p/zreader.app" 2>&1); rc=$?
+[ "$rc" = 1 ] && echo "$out" | grep -q 'MISSING: QtPdf.framework' \
+  && ok "bundle without QtPdf.framework is rejected" || bad "missing QtPdf not caught ($rc): $out"
 "$scripts/macos-link-helper-frameworks.sh" "$work/a/zreader.app" >/dev/null 2>&1 && ok "link script is idempotent" || bad "link script not idempotent"
 
 # 3. a Qt base of another minor version than QtWebEngineCore (Homebrew qtbase 6.12 + qtwebengine 6.11) is rejected

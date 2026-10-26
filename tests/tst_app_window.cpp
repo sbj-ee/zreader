@@ -10,12 +10,14 @@
 #include "InfinitySpinner.hpp"
 #include "LibraryWidget.hpp"
 #include "MainWindow.hpp"
+#include "PdfReaderWidget.hpp"
 #include "ReaderWidget.hpp"
 #include "WatchFoldersDialog.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QDateTime>
+#include <QScopeGuard>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -384,6 +386,46 @@ class TstAppWindow : public QObject {
     QTRY_VERIFY_WITH_TIMEOUT(win.readerShown(), 10000);
     QCOMPARE(win.library()->bookCount(), 2);
     QCOMPARE(win.library()->book(win.reader()->bookId())->title, QStringLiteral("Open Alpha"));
+    win.close();
+  }
+
+  // ---- PDF books (0.4.0) ----
+
+  void importFolderTakesPdfsAndALinkedBookOpensInTheFormatReadLast() {
+    const QString d = useData(QStringLiteral("pdfimport"));
+    qputenv("ZREADER_NO_DIALOGS", "1");  // the format question is not asked; the rule behind its default is tested
+    const auto restore = qScopeGuard([] { qunsetenv("ZREADER_NO_DIALOGS"); });
+    MainWindow win(optionsFor(d));
+    win.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&win));
+    const QString src = dir_.filePath(QStringLiteral("pdfimport-src"));
+    QDir().mkpath(src);
+    QVERIFY(QFile::copy(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/outline.pdf"), QDir(src).filePath(QStringLiteral("fc.pdf"))));
+    writeSimpleEpub(src, QStringLiteral("fc.epub"), QStringLiteral("Fixture Calculus"), QStringLiteral("Ada Fixture"),
+                    {QStringLiteral("The ePub of the fixture book.")});
+    win.importPaths({src});  // a folder: both files
+    QVERIFY(win.service()->waitForIdle(30000));
+    QTRY_COMPARE_WITH_TIMEOUT(win.library()->bookCount(), 1, 10000);  // one book, two formats
+    const qint64 id = win.library()->listBooks({}).first().id;
+    QCOMPARE(win.library()->book(id)->formats, (QStringList{QStringLiteral("epub"), QStringLiteral("pdf")}));
+    // nothing read yet, no dialogs: the ePub
+    win.openBook(id);
+    QTRY_VERIFY_WITH_TIMEOUT(win.readerShown(), 10000);
+    QVERIFY(!win.pdfReaderShown());
+    win.showLibrary();
+    // the PDF on request; the window title and the status bar follow it
+    win.openBookAs(id, QStringLiteral("pdf"));
+    QVERIFY(win.pdfReaderShown());
+    QVERIFY(win.windowTitle().contains(QStringLiteral("Fixture Calculus")));
+    win.pdfReader()->goToPage(2);
+    QTRY_VERIFY(win.progressLabel()->text().startsWith(QStringLiteral("Page 3 of 3")));
+    QTest::qWait(1100);  // the PDF position is newer than the ePub's
+    win.showLibrary();
+    QVERIFY(!win.pdfReader()->hasBook());
+    win.openBook(id);  // read last: the PDF, at page 3
+    QVERIFY(win.pdfReaderShown());
+    QCOMPARE(win.pdfReader()->view()->currentPage(), 2);
+    win.showLibrary();
     win.close();
   }
 

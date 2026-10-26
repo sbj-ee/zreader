@@ -304,4 +304,48 @@ const PageTurnTokens& pageTurnTokens(const QString& themeId) {
 
 const PageTurnTokens& pageTurnTokens(const char* themeId) { return pageTurnTokens(QString::fromLatin1(themeId)); }
 
+namespace {
+PdfTokens pdfMake(const char* id, const char* surround, const char* border, QColor shadow, QColor selection,
+                  QColor hit, QColor current, const char* label, QColor labelBack) {
+  PdfTokens t;
+  t.themeId = QString::fromLatin1(id);
+  t.surround = QColor(QLatin1String(surround));
+  t.pageBorder = QColor(QLatin1String(border));
+  t.pageShadow = shadow;
+  t.selection = selection;
+  t.searchHit = hit;
+  t.currentHit = current;
+  t.pageLabel = QColor(QLatin1String(label));
+  t.pageLabelBack = labelBack;
+  return t;
+}
+}  // namespace
+
+const PdfTokens& pdfTokens(const QString& themeId) {
+  // Paper (light): a warm grey-tan desk under white pages, the theme's russet for selection.
+  static const PdfTokens light = pdfMake("light", "#E4D9C0", "#D8C79A", QColor(43, 33, 24, 46),
+                                         QColor(140, 84, 48, 77), QColor(242, 193, 78, 110), QColor(140, 84, 48, 110),
+                                         "#F6EBCB", QColor(43, 33, 24, 200));
+  static const PdfTokens sepia = pdfMake("sepia", "#D9C69C", "#CBB88A", QColor(59, 42, 24, 56),
+                                         QColor(107, 62, 34, 77), QColor(242, 193, 78, 110), QColor(107, 62, 34, 110),
+                                         "#F1E4C3", QColor(59, 42, 24, 200));
+  // Night (dark): the original pages on the dark room colour; no inversion (Stephen, 2026-10-26).
+  static const PdfTokens dark = pdfMake("dark", "#130B06", "#3A2214", QColor(0, 0, 0, 153), QColor(107, 62, 34, 102),
+                                        QColor(242, 193, 78, 110), QColor(107, 62, 34, 140), "#E8DCC0",
+                                        QColor(30, 21, 16, 220));
+  static const PdfTokens zterm = pdfMake("zterminal", "#000000", "#2A3A2A", QColor(0, 0, 0, 153),
+                                         QColor(0, 205, 0, 70), QColor(0, 205, 0, 80), QColor(0, 205, 0, 130),
+                                         "#E5E5E5", QColor(16, 20, 16, 220));
+  if (themeId == QLatin1String("sepia")) {
+    return sepia;
+  }
+  if (themeId == QLatin1String("dark")) {
+    return dark;
+  }
+  if (themeId == QLatin1String("zterminal")) {
+    return zterm;
+  }
+  return light;
+}
+
 }  // namespace zreader

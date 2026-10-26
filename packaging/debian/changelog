@@ -1,3 +1,13 @@
+zreader (0.4.0) unstable; urgency=medium
+
+  * Import and read PDF books (Qt PDF): continuous pages, zoom and fit,
+    contents from the outline, search, selection and copy, bookmarks.
+  * Themes never recolour PDF pages; only the surround changes.
+  * A PDF and an ePub of the same book are one book with two formats.
+  * Library schema 5 (book formats, PDF reading positions).
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Mon, 26 Oct 2026 18:00:00 -0500
+
 zreader (0.3.2) unstable; urgency=medium
 
   * Check for updates in the public stevebj/zreader-releases repository

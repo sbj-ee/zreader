@@ -32,6 +32,7 @@ class PreferencesDialog;
 class UpdateManager;
 class InfinitySpinner;
 class ReaderWidget;
+class PdfReaderWidget;
 
 // The application window: the library page and the reader page in a stack, with
 // the menus, toolbars, status bar and the busy-indicator spinner.
@@ -55,6 +56,8 @@ class MainWindow : public QMainWindow {
   LibraryService* service() { return service_.get(); }
   LibraryWidget* libraryWidget() { return libraryWidget_; }
   ReaderWidget* reader() { return reader_; }
+  PdfReaderWidget* pdfReader() { return pdfReader_; }
+  bool pdfReaderShown() const;
   InfinitySpinner* spinner() { return spinner_; }
   QLineEdit* searchBox() { return searchBox_; }
   QSettings* settings() { return settings_.get(); }
@@ -97,11 +100,13 @@ class MainWindow : public QMainWindow {
   QLabel* busyLabel() { return busyLabel_; }
   bool readerShown() const;
 
-  // Imports files (directories are searched for .epub files); runs on the worker thread.
+  // Imports files (directories are searched for .epub and .pdf files); runs on the worker thread.
   void importPaths(const QStringList& paths);
   // Like importPaths(), then opens the first of the books in the reader (also when it was already in the library).
   void importAndOpen(const QStringList& paths);
+  // A book with both formats asks which to open (without dialogs: the one read last, else the ePub).
   void openBook(qint64 bookId);
+  void openBookAs(qint64 bookId, const QString& format);  // "epub" or "pdf"
   void showLibrary();
   void setThemeId(const QString& id);
   QString themeId() const { return readerSettings_.themeId; }
@@ -180,7 +185,9 @@ class MainWindow : public QMainWindow {
 
   QStackedWidget* stack_ = nullptr;
   LibraryWidget* libraryWidget_ = nullptr;
+  void showPageFor(bool anyReader, bool pdf);
   ReaderWidget* reader_ = nullptr;
+  PdfReaderWidget* pdfReader_ = nullptr;
   InfinitySpinner* spinner_ = nullptr;
   QLabel* busyLabel_ = nullptr;
   QLabel* countLabel_ = nullptr;

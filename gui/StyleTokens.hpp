@@ -58,6 +58,7 @@ struct ShelfTokens {
   double titleMinSpacingEm = 0.03;
   int titleMaxLines = 2;            // a spine wider than wideSpine may stamp the title on two lines
   int authorPx = 9;
+  int formatMarkPx = 7;    // 0.4.0: "PDF" (and "EPUB" over it on a linked book) in the spine's foot
   int wideSpine = 28;          // wider than this: an author line under the title
   int narrowSpine = 20;        // narrower than this: the title only
   int labelPercent = 40;       // about this share of books get a dark label panel behind the title
@@ -183,5 +184,25 @@ struct PageTurnTokens {
 // The page-turn tokens of a theme id ("light", "sepia", "dark", "zterminal"); light when unknown.
 const PageTurnTokens& pageTurnTokens(const QString& themeId);
 const PageTurnTokens& pageTurnTokens(const char* themeId);
+
+// The PDF reader (0.4.0): a PDF page is shown exactly as the file draws it, in every theme (no recolouring, not
+// even at night); the theme only sets what is around the pages. Lengths are 1x pixels.
+struct PdfTokens {
+  QString themeId;
+  QColor surround;        // behind and between the pages
+  QColor pageBorder;      // 1 px around each page
+  QColor pageShadow;      // soft shadow under each page (shadowPx)
+  int shadowPx = 6;
+  int pageGap = 16;       // between pages, and above the first / below the last
+  int sideMargin = 24;    // left and right of the widest page at "fit width"
+  QColor selection;       // selected text, over the page
+  QColor searchHit;       // every hit of the search on a page
+  QColor currentHit;      // the hit you jumped to
+  QColor pageLabel;       // "12 / 340" badge text while scrolling
+  QColor pageLabelBack;
+};
+
+// The PDF tokens of a theme id ("light", "sepia", "dark", "zterminal"); light when unknown.
+const PdfTokens& pdfTokens(const QString& themeId);
 
 }  // namespace zreader

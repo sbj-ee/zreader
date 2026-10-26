@@ -6,6 +6,40 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
 before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
 
+## 0.4.0 - 2026-10-26
+
+### Added
+- **PDF books.** File ▸ Import Books… (and Import Folder…, and opening a file) now take `.pdf` as well as `.epub`. A PDF
+  is copied into the library like an ePub, with its title and author from the PDF's metadata (else the file name), a
+  cover from page 1, its page count, and its text in the full-text search index. Password-protected or broken PDFs
+  are refused with a message. Rendering is Qt PDF (PDFium), linked dynamically like the rest of Qt.
+- **The PDF reader.** The original pages in a continuous scroll; zoom (toolbar, Ctrl +/−, Ctrl+wheel), Fit width
+  (Ctrl+2) and Fit page (Ctrl+0); Contents from the PDF's outline (Ctrl+T); search in the PDF (Ctrl+F) with the hits
+  listed and drawn on the page; text selection and Copy; bookmarks per page (Ctrl+D), also listed in All Annotations;
+  "Page N of M · x%" in the status bar; the page, place on the page, and zoom are kept per book.
+- **Themes never recolour a page.** Paper (Light), Sepia and Night (Dark) change only what is around the pages
+  (`PdfTokens` in `gui/StyleTokens`); a PDF page is always shown as the file draws it.
+- **One book, two formats.** Importing a PDF and an ePub of the same book (same title, and the same author or one has
+  none) makes one book on the shelf with both files; opening it asks which to read (the format read last is the
+  default). Each format keeps its own reading position. The shelf and the grid mark PDFs ("PDF" in the spine's foot,
+  "EPUB" over "PDF" on a linked book; a "PDF" / "ePub + PDF" pill on the cover).
+
+### Changed
+- **Library schema 5** (runs once, on first start): `books.format` and `books.page_count`; new `book_formats` (every
+  file of a book) and `pdf_state` (PDF reading positions). Existing rows are kept; each ePub gets its `book_formats` row.
+- File ▸ Import ePubs… is now Import Books….
+- Watch folders still import only `.epub` files (so a watched folder full of PDFs is not pulled in wholesale);
+  import PDFs with Import Books… or Import Folder….
+
+### Tests
+- `tst_pdf` (new): PdfBook (metadata, outline, text, render on white, password/broken refusal), PDF import, duplicates,
+  search, linking in either order, positions, bookmarks, removal, index rebuild, and schema 5 on a copy of a real
+  0.3.2 library (`ZREADER_TEST_LIBRARY_COPY`; skipped when unset). Fixture: `tests/data/pdf/outline.pdf` (+ `.tex`).
+- `tst_pdf_reader` (new): fit, zoom, contents, search hits painted, selection and copy, bookmarks, position restore,
+  and that every theme leaves the page white and changes only the surround.
+- `tst_schema`: upgrade from schema 4 keeps every row and adds the formats and PDF state. `tst_menus`: Import Books….
+- `zreader_pdf_shots`: screenshots of the shelf, grid and reader (manual tool, run under `zr-headless`).
+
 ## 0.3.2 - 2026-10-25
 
 ### Changed

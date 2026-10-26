@@ -720,6 +720,9 @@ QString SpineShelfView::toolTipFor(int modelRow) const {
   if (!b.author.isEmpty()) {
     html += QStringLiteral("<br>%1").arg(b.author.toHtmlEscaped());
   }
+  if (b.hasFormat(QStringLiteral("pdf"))) {
+    html += QStringLiteral("<br>%1").arg(b.hasFormat(QStringLiteral("epub")) ? tr("ePub and PDF") : tr("PDF"));
+  }
   if (!b.series.isEmpty()) {
     const QString n = shelf::seriesLabel(b);
     html += QStringLiteral("<br>%1").arg((n.isEmpty() ? b.series : tr("%1, book %2").arg(b.series, n)).toHtmlEscaped());
@@ -1143,6 +1146,23 @@ QPixmap SpineShelfView::renderSpine(const BookRecord& book, double progress, int
   }
   if (!shownAuthor.isEmpty()) {
     drawRotated(shownAuthor, af, authorColor, authorX, textTop, longest);
+  }
+
+  // ---- format mark (0.4.0): a PDF wears "PDF" in the foot; a linked book "EPUB" over "PDF"; a plain ePub nothing ----
+  if (book.hasFormat(QStringLiteral("pdf"))) {
+    QFont mf = fontFor(t, t.formatMarkPx, QFont::DemiBold);
+    mf.setLetterSpacing(QFont::AbsoluteSpacing, t.formatMarkPx * 0.08);
+    p.setFont(mf);
+    p.setPen(titleColor);
+    const double lh = QFontMetricsF(mf).height();
+    const bool linked = book.hasFormat(QStringLiteral("epub"));
+    const double top = body.top() + 0.86 * h;
+    if (linked) {
+      p.drawText(QRectF(body.left(), top, w, lh), Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextSingleLine,
+                 QStringLiteral("EPUB"));
+    }
+    p.drawText(QRectF(body.left(), top + (linked ? lh : 0), w, lh), Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextSingleLine,
+               QStringLiteral("PDF"));
   }
 
   // ---- reading progress: a 3 px bar at the foot; a finished book also wears a 4 px band at the top ----

@@ -28,6 +28,7 @@ class BookListModel : public QAbstractTableModel {
     GeneratedCoverRole,  // bool: the cover is a generated tile
     SeriesRole,
     EditedRole,          // bool: the metadata was edited by the user
+    FormatsRole,         // QStringList: "epub", "pdf" (0.4.0)
   };
   static constexpr int kThumbWidth = 200;
   static constexpr int kThumbHeight = 300;

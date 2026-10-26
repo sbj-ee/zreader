@@ -511,7 +511,9 @@ ImportResult Library::importBook(const QString& path, std::optional<qint64> sour
   }
 
   // 3. A PDF goes its own way (same copy-and-hash above, same duplicate check).
-  if (PdfBook::looksLikePdf(tmpCleanup.path)) {
+  //    A file named .epub is always treated as an ePub, so a mislabelled file
+  //    gets the ePub error ("not a zip") rather than being imported as a PDF.
+  if (!path.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive) && PdfBook::looksLikePdf(tmpCleanup.path)) {
     return importPdfFile(&tmpCleanup.path, path, hex, total, sourceId, linkMatching);
   }
 

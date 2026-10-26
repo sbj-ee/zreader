@@ -66,6 +66,23 @@ A third library view beside the cover grid and the list (`gui/ShelfView.*`), in 
 - Metadata fallback order: OPF metadata, then the filename. A book with no cover gets a generated cover tile (title on a coloured background). pdf2epub's text-only output may have sparse metadata.
 - Watch folders: QFileSystemWatcher is unreliable on NFS, so use a periodic scan (mtime and size) every few minutes, plus inotify for local paths, with an optional require-mount check. Read-only against the NAS: it never writes there.
 
+## PDF books (0.4.0)
+
+- **Engine:** Qt PDF (`QPdfDocument`, PDFium), linked dynamically; `core/PdfBook` wraps it (open/refuse, metadata,
+  outline, page text, render). Pages are rendered onto white and **never recoloured**: themes set only the surround,
+  border, shadow, selection and hit colours (`PdfTokens` in `gui/StyleTokens`). Night = original pages on the dark room
+  colour (Stephen, 2026-10-26).
+- **Reader:** `gui/PdfReaderWidget` (Widgets only, no WebEngine): continuous vertical scroll, page images cached per
+  zoom, fit width / fit page / custom zoom, contents from the outline, search through FTS (`searchInPdf`, scope
+  `p<id>`) with on-page rectangles from PDFium's own find (`QPdfSearchModel`), selection snapped onto the nearest text
+  line, bookmarks as `pdf:page:N` hrefs, position in `pdf_state` (page, place on page, zoom, fit).
+- **Library:** schema 5 adds `books.format`, `books.page_count`, `book_formats` (book_id, format, file, hash UNIQUE)
+  and `pdf_state`. A book's primary `file_path` is its ePub when it has one, so every ePub code path is unchanged.
+- **Linked formats:** an import whose sort title matches an existing book (authors equal, or one empty) that lacks that
+  format is attached to it; `Library::linkBooks` merges two books by hand (formats, bookmarks, annotations,
+  collections, states, index). Opening a linked book asks which format (default: the one read last).
+- **Not in 0.4.0:** PDF highlights/notes, links inside a PDF, two-page spreads, PDFs from watch folders.
+
 ## v1 scope
 In: import (drag and drop, file picker, watch folders); cover grid, list and shelf views; library search; sort by title, author, date added; tags and shelves; continue-reading shelf; remembered position; bookmarks; table of contents; font (family picker and size), theme and paged-reading controls; in-book search; keyboard navigation; the infinity-symbol busy indicator for import, indexing and loading a book.
 

@@ -1,0 +1,207 @@
+// The PDF reader widget (0.4.0): layout and fit, zoom, the outline as contents, search hits drawn on the page,
+// selection and copy, bookmarks, the position saved and restored, and the rule that a page is never recoloured:
+// the night theme changes the surround only. Fixture: tests/data/pdf/outline.pdf.
+#include "EpubFixture.hpp"
+#include "Library.hpp"
+#include "PdfReaderWidget.hpp"
+#include "StyleTokens.hpp"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QListWidget>
+#include <QScrollBar>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace zreader;
+
+class TstPdfReader : public QObject {
+  Q_OBJECT
+  QTemporaryDir dir_;
+  std::unique_ptr<Library> lib_;
+  qint64 id_ = 0;
+
+  QImage grabView(PdfReaderWidget& w) { return w.view()->viewport()->grab().toImage(); }
+
+ private slots:
+  void initTestCase() {
+    QVERIFY(dir_.isValid());
+    Library::Options o;
+    o.dbPath = dir_.filePath(QStringLiteral("library.db"));
+    o.booksDir = dir_.filePath(QStringLiteral("books"));
+    lib_ = std::make_unique<Library>(o);
+    QVERIFY(lib_->open());
+    const ImportResult r = lib_->importBook(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/outline.pdf"));
+    QVERIFY2(r.ok(), qPrintable(r.error));
+    id_ = r.bookId;
+  }
+
+  void opensAndFitsWidth() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QString err;
+    QVERIFY2(w.openBook(id_, &err), qPrintable(err));
+    QCOMPARE(w.bookTitle(), QStringLiteral("Fixture Calculus"));
+    QCOMPARE(w.view()->pageCount(), 3);
+    QCOMPARE(w.view()->fit(), PdfPageView::Fit::Width);
+    const QRectF r = w.view()->pageRect(0);
+    const int vw = w.view()->viewport()->width();
+    QVERIFY(std::abs(r.width() - (vw - 2 * pdfTokens(QStringLiteral("light")).sideMargin)) <= 2);
+    QVERIFY(w.positionText().startsWith(QStringLiteral("Page 1 of 3")));
+  }
+
+  void fitPageShowsAWholePage() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    w.view()->setFit(PdfPageView::Fit::Page);
+    QVERIFY(w.view()->pageRect(0).height() <= w.view()->viewport()->height());
+    const double z = w.view()->zoom();
+    w.view()->zoomBy(1.2);
+    QCOMPARE(w.view()->fit(), PdfPageView::Fit::Custom);
+    QVERIFY(w.view()->zoom() > z);
+  }
+
+  void outlineIsTheContents() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(w.openBook(id_));
+    QCOMPARE(w.tocEntryCount(), 4);  // Limits > One-sided limits, Integrals, Series
+  }
+
+  void goToPageMovesAndReportsPosition() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 600);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    w.goToPage(2);
+    QCOMPARE(w.view()->currentPage(), 2);
+    QVERIFY(w.positionText().startsWith(QStringLiteral("Page 3 of 3")));
+  }
+
+  void positionIsSavedAndRestored() {
+    {
+      PdfReaderWidget w(lib_.get());
+      w.resize(900, 600);
+      w.show();
+      QVERIFY(QTest::qWaitForWindowExposed(&w));
+      QVERIFY(w.openBook(id_));
+      w.view()->setFit(PdfPageView::Fit::Page);
+      w.goToPage(1);
+      w.closeBook();
+    }
+    const auto st = lib_->pdfState(id_);
+    QVERIFY(st.has_value());
+    QCOMPARE(st->page, 1);
+    QCOMPARE(st->fit, QStringLiteral("page"));
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 600);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    QCOMPARE(w.view()->fit(), PdfPageView::Fit::Page);
+    QCOMPARE(w.view()->currentPage(), 1);
+    w.view()->setFit(PdfPageView::Fit::Width);
+    w.goToPage(0);
+    w.closeBook();
+  }
+
+  void searchListsPagesAndHighlights() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    const QImage before = grabView(w);
+    w.search(QStringLiteral("Searchword alpha"));
+    QCOMPARE(w.searchHitCount(), 2);  // pages 1 and 3
+    QCOMPARE(w.view()->currentPage(), 0);
+    QVERIFY(w.view()->showMatch(2));
+    QVERIFY(w.view()->currentPage() >= 1);
+    QVERIFY(!w.view()->showMatch(1));  // page 2 has "Searchword beta"
+    QVERIFY(w.view()->showMatch(0));
+    QApplication::processEvents();
+    QVERIFY(grabView(w) != before);  // the hit is painted
+    w.search(QString());
+    QCOMPARE(w.searchHitCount(), 0);
+  }
+
+  void selectionCopiesText() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    const QRectF r = w.view()->pageRect(0);
+    const QPoint a = (r.topLeft() + QPointF(5, 5)).toPoint();
+    const QPoint b = (r.topLeft() + QPointF(r.width() - 5, r.height() * 0.6)).toPoint();
+    QWidget* vp = w.view()->viewport();
+    QTest::mousePress(vp, Qt::LeftButton, {}, a);
+    QMouseEvent move(QEvent::MouseMove, QPointF(b), vp->mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, {});
+    QApplication::sendEvent(vp, &move);
+    QTest::mouseRelease(vp, Qt::LeftButton, {}, b);
+    QVERIFY2(w.view()->selectedText().contains(QStringLiteral("Searchword")), qPrintable(w.view()->selectedText()));
+    QVERIFY(!w.view()->selectedText().contains(QLatin1Char('\r')));
+    w.copySelection();
+    QCOMPARE(QApplication::clipboard()->text(), w.view()->selectedText());
+  }
+
+  void bookmarkToggles() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 600);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    w.goToPage(2);
+    QVERIFY(!w.currentPageBookmarked());
+    w.toggleBookmark();
+    QVERIFY(w.currentPageBookmarked());
+    const QList<Bookmark> bms = lib_->pdfBookmarks(id_);
+    QCOMPARE(bms.size(), 1);
+    QCOMPARE(bms.first().spineHref, pdfPageHref(2));
+    QCOMPARE(bms.first().label, QStringLiteral("Page 3"));
+    w.toggleBookmark();
+    QVERIFY(!w.currentPageBookmarked());
+    QCOMPARE(lib_->pdfBookmarks(id_).size(), 0);
+  }
+
+  void nightThemeKeepsThePageColours() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    const QRectF r = w.view()->pageRect(0);
+    const QPoint inPage = (r.topLeft() + QPointF(8, 8)).toPoint();  // the white page margin
+    const QPoint outside(2, w.view()->viewport()->height() / 2);
+    for (const char* theme : {"light", "sepia", "dark", "zterminal"}) {
+      w.setThemeId(QString::fromLatin1(theme));
+      QApplication::processEvents();
+      const QImage img = grabView(w);
+      const QPoint px = inPage * img.devicePixelRatio();
+      QCOMPARE(QColor(img.pixel(px)), QColor(Qt::white));
+      QCOMPARE(QColor(img.pixel(outside * img.devicePixelRatio())), pdfTokens(QString::fromLatin1(theme)).surround);
+    }
+  }
+
+  void refusesABookWithoutAPdf() {
+    const QString epub = zreader::testing::writeSimpleEpub(dir_.path(), QStringLiteral("e.epub"), QStringLiteral("Only ePub"),
+                                                           QStringLiteral("A"), {QStringLiteral("text")});
+    const ImportResult r = lib_->importBook(epub);
+    QVERIFY(r.ok());
+    PdfReaderWidget w(lib_.get());
+    QString err;
+    QVERIFY(!w.openBook(r.bookId, &err));
+    QVERIFY(!err.isEmpty());
+    QVERIFY(!w.hasBook());
+  }
+};
+
+QTEST_MAIN(TstPdfReader)
+#include "tst_pdf_reader.moc"

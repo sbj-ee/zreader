@@ -111,7 +111,7 @@ class TstMenus : public QObject {
     QCOMPARE(titles, (QStringList{"File", "Library", "View", "Reader", "Help"}));
 
     QCOMPARE(texts(win.menu("fileMenu")),
-             (QStringList{"Import ePubs…", "Import Folder…", "Add Watch Folder…", "Open Watch Folders…", "Preferences…", "Quit"}));
+             (QStringList{"Import Books…", "Import Folder…", "Add Watch Folder…", "Open Watch Folders…", "Preferences…", "Quit"}));
     QCOMPARE(texts(win.menu("libraryMenu")),
              (QStringList{"Edit Metadata…", "Reset to Book's Own Metadata…", "Bookmarks and Notes…", "Rescan Watch Folders Now",
                           "Rebuild Search Index", "Remove Missing Books…", "Show Library Folder", "Library Statistics…"}));

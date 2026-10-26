@@ -10,6 +10,7 @@ add_library(zreader_gui STATIC
   BookListModel.cpp BookListModel.hpp
   CoverDelegate.cpp CoverDelegate.hpp
   StyleTokens.cpp StyleTokens.hpp
+  PdfReaderWidget.cpp PdfReaderWidget.hpp
   PageTurn.cpp PageTurn.hpp
   ShelfLayout.cpp ShelfLayout.hpp
   ShelfView.cpp ShelfView.hpp
