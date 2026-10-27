@@ -9,6 +9,7 @@ add_library(zreader_core STATIC
   EpubBook.cpp EpubBook.hpp
   Schema.cpp Schema.hpp
   CoverImage.cpp CoverImage.hpp
+  PdfBook.cpp PdfBook.hpp
   Library.cpp Library.hpp
   Anchor.cpp Anchor.hpp
   AnnotationExport.cpp AnnotationExport.hpp
@@ -26,7 +27,7 @@ target_include_directories(zreader_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${PROJECT_SOURCE_DIR}/third_party/tweetnacl
   ${ZREADER_GENERATED_DIR})
-target_link_libraries(zreader_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network ${ZREADER_LIBZIP_TARGET})
+target_link_libraries(zreader_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network Qt6::Pdf ${ZREADER_LIBZIP_TARGET})
 zreader_set_warnings(zreader_core)
 
 # The short git commit, baked in by a target that runs on every build and rewrites the header only when the commit

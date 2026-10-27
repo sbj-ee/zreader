@@ -13,7 +13,7 @@ endif()
 
 # Single source of truth for the version: bump ONLY the VERSION here.
 # configure_file() turns it into generated/zreader_version.hpp.
-project(zreader VERSION 0.3.2 LANGUAGES C CXX)
+project(zreader VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +30,7 @@ option(ZREADER_BUILD_APP "Build the GUI app when Qt6 WebEngineWidgets is availab
 
 # Core needs no WebEngine/Widgets: Core, Gui (QImage/QPainter for generated
 # covers), Sql (SQLite library DB) and libzip (ePub archives).
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Sql Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Sql Network Pdf)
 
 # libzip: prefer pkg-config (Debian, Homebrew), fall back to its CMake package.
 find_package(PkgConfig QUIET)

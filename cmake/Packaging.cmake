@@ -70,6 +70,7 @@ set(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")  # zreader_<version>_<arch>.deb
 # dpkg-shlibdeps finds the linked libraries (Qt 6 libs, libzip, libwebp, ...). These are loaded at run time and
 # are invisible to it: the QtWebEngine resource files and the SQLite driver for QtSql. (The QtWebEngineProcess helper,
 # libqt6webenginecore6-bin, comes in through the libqt6webenginecore6 dependency that shlibdeps adds.)
+# 0.4.0: PDF books use QtPdf; shlibdeps adds libqt6pdf6 (zreader links libQt6Pdf.so.6).
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6webengine6-data, libqt6sql6-sqlite")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, qt6-image-formats-plugins, fonts-dejavu-core | fonts-liberation")

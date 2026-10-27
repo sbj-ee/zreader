@@ -28,7 +28,7 @@ source or scripts. The zreader icon (`assets/icons/`) is original to this projec
 
 ## Qt 6 (linked dynamically, not bundled in the repository)
 
-* zreader uses Qt Core, Gui, Widgets, Sql, Network, Concurrent, WebChannel and WebEngine (Widgets and Core). Qt Test is used
+* zreader uses Qt Core, Gui, Widgets, Sql, Network, Concurrent, Pdf, WebChannel and WebEngine (Widgets and Core). Qt Test is used
   only by the test programs and is not shipped.
 * Qt is licensed under the **GNU LGPL v3** (and other licenses, see Qt's own notices). zreader links to Qt
   **dynamically** (shared libraries / frameworks), never statically. The LGPL v3 text:
@@ -50,6 +50,17 @@ source or scripts. The zreader icon (`assets/icons/`) is original to this projec
 * The full list, with license texts, is in Qt's documentation: https://doc.qt.io/qt-6/qtwebengine-licensing.html
   and in the Chromium credits that ship with the Qt WebEngine package.
 * Like Qt it is linked dynamically and is not part of this repository.
+
+## Qt PDF and PDFium (since 0.4.0)
+
+* PDF books are rendered and searched with **Qt PDF** (LGPL v3 / GPL, like the rest of Qt), which is built on
+  **PDFium**, the PDF engine from the Chromium project: Copyright 2014 The PDFium Authors (and Foxit Software), licensed
+  under the **BSD 3-Clause License** (some files Apache-2.0). PDFium includes third-party code under its own permissive
+  licenses (among them FreeType, libjpeg-turbo, OpenJPEG, lcms2, libpng, zlib, libtiff, Abseil and agg).
+* Licenses with full texts: https://doc.qt.io/qt-6/qtpdf-index.html#licenses-and-attributions and
+  https://pdfium.googlesource.com/pdfium/+/refs/heads/main/LICENSE
+* Like the rest of Qt it is linked dynamically: on Linux from the distribution's `libqt6pdf6`, on macOS as
+  `QtPdf.framework` in the app bundle. It is not part of this repository.
 
 ## libzip (linked dynamically, not bundled in the repository)
 

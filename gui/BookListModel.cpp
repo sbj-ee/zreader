@@ -108,8 +108,12 @@ void BookListModel::reload() {
   }
   progress_.clear();
   for (const BookRecord& b : std::as_const(books_)) {
+    // A linked ePub + PDF book shows the progress of the format read last.
     const auto st = library_->readingState(b.id);
-    if (st) {
+    const auto ps = b.hasFormat(QStringLiteral("pdf")) ? library_->pdfState(b.id) : std::nullopt;
+    if (ps && (!st || ps->updatedAt > st->updatedAt)) {
+      progress_.insert(b.id, ps->finished ? 1.0 : ps->progress);
+    } else if (st) {
       progress_.insert(b.id, st->finished ? 1.0 : st->progress);
     }
   }
@@ -206,6 +210,8 @@ QVariant BookListModel::data(const QModelIndex& index, int role) const {
       return b.missing;
     case GeneratedCoverRole:
       return b.coverGenerated;
+    case FormatsRole:
+      return b.formats;
     case ProgressRole:
       return progress_.value(b.id, 0.0);
     case CoverRole:
