@@ -8,7 +8,7 @@ A native desktop ePub reader and library for macOS and Linux. It renders the out
 - **Local only:** no cloud, no telemetry. The library database lives on your machine, and books cannot reach the network.
   The one network use is the optional update check against your own release server (see [Updating](#updating)); turn it
   off in Preferences ▸ Updates and zreader contacts nothing.
-- **Current version:** **0.4.0** (see [CHANGELOG.md](CHANGELOG.md)). Tagged releases, with the `.deb` and `.dmg`, are on the
+- **Current version:** **0.4.1** (see [CHANGELOG.md](CHANGELOG.md)). Tagged releases, with the `.deb` and `.dmg`, are on the
   home Gitea's Releases page ([docs/RELEASING.md](docs/RELEASING.md)).
 - **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
   preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).

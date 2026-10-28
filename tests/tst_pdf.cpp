@@ -79,6 +79,8 @@ class TstPdf : public QObject {
     QCOMPARE(o.at(2).title, QStringLiteral("Integrals"));
     QCOMPARE(o.at(2).page, 1);
     QCOMPARE(o.at(3).page, 2);
+    // 0.4.1: positions on the page: the subsection sits below its section on page 1.
+    QVERIFY2(o.at(1).y > o.at(0).y && o.at(1).y > 0.1, qPrintable(QStringLiteral("%1 %2").arg(o.at(0).y).arg(o.at(1).y)));
   }
 
   void rendersOpaquePageInItsOwnColours() {

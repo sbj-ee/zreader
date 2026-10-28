@@ -8,6 +8,7 @@
 #include "NoteDialog.hpp"
 #include "ReaderScript.hpp"
 #include "RichTextDelegate.hpp"
+#include "TocMatch.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -56,6 +57,7 @@ namespace zreader {
 namespace {
 constexpr int kHrefRole = Qt::UserRole + 1;
 constexpr int kOffsetRole = Qt::UserRole + 2;
+constexpr int kTocIndexRole = Qt::UserRole + 9;  // index into EpubBook::toc() (0.4.1)
 constexpr int kIdRole = Qt::UserRole + 3;
 constexpr int kPlainRole = Qt::UserRole + 4;  // lower-case text the panel filters search
 
@@ -711,7 +713,36 @@ void ReaderWidget::onUrlChanged(const QUrl& url) {
     lastOffset_ = 0;
     lastFrac_ = 0.0;
   }
-  highlightTocFor(zipPath);
+  highlightTocFor(zipPath, url.fragment());
+  if (!url.fragment().isEmpty()) {
+    // A same-document link (#id): Chromium's own jump ignores our pagination; land on the target (0.4.1).
+    scrollToFragment(url.fragment());
+  }
+}
+
+// 0.4.1: show the element a #fragment names (for a figure: the figure itself, not only its caption), and once more
+// after late layout (images, fonts, MathJax). The page script keeps re-resolving it on re-pagination until the reader
+// turns, scrolls or clicks.
+void ReaderWidget::scrollToFragment(const QString& fragment) {
+  if (fragment.isEmpty()) {
+    return;
+  }
+  const QString js = QStringLiteral("window.__zr && window.__zr.scrollToFragment(%1);")
+                         .arg(QString::fromUtf8(QJsonDocument(QJsonArray{fragment}).toJson(QJsonDocument::Compact)).mid(1).chopped(1));
+  page_->runJavaScript(js, QWebEngineScript::ApplicationWorld);
+  const QPointer<ReaderWidget> self(this);
+  const quint64 serial = navSerial_;
+  for (int ms : {350, 1100}) {
+    QTimer::singleShot(ms, this, [self, serial, js] {
+      ReaderWidget* w = self.data();
+      if (w && w->navSerial_ == serial && w->page_) {
+        // The script itself drops the target once the reader has moved, so this never yanks the page back.
+        w->page_->runJavaScript(QStringLiteral("window.__zr && window.__zr.fragmentPending && window.__zr.fragmentPending() && ") +
+                                    js,
+                                QWebEngineScript::ApplicationWorld);
+      }
+    });
+  }
 }
 
 void ReaderWidget::onLoadFinished(bool ok) {
@@ -757,6 +788,8 @@ void ReaderWidget::onLoadFinished(bool ok) {
           });
         } else if (w->pending_.offset > 0 || !w->pending_.findTerm.isEmpty()) {
           w->jumpInPage(w->pending_.offset, w->pending_.findTerm);
+        } else if (const QString frag = w->page_->url().fragment(); !frag.isEmpty()) {
+          w->scrollToFragment(frag);
         }
         w->pending_ = Pending{};
         w->setLoading(false);
@@ -1465,6 +1498,7 @@ void ReaderWidget::rebuildToc() {
     return;
   }
   QList<QTreeWidgetItem*> stack;  // stack[level] = last item of that level
+  int tocIndex = 0;
   for (const TocEntry& e : book_->toc()) {
     QTreeWidgetItem* parent = nullptr;
     const int level = std::max(0, e.level);
@@ -1478,6 +1512,7 @@ void ReaderWidget::rebuildToc() {
     item->setText(0, e.title);
     item->setToolTip(0, e.title);
     item->setData(0, kHrefRole, e.href);
+    item->setData(0, kTocIndexRole, tocIndex++);
     stack.append(item);
   }
   if (toc_->topLevelItemCount() == 0) {
@@ -1494,16 +1529,32 @@ void ReaderWidget::rebuildToc() {
   toc_->expandToDepth(0);
 }
 
-void ReaderWidget::highlightTocFor(const QString& zipPath) {
-  QTreeWidgetItemIterator it(toc_);
-  while (*it) {
-    if (pathOfHref((*it)->data(0, kHrefRole).toString()) == zipPath) {
-      QSignalBlocker block(toc_);
-      toc_->setCurrentItem(*it);
-      toc_->scrollToItem(*it);
-      return;
+void ReaderWidget::highlightTocFor(const QString& zipPath, const QString& fragment) {
+  // 0.4.1: the deepest entry that matches the document AND its fragment, keeping the entry the user clicked while it
+  // still matches. Before, the first entry whose path matched won, so clicking "10.5" (ch10.xhtml#s10-5) moved the
+  // highlight back to "Chapter 10" (ch10.xhtml) as soon as the page loaded.
+  if (!book_) {
+    return;
+  }
+  QTreeWidgetItem* current = toc_->currentItem();
+  const QVariant currentIndex = current ? current->data(0, kTocIndexRole) : QVariant();
+  const int preferred = currentIndex.isValid() ? currentIndex.toInt() : -1;
+  const int best = bestEpubTocIndex(book_->toc(), zipPath, fragment, preferred);
+  QTreeWidgetItem* target = nullptr;
+  for (QTreeWidgetItemIterator it(toc_); *it; ++it) {
+    const QVariant idx = (*it)->data(0, kTocIndexRole);
+    if (best >= 0 ? (idx.isValid() && idx.toInt() == best)
+                  : (!idx.isValid() && pathOfHref((*it)->data(0, kHrefRole).toString()) == zipPath)) {
+      target = *it;  // best < 0: the spine list shown when the book has no TOC
+      break;
     }
-    ++it;
+  }
+  if (target && target != current) {
+    QSignalBlocker block(toc_);
+    toc_->setCurrentItem(target);
+  }
+  if (target) {
+    toc_->scrollToItem(target);
   }
 }
 

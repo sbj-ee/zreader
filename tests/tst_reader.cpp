@@ -65,6 +65,7 @@ class TstReader : public QObject {
   std::unique_ptr<Library> lib_;
   std::unique_ptr<ReaderWidget> reader_;
   qint64 longId_ = -1;
+  qint64 figId_ = -1;
   qint64 fullId_ = -1;
   qint64 subsupId_ = -1;
 
@@ -538,6 +539,100 @@ class TstReader : public QObject {
     QVERIFY(reader_->goToHref(QStringLiteral("OEBPS/ch4.xhtml")));
     QVERIFY(loaded.wait(20000));
     QCOMPARE(reader_->spineIndex(), 3);
+  }
+
+  // 0.4.1 regression: clicking a section ("Section 3.2", ch3.xhtml#s) navigates AND keeps the section highlighted;
+  // the sync after the load used to select its chapter ("Chapter 3", ch3.xhtml) so a second click was needed.
+  void clickedSectionStaysHighlighted() {
+    openAndWait(longId_);
+    gotoAndWait(0);
+    QTreeWidget* toc = reader_->tocTree();
+    QTreeWidgetItem* chapter = toc->topLevelItem(2);
+    QVERIFY(chapter);
+    QCOMPARE(chapter->childCount(), 1);
+    toc->expandItem(chapter);
+    QTreeWidgetItem* section = chapter->child(0);
+    QCOMPARE(section->text(0), QStringLiteral("Section 3.2"));
+    toc->scrollToItem(section);
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    const QRect r = toc->visualItemRect(section);
+    QVERIFY(r.isValid());
+    QTest::mouseClick(toc->viewport(), Qt::LeftButton, {}, r.center());
+    QVERIFY(loaded.wait(20000));
+    QCOMPARE(reader_->spineIndex(), 2);
+    QTest::qWait(1500);  // url sync, poll, debounce
+    QCOMPARE(toc->currentItem(), section);
+    // Navigating to the bare chapter selects the chapter (the deepest entry for that document without a fragment).
+    loaded.clear();
+    QVERIFY(reader_->goToHref(QStringLiteral("OEBPS/ch4.xhtml")));
+    QVERIFY(loaded.wait(20000));
+    QTest::qWait(800);
+    QCOMPARE(toc->currentItem(), toc->topLevelItem(3));
+  }
+
+  // 0.4.1 regression: a List of Figures link (pandoc markup, as in the EE Book: the id is on an empty <a> in the
+  // caption paragraph, the image is the NEXT paragraph) must land with the figure itself on screen, continuous and
+  // paged, both via the app (goToHref) and via a link clicked inside the book.
+  void figureLinkShowsTheFigure_data() {
+    QTest::addColumn<bool>("paged");
+    QTest::newRow("continuous") << false;
+    QTest::newRow("paged") << true;
+  }
+  void figureLinkShowsTheFigure() {
+    QFETCH(bool, paged);
+    if (figId_ < 0) {
+      const QString src = dir_.filePath(QStringLiteral("src/figures.epub"));
+      ZipBuilder z;
+      z.add(QStringLiteral("META-INF/container.xml"), kContainer);
+      z.add(QStringLiteral("content.opf"), opf(QStringLiteral("Figures"), 2).toUtf8());
+      const QByteArray head = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body>";
+      z.add(QStringLiteral("c1.xhtml"), head + "<h1>List of Figures</h1><p><a id=\"lof\" href=\"c2.xhtml#fig-2-1\">Figure 2.1</a></p></body></html>");
+      QByteArray body = head + "<h1>Chapter 2</h1>";
+      for (int i = 0; i < 60; ++i) {
+        body += "<p>Filler paragraph " + QByteArray::number(i) + " about circuits, signals and the noise in them.</p>";
+      }
+      body += "<p><a id=\"fig-2-1\"></a> <strong>Figure 2.1:</strong> A tall figure</p>"
+              "<p><svg xmlns=\"http://www.w3.org/2000/svg\" id=\"the-figure\" width=\"300\" height=\"320\">"
+              "<rect width=\"300\" height=\"320\" fill=\"#4a8\"/></svg></p>";
+      for (int i = 0; i < 40; ++i) {
+        body += "<p>Trailing paragraph " + QByteArray::number(i) + ".</p>";
+      }
+      z.add(QStringLiteral("c2.xhtml"), body + "</body></html>");
+      QVERIFY(z.write(src));
+      figId_ = importBook(src);
+      QVERIFY(figId_ > 0);
+    }
+    openAndWait(figId_);
+    ReaderSettings st = reader_->settings();
+    st.paged = paged;
+    st.columns = 1;
+    st.turnStyle = QStringLiteral("none");
+    reader_->setSettings(st);
+    gotoAndWait(0);
+    const QString visible = QStringLiteral(
+        "(function(){var r=document.getElementById('the-figure').getBoundingClientRect();"
+        "return r.left>=-1&&r.right<=window.innerWidth+1&&r.top>=-1&&r.bottom<=window.innerHeight+1;})()");
+    // 1. Through the app, as Contents or Go to does.
+    QSignalSpy loaded(reader_.get(), &ReaderWidget::chapterLoaded);
+    QVERIFY(reader_->goToHref(QStringLiteral("c2.xhtml#fig-2-1")));
+    QVERIFY(loaded.wait(20000));
+    QTest::qWait(1400);
+    QVERIFY2(eval(visible).toBool(), "goToHref: figure not on screen");
+    // 2. Re-pagination (a settings change) keeps it on screen.
+    st.fontSize += 2;
+    reader_->setSettings(st);
+    QTest::qWait(600);
+    QVERIFY2(eval(visible).toBool(), "after re-layout: figure not on screen");
+    // 3. A link clicked in the book's own List of Figures.
+    gotoAndWait(0);
+    loaded.clear();
+    eval(QStringLiteral("document.getElementById('lof').click(); 1"));
+    QVERIFY(loaded.wait(20000));
+    QTest::qWait(1400);
+    QVERIFY2(eval(visible).toBool(), "in-book link: figure not on screen");
+    st.paged = false;
+    st.fontSize -= 2;
+    reader_->setSettings(st);
   }
 
   void bookmarksAddJumpDelete() {

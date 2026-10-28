@@ -199,7 +199,73 @@ QString readerLibraryScript() {
     }
     return offsetIn(rec, a);
   }
+  // ---- fragment targets (0.4.1) ----
+  // A link to #id (Contents, a List of Figures, a cross-reference) must land with the TARGET visible, not the chapter
+  // start or just the caption. For a figure the target is the <figure>, or, for pandoc-style markup
+  // (<p><a id="fig-1-1"></a> Caption</p><p><img/></p>), the caption block plus the image block after it. The target
+  // is re-resolved after anything that re-paginates (settings, resize, MathJax, late images) until the reader moves.
+  var fragId = null;
+  function hasMedia(el) {
+    return !!el && el.nodeType === 1 && (/^(img|svg|figure|table|video|canvas)$/i.test(localName(el)) ||
+                                         !!el.querySelector('img, svg, figure, table, video, canvas'));
+  }
+  function blockOf(el) {
+    var b = el;
+    while (b && b.parentElement && b !== document.body) {
+      var d = window.getComputedStyle(b).display;
+      if (d && d !== 'inline' && d !== 'contents') { return b; }
+      b = b.parentElement;
+    }
+    return el;
+  }
+  function fragmentTarget(id) {
+    var el = document.getElementById(id);
+    if (!el) { try { el = document.getElementsByName(id)[0] || null; } catch (e) { el = null; } }
+    if (!el) { return null; }
+    var fig = el.closest ? el.closest('figure') : null;
+    if (fig) { return {first: fig, media: fig}; }
+    var block = blockOf(el);
+    if (hasMedia(block) && block !== document.body) { return {first: block, media: block}; }
+    // An anchor in a caption: the figure is the next block (or the one after a short spacer).
+    var nx = block.nextElementSibling;
+    for (var k = 0; nx && k < 2; k++, nx = nx.nextElementSibling) {
+      if (hasMedia(nx)) { return {first: block, media: nx}; }
+    }
+    // Caption after the image: the previous block.
+    var pv = block.previousElementSibling;
+    if (pv && hasMedia(pv) && /^(fig|figure|tab|table)[-_:.]/i.test(id)) { return {first: pv, media: pv}; }
+    return {first: el.getClientRects().length ? el : block, media: null};
+  }
+  function scrollToFragment(id) {
+    var t = fragmentTarget(id);
+    if (!t) { fragId = null; return false; }
+    fragId = id;
+    var a = t.first.getBoundingClientRect();
+    var m = t.media ? t.media.getBoundingClientRect() : a;
+    if (curPaged) {
+      var sx = window.scrollX || 0, S = pageStride();
+      var pa = Math.floor((a.left + sx + 1) / S), pm = Math.floor((m.left + sx + 1) / S);
+      // The page that shows the figure itself; the caption's page only when both are on it.
+      setPage(t.media ? pm : pa);
+    } else {
+      var top = a.top, bottom = Math.max(a.bottom, m.bottom);
+      var y = window.scrollY + (bottom - top <= window.innerHeight - 8 ? top : m.top) - 4;
+      window.scrollTo(0, Math.max(0, y));
+      anchorY = window.scrollY;
+    }
+    try { anchor = topOffset(); } catch (e) {}
+    return true;
+  }
+  function restorePosition(keep) {
+    if (fragId && scrollToFragment(fragId)) { return; }
+    if (keep !== null && keep !== undefined) { scrollToOffset(keep); }
+  }
+  ['wheel', 'keydown', 'mousedown', 'touchstart'].forEach(function (ev) {
+    window.addEventListener(ev, function () { fragId = null; }, true);
+  });
+  window.addEventListener('load', function () { if (fragId) { scrollToFragment(fragId); } });
   function scrollToOffset(target) {
+    fragId = null;
     anchor = Math.max(0, target);
     if (target <= 0) { window.scrollTo(0, 0); return; }
     var loc = locate(target);
@@ -228,12 +294,13 @@ QString readerLibraryScript() {
     if (!curPaged) { return {moved: false, paged: false}; }
     var pi = pageInfo(), t = pi.page + dir;
     if (t < 0 || t >= pi.pages) { return {moved: false, paged: true, page: pi.page, pages: pi.pages}; }
+    fragId = null;
     setPage(t);
     anchor = topOffset();
     var n = pageInfo();
     return {moved: true, paged: true, page: n.page, pages: n.pages, offset: anchor};
   }
-  function gotoPage(n) { setPage(n); anchor = topOffset(); return pageInfo(); }
+  function gotoPage(n) { fragId = null; setPage(n); anchor = topOffset(); return pageInfo(); }
   var snapTimer = null, resizeTimer = null;
   window.addEventListener('scroll', function () {
     if (!curPaged) { return; }
@@ -245,9 +312,9 @@ QString readerLibraryScript() {
     }, 120);
   }, true);
   window.addEventListener('resize', function () {
-    if (!curPaged) { return; }
+    if (!curPaged && !fragId) { return; }
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { scrollToOffset(anchor); }, 80);
+    resizeTimer = setTimeout(function () { restorePosition(anchor); }, 80);
   });
   function selectAtOffset(target) {
     var loc = locate(target);
@@ -553,7 +620,8 @@ QString readerLibraryScript() {
       document.documentElement.setAttribute('data-zr-book-subsup', '');
       if (!bookStylesSubSup()) { document.documentElement.removeAttribute('data-zr-book-subsup'); }
     } catch (e) {}
-    if (keep !== null) { scrollToOffset(keep); }
+    if (fragId) { restorePosition(keep); }
+    else if (keep !== null) { scrollToOffset(keep); }
     else if (curPaged) { anchor = 0; window.scrollTo(0, 0); }
   }
   // ---- MathJax (loaded by the app only into chapters that contain <math>) ----
@@ -595,7 +663,7 @@ QString readerLibraryScript() {
         } catch (e2) { bad++; }
       }
       mjState = ok > 0 ? (bad ? 'ok (' + bad + ' failed)' : 'ok') : 'failed: conversion';
-      if (keep !== null) { scrollToOffset(keep); }
+      restorePosition(keep);
     }).catch(function (e) { mjState = 'failed: ' + (e && e.message ? e.message : e); })
       .then(function () { clearTimeout(timer); });
   }
@@ -749,6 +817,15 @@ QString readerLibraryScript() {
     text: function () { return getModel().text; },
     state: state,
     scrollToOffset: scrollToOffset,
+    scrollToFragment: scrollToFragment,
+    fragmentPending: function () { return fragId !== null; },
+    fragmentRect: function (id) {
+      var t = fragmentTarget(id);
+      if (!t) { return null; }
+      var r = (t.media || t.first).getBoundingClientRect();
+      return {left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: window.innerWidth, h: window.innerHeight,
+              media: !!t.media};
+    },
     selectAtOffset: selectAtOffset,
     snippetAt: function (n) {
       var t = getModel().text;

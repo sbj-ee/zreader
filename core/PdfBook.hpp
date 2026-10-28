@@ -16,6 +16,7 @@ struct PdfOutlineEntry {
   QString title;
   int level = 0;  // 0 = top level
   int page = 0;   // 0-based
+  double y = -1;  // 0.4.1: target position as a fraction of the page height from the top; -1 = top/unknown
 };
 
 struct PdfMetadata {

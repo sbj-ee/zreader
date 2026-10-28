@@ -27,8 +27,12 @@
 #include <cmath>
 
 #include "StyleTokens.hpp"
+#include "TocMatch.hpp"
 
 namespace zreader {
+namespace {
+constexpr int kOutlineIndexRole = Qt::UserRole + 9;  // index into outline_ (0.4.1)
+}  // namespace
 
 namespace {
 constexpr double kMinZoom = 0.25;
@@ -611,8 +615,8 @@ void PdfReaderWidget::buildUi() {
   layout->addWidget(splitter_, 1);
   setFocusProxy(view_);
 
-  connect(toc_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it) { view_->goToPage(it->data(0, Qt::UserRole).toInt()); });
-  connect(toc_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it) { view_->goToPage(it->data(0, Qt::UserRole).toInt()); });
+  connect(toc_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
+  connect(toc_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
   connect(bookmarks_, &QListWidget::itemClicked, this,
           [this](QListWidgetItem* it) { view_->goToPage(it->data(Qt::UserRole).toInt(), it->data(Qt::UserRole + 1).toDouble()); });
   connect(hits_, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
@@ -620,6 +624,7 @@ void PdfReaderWidget::buildUi() {
   });
   connect(view_, &PdfPageView::positionChanged, this, [this] {
     syncActions();
+    syncContents();
     emit positionChanged();
     saveTimer_.start();
   });
@@ -686,6 +691,7 @@ void PdfReaderWidget::closeBook() {
   book_.reset();
   bookId_ = 0;
   title_.clear();
+  outline_.clear();
   toc_->clear();
   bookmarks_->clear();
   hits_->clear();
@@ -724,9 +730,12 @@ void PdfReaderWidget::setThemeId(const QString& themeId) { view_->setThemeId(the
 void PdfReaderWidget::fillContents() {
   toc_->clear();
   QList<QTreeWidgetItem*> parents;
-  for (const PdfOutlineEntry& e : book_->outline()) {
+  outline_ = book_->outline();
+  for (int i = 0; i < outline_.size(); ++i) {
+    const PdfOutlineEntry& e = outline_.at(i);
     auto* item = new QTreeWidgetItem({e.title, QString::number(e.page + 1)});
     item->setData(0, Qt::UserRole, e.page);
+    item->setData(0, kOutlineIndexRole, i);
     item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
     parents.resize(std::min<qsizetype>(parents.size(), e.level));
     if (parents.isEmpty()) {
@@ -741,6 +750,49 @@ void PdfReaderWidget::fillContents() {
     auto* none = new QTreeWidgetItem({tr("This PDF has no outline.")});
     none->setFlags(Qt::NoItemFlags);
     toc_->addTopLevelItem(none);
+  }
+}
+
+// 0.4.1: an outline entry goes to its position on the page (a figure or a heading low on the page is shown, not
+// only the top of its page), a little above it so the heading or caption line is not cut.
+void PdfReaderWidget::goToOutlineItem(QTreeWidgetItem* it) {
+  const QVariant idx = it ? it->data(0, kOutlineIndexRole) : QVariant();
+  if (!idx.isValid() || idx.toInt() < 0 || idx.toInt() >= outline_.size()) {
+    if (it) {
+      view_->goToPage(it->data(0, Qt::UserRole).toInt());
+    }
+    return;
+  }
+  const PdfOutlineEntry& e = outline_.at(idx.toInt());
+  view_->goToPage(e.page, e.y > 0.03 ? e.y - 0.02 : 0.0);
+}
+
+// 0.4.1: Contents follows the page shown, choosing the deepest outline entry on the latest page at or before it, and
+// keeping the entry the user clicked while it still matches (a click on a section never falls back to its chapter).
+void PdfReaderWidget::syncContents() {
+  if (!book_ || outline_.isEmpty()) {
+    return;
+  }
+  QTreeWidgetItem* current = toc_->currentItem();
+  const QVariant cur = current ? current->data(0, kOutlineIndexRole) : QVariant();
+  // "Reached" = in the top third of the view, as readers judge "the section I'm in".
+  const int page = view_->currentPage();
+  const QRectF pr = view_->pageRect(page);
+  const double look = pr.height() > 0 ? view_->viewport()->height() / 3.0 / pr.height() : 0.0;
+  const int best = bestPdfOutlineIndex(outline_, page, cur.isValid() ? cur.toInt() : -1, view_->currentPageY() + look);
+  if (best < 0) {
+    return;
+  }
+  for (QTreeWidgetItemIterator it(toc_); *it; ++it) {
+    const QVariant idx = (*it)->data(0, kOutlineIndexRole);
+    if (idx.isValid() && idx.toInt() == best) {
+      if (*it != current) {
+        QSignalBlocker block(toc_);
+        toc_->setCurrentItem(*it);
+      }
+      toc_->scrollToItem(*it);
+      return;
+    }
   }
 }
 

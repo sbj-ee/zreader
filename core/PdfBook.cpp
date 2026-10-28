@@ -76,7 +76,8 @@ QString PdfBook::pageText(int page) const {
 }
 
 namespace {
-void walk(const QPdfBookmarkModel& model, const QModelIndex& parent, int level, QList<PdfOutlineEntry>* out) {
+void walk(const QPdfBookmarkModel& model, const QModelIndex& parent, int level, QList<PdfOutlineEntry>* out,
+          QPdfDocument* doc) {
   const int rows = model.rowCount(parent);
   for (int r = 0; r < rows; ++r) {
     const QModelIndex i = model.index(r, 0, parent);
@@ -84,8 +85,17 @@ void walk(const QPdfBookmarkModel& model, const QModelIndex& parent, int level, 
     e.title = i.data(int(QPdfBookmarkModel::Role::Title)).toString().simplified();
     e.level = level;
     e.page = std::max(0, i.data(int(QPdfBookmarkModel::Role::Page)).toInt());
+    // 0.4.1: where on the page the entry points (QtPdf gives points from the top-left), so a click lands on the
+    // heading or figure rather than the top of its page.
+    if (const QVariant loc = i.data(int(QPdfBookmarkModel::Role::Location)); loc.isValid() && doc) {
+      const double h = doc->pagePointSize(e.page).height();
+      const double py = loc.toPointF().y();
+      if (h > 0 && py > 0) {
+        e.y = std::clamp(py / h, 0.0, 1.0);
+      }
+    }
     out->append(e);
-    walk(model, i, level + 1, out);
+    walk(model, i, level + 1, out, doc);
   }
 }
 }  // namespace
@@ -94,7 +104,7 @@ QList<PdfOutlineEntry> PdfBook::outline() const {
   QPdfBookmarkModel model;
   model.setDocument(doc_.get());
   QList<PdfOutlineEntry> out;
-  walk(model, QModelIndex(), 0, &out);
+  walk(model, QModelIndex(), 0, &out, doc_.get());
   return out;
 }
 
