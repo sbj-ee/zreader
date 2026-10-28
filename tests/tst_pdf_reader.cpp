@@ -2,6 +2,8 @@
 // selection and copy, bookmarks, the position saved and restored, and the rule that a page is never recoloured:
 // the night theme changes the surround only. Fixture: tests/data/pdf/outline.pdf.
 #include "EpubFixture.hpp"
+
+#include <QTreeWidget>
 #include "Library.hpp"
 #include "PdfReaderWidget.hpp"
 #include "StyleTokens.hpp"
@@ -72,6 +74,35 @@ class TstPdfReader : public QObject {
     w.show();
     QVERIFY(w.openBook(id_));
     QCOMPARE(w.tocEntryCount(), 4);  // Limits > One-sided limits, Integrals, Series
+  }
+
+  // 0.4.1 regression: Contents follows the page and keeps the clicked (deeper) entry instead of its parent.
+  void contentsKeepsClickedSectionAndFollowsPage() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 600);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    w.showContents(true);
+    QTreeWidget* toc = w.tocTree();
+    QTreeWidgetItem* limits = toc->topLevelItem(0);
+    QVERIFY(limits && limits->childCount() == 1);
+    QTreeWidgetItem* oneSided = limits->child(0);  // same page as "Limits"
+    toc->expandItem(limits);
+    QTest::qWait(50);
+    const QRect r = toc->visualItemRect(oneSided);
+    QTest::mouseClick(toc->viewport(), Qt::LeftButton, {}, r.center());
+    QTest::qWait(200);
+    QCOMPARE(toc->currentItem(), oneSided);
+    // ...and it went to the subsection's place on the page, not the top of page 1.
+    QCOMPARE(w.view()->currentPage(), 0);
+    QVERIFY2(w.view()->currentPageY() > 0.1, qPrintable(QString::number(w.view()->currentPageY())));
+    w.goToPage(2);
+    QTest::qWait(200);
+    QCOMPARE(toc->currentItem()->text(0), QStringLiteral("Series"));
+    w.goToPage(1);
+    QTest::qWait(200);
+    QCOMPARE(toc->currentItem()->text(0), QStringLiteral("Integrals"));
   }
 
   void goToPageMovesAndReportsPosition() {

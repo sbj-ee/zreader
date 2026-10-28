@@ -26,6 +26,8 @@ zreader_add_test(tst_cover_gui)
 zreader_add_test(tst_library)
 # PDF books (0.4.0): PdfBook over QtPdf, PDF import, linked ePub+PDF books, PDF positions and search.
 zreader_add_test(tst_pdf)
+# Contents highlight (0.4.1): the deepest matching entry, and a clicked section stays selected.
+zreader_add_test(tst_tocmatch)
 zreader_add_test(tst_annotations)
 zreader_add_test(tst_watch)
 zreader_add_test(tst_epub_resources)

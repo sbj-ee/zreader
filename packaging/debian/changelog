@@ -1,3 +1,13 @@
+zreader (0.4.1) unstable; urgency=medium
+
+  * Contents keeps a clicked section highlighted instead of jumping to its
+    chapter; the deepest matching entry wins (ePub fragments, PDF pages).
+  * Links to figures land with the figure on screen (paged and continuous),
+    and stay there after re-layout; PDF outline entries go to their place
+    on the page.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Tue, 27 Oct 2026 20:45:00 -0500
+
 zreader (0.4.0) unstable; urgency=medium
 
   * Import and read PDF books (Qt PDF): continuous pages, zoom and fit,

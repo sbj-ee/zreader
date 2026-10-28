@@ -25,6 +25,7 @@ class QSplitter;
 class QTabWidget;
 class QToolBar;
 class QTreeWidget;
+class QTreeWidgetItem;
 class QAction;
 class QPdfSearchModel;
 
@@ -138,6 +139,7 @@ class PdfReaderWidget : public QWidget {
   void copySelection() const;
   void showContents(bool on);
   int tocEntryCount() const;
+  QTreeWidget* tocTree() const { return toc_; }  // tests
   int searchHitCount() const;
 
  signals:
@@ -152,6 +154,8 @@ class PdfReaderWidget : public QWidget {
  private:
   void buildUi();
   void fillContents();
+  void syncContents();
+  void goToOutlineItem(QTreeWidgetItem* it);
   void fillBookmarks();
   void saveState();
   void syncActions();
@@ -164,6 +168,7 @@ class PdfReaderWidget : public QWidget {
   QSplitter* splitter_ = nullptr;
   QTabWidget* side_ = nullptr;
   QTreeWidget* toc_ = nullptr;
+  QList<PdfOutlineEntry> outline_;
   QListWidget* bookmarks_ = nullptr;
   QListWidget* hits_ = nullptr;
   QLineEdit* searchBox_ = nullptr;

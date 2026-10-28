@@ -6,6 +6,22 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
 before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
 
+## 0.4.1 - 2026-10-27
+
+### Fixed
+- **Contents keeps the section you clicked.** Clicking a section (say 10.5) in an ePub's Contents moved the highlight
+  back to its chapter once the page loaded, so a second click was needed. The highlight now goes to the deepest entry
+  that matches the document *and* its `#fragment`, and the entry you clicked stays selected while it still matches
+  (`core/TocMatch`).
+- **PDF Contents follows the page.** The PDF reader's Contents now highlights the deepest outline entry reached (by
+  page and position on the page), keeping a clicked entry until you read past a later one. Clicking an entry goes to
+  its place on the page, not just the top of the page.
+- **Figure links show the figure.** A link to a figure (a List of Figures, a cross-reference, Contents) landed on a
+  page without the figure, notably in paged mode, and a re-layout could move it away again. A `#fragment` link now
+  shows its target; for a figure the image itself (a `<figure>`, or pandoc-style markup with the id on an empty `<a>`
+  in the caption paragraph and the image in the next one, as in the EE Book). The target is re-resolved after
+  re-pagination (settings, window size, MathJax, late images) until you turn, scroll or click.
+
 ## 0.4.0 - 2026-10-26
 
 ### Added

@@ -232,7 +232,8 @@ class ReaderWidget : public QWidget {
   void bookmarkMenu(const QPoint& pos);
   void highlightMenuAt(const QPoint& pos);
   void editBookmark(qint64 id, bool rename);
-  void highlightTocFor(const QString& zipPath);
+  void scrollToFragment(const QString& fragment);
+  void highlightTocFor(const QString& zipPath, const QString& fragment = {});
   QString chapterTitle(int spineIndex) const;
   void jumpInPage(qint64 offset, const QString& findTerm);
   void setLoading(bool loading, const QString& message = {});
