@@ -6,6 +6,14 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
 before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
 
+## 0.4.3 - 2026-10-29
+
+### Changed
+- **The PDF reader's Library button says "Library".** The button at the left of the PDF toolbar showed only a faint
+  arrow, so the way back to the shelf was easy to miss. It now shows "Library" beside the arrow, like the ePub reader's
+  button, with the tooltip "Back to the library (Esc)". Esc and Alt+Left both go back; with text selected, the first Esc
+  still clears the selection.
+
 ## 0.4.1 - 2026-10-27
 
 ### Fixed

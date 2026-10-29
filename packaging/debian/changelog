@@ -1,3 +1,11 @@
+zreader (0.4.3) unstable; urgency=medium
+
+  * PDF reader: the Library button shows its label next to the arrow, like
+    the ePub reader; tooltip "Back to the library (Esc)"; Esc and Alt+Left
+    go back (Esc clears a text selection first).
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Thu, 29 Oct 2026 03:10:00 -0500
+
 zreader (0.4.1) unstable; urgency=medium
 
   * Contents keeps a clicked section highlighted instead of jumping to its

@@ -12,7 +12,11 @@
 #include <QClipboard>
 #include <QListWidget>
 #include <QScrollBar>
+#include <QIcon>
+#include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QToolBar>
+#include <QToolButton>
 #include <QtTest>
 
 using namespace zreader;
@@ -28,6 +32,9 @@ class TstPdfReader : public QObject {
  private slots:
   void initTestCase() {
     QVERIFY(dir_.isValid());
+    if (!qEnvironmentVariableIsEmpty("ZREADER_SHOT_DIR")) {
+      QIcon::setThemeName(QStringLiteral("gnome"));  // a headless run has no desktop icon theme; the shots need the arrow
+    }
     Library::Options o;
     o.dbPath = dir_.filePath(QStringLiteral("library.db"));
     o.booksDir = dir_.filePath(QStringLiteral("books"));
@@ -161,6 +168,58 @@ class TstPdfReader : public QObject {
     QVERIFY(grabView(w) != before);  // the hit is painted
     w.search(QString());
     QCOMPARE(w.searchHitCount(), 0);
+  }
+
+  // 0.4.3: the Library button carries its label (like the ePub reader's), Esc and Alt+Left go back, and Esc with text
+  // selected clears the selection first. ZREADER_SHOT_DIR, if set, receives a grab of the toolbar.
+  void libraryButtonLabelledAndEscGoesBack() {
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    auto* bar = w.findChild<QToolBar*>(QStringLiteral("pdfToolbar"));
+    QVERIFY(bar);
+    const QByteArray shotDir = qgetenv("ZREADER_SHOT_DIR");
+    if (!shotDir.isEmpty()) {
+      bar->grab().save(QString::fromLocal8Bit(shotDir) + QStringLiteral("/pdf-toolbar.png"));
+      w.grab().save(QString::fromLocal8Bit(shotDir) + QStringLiteral("/pdf-reader.png"));
+    }
+    QAction* lib = nullptr;
+    for (QAction* a : bar->actions()) {
+      if (a->text() == QStringLiteral("Library")) {
+        lib = a;
+      }
+    }
+    QVERIFY(lib);
+    auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(lib));
+    QVERIFY(button);
+    QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(lib->toolTip(), QStringLiteral("Back to the library (Esc)"));
+    QVERIFY(lib->shortcuts().contains(QKeySequence(Qt::Key_Escape)));
+    QVERIFY(lib->shortcuts().contains(QKeySequence(Qt::ALT | Qt::Key_Left)));
+
+    QSignalSpy back(&w, &PdfReaderWidget::backRequested);
+    // With a selection, the first Esc clears it and stays; the second goes back.
+    const QRectF r = w.view()->pageRect(0);
+    QWidget* vp = w.view()->viewport();
+    const QPoint a = (r.topLeft() + QPointF(5, 5)).toPoint();
+    const QPoint b = (r.topLeft() + QPointF(r.width() - 5, r.height() * 0.6)).toPoint();
+    QTest::mousePress(vp, Qt::LeftButton, {}, a);
+    QMouseEvent move(QEvent::MouseMove, QPointF(b), vp->mapToGlobal(QPointF(b)), Qt::NoButton, Qt::LeftButton, {});
+    QApplication::sendEvent(vp, &move);
+    QTest::mouseRelease(vp, Qt::LeftButton, {}, b);
+    QVERIFY(!w.view()->selectedText().isEmpty());
+    w.activateWindow();
+    vp->setFocus();
+    QTest::keyClick(vp, Qt::Key_Escape);
+    QVERIFY(w.view()->selectedText().isEmpty());
+    QCOMPARE(back.count(), 0);
+    QTest::keyClick(vp, Qt::Key_Escape);
+    QCOMPARE(back.count(), 1);
+    // The button (and its Alt+Left / Esc shortcuts) run the same action: back when nothing is selected.
+    lib->trigger();
+    QCOMPARE(back.count(), 2);
   }
 
   void selectionCopiesText() {

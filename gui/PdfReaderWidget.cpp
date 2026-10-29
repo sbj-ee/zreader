@@ -20,6 +20,7 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -554,7 +555,20 @@ void PdfReaderWidget::buildUi() {
     connect(a, &QAction::triggered, this, slot);
     return a;
   };
-  add(tr("Library"), QKeySequence(Qt::ALT | Qt::Key_Left), [this] { emit backRequested(); }, "go-previous");
+  // 0.4.3: labelled like the ePub reader's Library button; Esc (and Alt+Left) go back. With text selected, Esc clears
+  // the selection first, as before.
+  libraryAction_ = add(tr("Library"), QKeySequence(Qt::ALT | Qt::Key_Left), [this] {
+    if (view_->selectedText().isEmpty()) {
+      emit backRequested();
+    } else {
+      view_->clearSelection();
+    }
+  }, "go-previous");
+  libraryAction_->setShortcuts({QKeySequence(Qt::Key_Escape), QKeySequence(Qt::ALT | Qt::Key_Left)});
+  libraryAction_->setToolTip(tr("Back to the library (Esc)"));
+  if (auto* b = qobject_cast<QToolButton*>(toolbar_->widgetForAction(libraryAction_))) {
+    b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  }
   contentsAction_ = add(tr("Contents"), QKeySequence(Qt::CTRL | Qt::Key_T), [this](bool on) { showContents(on); });
   contentsAction_->setCheckable(true);
   bookmarkAction_ = add(tr("Bookmark"), QKeySequence(Qt::CTRL | Qt::Key_D), [this] { toggleBookmark(); });

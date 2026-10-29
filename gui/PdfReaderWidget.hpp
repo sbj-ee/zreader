@@ -174,6 +174,7 @@ class PdfReaderWidget : public QWidget {
   QLineEdit* searchBox_ = nullptr;
   QLabel* zoomLabel_ = nullptr;
   PdfPageView* view_ = nullptr;
+  QAction* libraryAction_ = nullptr;
   QAction* contentsAction_ = nullptr;
   QAction* bookmarkAction_ = nullptr;
   QAction* fitWidthAction_ = nullptr;
