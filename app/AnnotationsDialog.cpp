@@ -2,6 +2,7 @@
 
 #include "AnnotationExport.hpp"
 #include "EpubBook.hpp"
+#include "ReturnActivates.hpp"
 #include "RichTextDelegate.hpp"
 
 #include <QDateTime>
@@ -87,6 +88,8 @@ AnnotationsDialog::AnnotationsDialog(Library* library, const ReaderTheme& theme,
   connect(delBtn, &QPushButton::clicked, this, [this] { deleteCurrent(true); });
   connect(expBtn, &QPushButton::clicked, this, &AnnotationsDialog::exportCurrent);
   connect(close, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  returnActivates(bookmarks_);
+  returnActivates(highlights_);
   connect(bookmarks_, &QListWidget::itemActivated, this, [this] { openCurrent(); });
   connect(highlights_, &QListWidget::itemActivated, this, [this] { openCurrent(); });
   resize(720, 520);

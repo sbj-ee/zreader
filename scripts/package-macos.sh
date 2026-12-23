@@ -160,6 +160,20 @@ done < <(find "$app" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \)
 echo "== dyld simulation for zreader and the WebEngine helper, Qt version consistency (never launches the app)"
 "$here/scripts/check-macos-bundle.sh" "$app" || { echo "the bundle would not start: see scripts/check-macos-bundle.sh output above" >&2; exit 1; }
 
+# A library built for a newer macOS than the app's own minimum may stop the app from starting on an older Mac.
+min=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")
+newer=$(find "$app" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \) | while IFS= read -r f; do
+  m=$(otool -l "$f" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f && $1=="minos"{print $2; exit}')
+  if [ -n "$m" ] && [ "${m%%.*}" -gt "${min%%.*}" ]; then echo "  ${f#"$app"/} (macOS $m)"; fi
+done)
+if [ -n "$newer" ]; then
+  echo "warning: the app supports macOS $min, but these were built for a newer one:" >&2
+  echo "$newer" >&2
+  echo "  for a .dmg to publish, build libzip with scripts/macos-libzip.sh first (docs/PACKAGING.md)" >&2
+else
+  echo "== every binary supports macOS $min"
+fi
+
 if [ "$sign" = 1 ]; then
   echo "== ad-hoc codesign"
   xattr -cr "$app"

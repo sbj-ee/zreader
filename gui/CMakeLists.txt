@@ -12,6 +12,7 @@ add_library(zreader_gui STATIC
   StyleTokens.cpp StyleTokens.hpp
   PdfReaderWidget.cpp PdfReaderWidget.hpp
   PageTurn.cpp PageTurn.hpp
+  ReturnActivates.cpp ReturnActivates.hpp
   ShelfLayout.cpp ShelfLayout.hpp
   ShelfView.cpp ShelfView.hpp
   LibraryWidget.cpp LibraryWidget.hpp

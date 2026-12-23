@@ -43,8 +43,9 @@ built with.
 
 ## Each release
 
-1. Build the packages: `scripts/package-deb.sh` on Linux, `scripts/package-macos.sh --qt-prefix ...` on the Mac. Copy both
-   files next to each other on the machine that holds your signing key.
+1. Build the packages: `scripts/package-deb.sh` on Linux, `scripts/package-macos.sh --qt-prefix ...` on the Mac (with
+   the libzip from `scripts/macos-libzip.sh`, see [PACKAGING.md](PACKAGING.md)). Copy both files next to each other
+   on the machine that holds your signing key.
 2. Make the checksum file and **sign it** (this is the signing step; it asks for the key password):
 
    ```sh

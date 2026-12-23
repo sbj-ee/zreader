@@ -65,6 +65,14 @@ class TstHtmlText : public QObject {
              QStringLiteral("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><p>caf\u00E9</p>"));
     QCOMPARE(decodeMarkup(QByteArray("<meta charset=\"windows-1252\"><p>\x93hi\x94</p>")),
              QStringLiteral("<meta charset=\"windows-1252\"><p>\u201Chi\u201D</p>"));
+    // an alias, the euro sign, a Latin-1 letter and a byte Windows-1252 does not define
+    QCOMPARE(decodeMarkup(QByteArray("<meta charset=\"CP1252\"><p>\x80 caf\xE9 \x81</p>")),
+             QStringLiteral("<meta charset=\"CP1252\"><p>\u20AC caf\u00E9 \uFFFD</p>"));
+    // other old encodings come from ICU, or from the system on macOS
+    QCOMPARE(decodeMarkup(QByteArray("<meta charset=\"windows-1251\"><p>\xCF\xF0\xE8</p>")),
+             QStringLiteral("<meta charset=\"windows-1251\"><p>\u041F\u0440\u0438</p>"));
+    QCOMPARE(decodeMarkup(QByteArray("<meta charset=\"no-such-charset\"><p>caf\xC3\xA9</p>")),
+             QStringLiteral("<meta charset=\"no-such-charset\"><p>caf\u00E9</p>"));
     QCOMPARE(decodeMarkup(QByteArray("<?xml version=\"1.0\" encoding=\"UTF-8\"?><p>ok \xE2\x82\xAC</p>")),
              QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?><p>ok \u20AC</p>"));
   }

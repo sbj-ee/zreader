@@ -377,18 +377,24 @@ class TstReader : public QObject {
     const double lh = o.value(QStringLiteral("plain")).toObject().value(QStringLiteral("lh")).toDouble();
     QVERIFY(lh > 5);
     QVERIFY2(qAbs(plainH - lh) < 1.5, "plain paragraph is one line");
+    double tolerance = 1.5;
+#ifdef Q_OS_MACOS
+    if (publisher) {
+      tolerance = 4;  // "line-height: normal" follows the fonts on the line, and a macOS fallback font is about 3 px taller
+    }
+#endif
     for (const QString& id : {QStringLiteral("chem"), QStringLiteral("nested"), QStringLiteral("edges"), QStringLiteral("units"),
                               QStringLiteral("tail")}) {
       const double h = o.value(id).toObject().value(QStringLiteral("h")).toDouble();
       const double lines = std::round(h / lh);
-      QVERIFY2(qAbs(h - lines * lh) < 1.5,
+      QVERIFY2(qAbs(h - lines * lh) < tolerance,
                qPrintable(QStringLiteral("%1: height %2 is not a multiple of line height %3").arg(id).arg(h).arg(lh)));
     }
     for (const QString& id : {QStringLiteral("many"), QStringLiteral("manyplain")}) {
       const double h = o.value(id).toObject().value(QStringLiteral("h")).toDouble();
       const double lines = std::round(h / lh);
       QVERIFY2(lines >= 3, "long paragraph wraps");
-      QVERIFY2(qAbs(h - lines * lh) < 1.5,
+      QVERIFY2(qAbs(h - lines * lh) < tolerance,
                qPrintable(QStringLiteral("%1: height %2 is not a multiple of line height %3").arg(id).arg(h).arg(lh)));
     }
     // And with many sub/sup the paragraph is not taller than plain text of the same length by more than the
@@ -466,6 +472,10 @@ class TstReader : public QObject {
     const QString required = kSubSupUnicode;
     QStringList stack = {QStringLiteral("Noto Serif")};  // default serif on the dev box; others come from the fallback list
     stack += readerFallbackFamilies();
+#ifdef Q_OS_MACOS
+    // No text font on macOS has U+2C7C (subscript j); the system's own per-glyph fallback, which Chromium asks last, is Menlo.
+    stack << QStringLiteral("Menlo");
+#endif
     const QStringList installed = QFontDatabase::families();
     QSet<uint> missing;
     for (uint cp : required.toUcs4()) {
@@ -1178,7 +1188,11 @@ class TstReader : public QObject {
     for (const QString& f : choices.mid(3)) {
       QVERIFY2(!QFontDatabase::isFixedPitch(f), qPrintable(f + " is monospaced"));
     }
+#ifdef Q_OS_MACOS
+    QVERIFY(choices.contains(QStringLiteral("Georgia")));  // ships with macOS
+#else
     QVERIFY(choices.contains(QStringLiteral("DejaVu Sans")) || choices.contains(QStringLiteral("Noto Serif")));
+#endif
     AppearanceDialog dlg(ReaderSettings{});
     QCOMPARE(dlg.fontCombo()->itemText(0), QStringLiteral("Serif"));
     QCOMPARE(dlg.fontCombo()->itemText(2), QStringLiteral("Monospace"));

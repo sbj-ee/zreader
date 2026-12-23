@@ -40,7 +40,7 @@ What the package is:
 Install and remove (needs root, run it yourself):
 
 ```sh
-sudo apt install ./zreader_1.0.0_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
+sudo apt install ./zreader_1.0.1_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
 zreader                                          # or from the application menu
 sudo apt remove zreader                          # (purge removes nothing more: no config files)
 ```
@@ -69,6 +69,20 @@ not under `--qt-prefix`, the script looks in Homebrew's `qtwebengine` keg and th
   Qt base, and Homebrew's `qtbase` can be ahead of its `qtwebengine`: compare `brew info qtbase qtwebengine` first, and set
   `HOMEBREW_NO_AUTO_UPDATE=1` so an install does not upgrade Qt underneath it.
 - Build on an APFS volume. ExFAT has no symlinks, so Qt frameworks and app bundles cannot live there.
+
+### A `.dmg` for other Macs: libzip
+
+Homebrew builds libzip (and the liblzma and libzstd it links) for the macOS it is installed on, and `macdeployqt` bundles
+them, so the app may not start on an older macOS than the build machine's. For a release, build libzip for
+`ZREADER_MACOS_MIN` first; nothing is installed outside the work folder:
+
+```sh
+scripts/macos-libzip.sh ~/zreader-build
+PKG_CONFIG_PATH=~/zreader-build/libzip/lib/pkgconfig scripts/package-macos.sh --qt-prefix <Qt prefix>
+```
+
+`package-macos.sh` lists any bundled binary that needs a newer macOS than the app says it supports. The Qt prefix must also
+include the **Qt PDF** module.
 
 ### Homebrew's split Qt: what `package-macos.sh` works around
 

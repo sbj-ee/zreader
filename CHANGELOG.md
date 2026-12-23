@@ -6,6 +6,22 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
 1.0.0 were private builds.
 
+## 1.0.1 - 2026-12-23
+
+### Added
+- **A macOS package.** The release has a `.dmg` for Apple Silicon, macOS 14 and later (tested on macOS 27).
+- `scripts/macos-libzip.sh` builds a libzip that runs on macOS 14, and `package-macos.sh` warns when a bundled library needs a
+  newer macOS than the app does.
+
+### Fixed
+- **macOS: Return opens the selected item.** Qt on macOS does not treat Return as "open", so it did nothing in the library's
+  views, or in the reader's contents, bookmarks, highlights and search results. It now works as on Linux.
+- **macOS: books in older text encodings are read correctly.** Text extracted from chapters in Windows-1252 and other
+  non-Unicode encodings lost its curly quotes and accented letters, for example in search. Books imported before
+  this version keep the text that was stored then.
+- **A dragged page turn can no longer get stuck.** If the mouse button's release was missed during the drag, the turning page
+  stayed on the screen. It now finishes or goes back, as after a normal release.
+
 ## 1.0.0 - 2026-12-23
 
 First public release: https://github.com/sbj-ee/zreader

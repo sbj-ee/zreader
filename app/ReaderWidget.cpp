@@ -7,6 +7,7 @@
 #include "MathJaxAssets.hpp"
 #include "NoteDialog.hpp"
 #include "ReaderScript.hpp"
+#include "ReturnActivates.hpp"
 #include "RichTextDelegate.hpp"
 #include "TocMatch.hpp"
 
@@ -304,6 +305,9 @@ void ReaderWidget::buildUi() {
       goToHref(href);
     }
   });
+  for (QAbstractItemView* view : std::initializer_list<QAbstractItemView*>{toc_, bookmarks_, highlights_, results_}) {
+    returnActivates(view);
+  }
   connect(toc_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it) {
     const QString href = it->data(0, kHrefRole).toString();
     if (!href.isEmpty() && QUrl(href).toString() != lastTocPath_) {
@@ -1404,6 +1408,9 @@ bool ReaderWidget::handleEdgeMouse(QObject* watched, QMouseEvent* me) {
         return false;
       }
       if (!(me->buttons() & Qt::LeftButton)) {
+        if (edge_.dragging) {
+          overlay_->release();  // the release was missed: settle the turn, or its picture would stay over the page
+        }
         edge_ = EdgePress();
         return false;
       }

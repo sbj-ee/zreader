@@ -28,6 +28,7 @@
 #include <QIcon>
 #include <QPixmap>
 #include <QPushButton>
+#include <QScreen>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTableWidget>
@@ -476,7 +477,8 @@ class TstAppWindow : public QObject {
     QPoint pos;
     {
       MainWindow win(optionsFor(d));
-      win.resize(913, 611);
+      // Qt restores a window no wider than the screen; the offscreen platform's is only 800 px.
+      win.resize(std::min(913, win.screen()->availableGeometry().width() - 40), 611);
       win.move(61, 47);
       win.show();
       QVERIFY(QTest::qWaitForWindowExposed(&win));

@@ -2,6 +2,7 @@
 
 #include "CoverDelegate.hpp"
 #include "MetadataDialog.hpp"
+#include "ReturnActivates.hpp"
 #include "ShelfView.hpp"
 
 #include <QAction>
@@ -233,6 +234,9 @@ void LibraryWidget::buildUi() {
   contentStack_->addWidget(emptyLabel_);
 
   // Opening a book: double-click or Enter.
+  for (QAbstractItemView* view : std::initializer_list<QAbstractItemView*>{grid_, table_, spines_, shelf_}) {
+    returnActivates(view);
+  }
   connect(grid_, &QAbstractItemView::activated, this, [this](const QModelIndex& i) {
     const qint64 id = model_->bookIdAt(i);
     if (id > 0) {

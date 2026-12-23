@@ -4,6 +4,10 @@
 #include <QSet>
 #include <QStringDecoder>
 
+#ifdef Q_OS_MACOS
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 namespace zreader {
 
 namespace {
@@ -204,6 +208,47 @@ QString htmlNamedEntity(const QString& name, bool* ok) {
   return namedEntityImpl(name, ok);
 }
 
+// QStringDecoder knows encodings beyond UTF and Latin-1 only when Qt was built with ICU, which Qt's macOS builds are not.
+// Windows-1252, by far the most common one in old books, is decoded here so it is the same on every platform.
+static QString decodeWindows1252(const QByteArray& bytes) {
+  static constexpr char16_t kHigh[32] = {  // 0x80 to 0x9F; the rest is Latin-1
+      0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+      0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD,
+      0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+      0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178,
+  };
+  QString out = QString::fromLatin1(bytes);
+  for (QChar& c : out) {
+    if (c.unicode() >= 0x80 && c.unicode() <= 0x9F) {
+      c = QChar(kHigh[c.unicode() - 0x80]);
+    }
+  }
+  return out;
+}
+
+#ifdef Q_OS_MACOS
+// Any other encoding the system knows (windows-1251, shift_jis, ...); a null string when it can't be decoded.
+static QString decodeWithSystem(const QByteArray& charset, const QByteArray& bytes) {
+  const CFStringRef name = CFStringCreateWithCString(nullptr, charset.constData(), kCFStringEncodingASCII);
+  if (!name) {
+    return {};
+  }
+  const CFStringEncoding encoding = CFStringConvertIANACharSetNameToEncoding(name);
+  CFRelease(name);
+  if (encoding == kCFStringEncodingInvalidId) {
+    return {};
+  }
+  const CFStringRef text = CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(bytes.constData()),
+                                                   static_cast<CFIndex>(bytes.size()), encoding, false);
+  if (!text) {
+    return {};
+  }
+  const QString out = QString::fromCFString(text);
+  CFRelease(text);
+  return out;
+}
+#endif
+
 QString decodeMarkup(const QByteArray& bytes) {
   if (bytes.startsWith("\xEF\xBB\xBF")) {
     return QString::fromUtf8(bytes.constData() + 3, bytes.size() - 3);
@@ -231,11 +276,19 @@ QString decodeMarkup(const QByteArray& bytes) {
     }
     charset = head.mid(p, e - p);
   }
+  if (charset == "windows-1252" || charset == "cp1252" || charset == "x-cp1252") {
+    return decodeWindows1252(bytes);
+  }
   if (!charset.isEmpty() && charset != "utf-8" && charset != "utf8") {
     QStringDecoder dec(charset.constData());
     if (dec.isValid()) {
       return dec.decode(bytes);
     }
+#ifdef Q_OS_MACOS
+    if (const QString text = decodeWithSystem(charset, bytes); !text.isEmpty()) {
+      return text;
+    }
+#endif
   }
   return QString::fromUtf8(bytes);
 }

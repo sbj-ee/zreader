@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ReturnActivates.hpp"
 #include "StyleTokens.hpp"
 #include "TocMatch.hpp"
 
@@ -629,6 +630,7 @@ void PdfReaderWidget::buildUi() {
   layout->addWidget(splitter_, 1);
   setFocusProxy(view_);
 
+  returnActivates(toc_);
   connect(toc_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
   connect(toc_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
   connect(bookmarks_, &QListWidget::itemClicked, this,

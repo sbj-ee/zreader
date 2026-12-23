@@ -29,6 +29,9 @@ target_include_directories(zreader_core PUBLIC
   ${PROJECT_SOURCE_DIR}/third_party/tweetnacl
   ${ZREADER_GENERATED_DIR})
 target_link_libraries(zreader_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network Qt6::Pdf ${ZREADER_LIBZIP_TARGET})
+if(APPLE)
+  target_link_libraries(zreader_core PUBLIC "-framework CoreFoundation")  # text encodings (HtmlText.cpp)
+endif()
 zreader_set_warnings(zreader_core)
 
 # The short git commit, baked in by a target that runs on every build and rewrites the header only when the commit

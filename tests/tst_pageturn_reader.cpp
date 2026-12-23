@@ -787,6 +787,39 @@ class TstPageTurnReader : public QObject {
     QCOMPARE(page(), 1);
   }
 
+  // The button release can be missed (another window takes the mouse): the next move has no button down. The turn must
+  // still settle, not leave its picture over the page.
+  void aDragWhoseReleaseWasMissedStillSettles() {
+    configure(QStringLiteral("curl"));
+    toFirstPage();
+    QWidget* v = reader_->webView();
+    const int y = v->height() / 2;
+    const int x0 = v->width() - reader_->edgeZoneWidth() / 2;
+    // Real mouse events go to the page's inner widget. It tracks the mouse, so it also gets moves with no button down.
+    QWidget* inner = v->focusProxy();
+    QVERIFY(inner && inner->hasMouseTracking());
+    const auto move = [v, inner](const QPoint& p, Qt::MouseButtons buttons) {
+      QMouseEvent e(QEvent::MouseMove, QPointF(inner->mapFrom(v, p)), v->mapToGlobal(QPointF(p)), Qt::NoButton, buttons,
+                    Qt::NoModifier);
+      QApplication::sendEvent(inner, &e);
+    };
+    QTest::mousePress(v, Qt::LeftButton, Qt::NoModifier, QPoint(x0, y));
+    for (int i = 1; i <= 14; ++i) {
+      move(QPoint(x0 - i * 40, y), Qt::LeftButton);
+      QTest::qWait(10);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(reader_->turnOverlay()->state() == PageTurnOverlay::State::Dragging, 3000);
+    QSignalSpy settled(reader_->turnOverlay(), &PageTurnOverlay::settled);
+    move(QPoint(x0 - 560, y), Qt::NoButton);
+    QTRY_COMPARE_WITH_TIMEOUT(settled.count(), 1, 2000);
+    QVERIFY(waitIdle());
+    QVERIFY(!reader_->turnOverlay()->isVisible());
+    QCOMPARE(page(), 1);
+    QTest::mouseRelease(v, Qt::LeftButton, Qt::NoModifier, QPoint(x0 - 560, y));  // a late release changes nothing
+    QTest::qWait(300);
+    QCOMPARE(page(), 1);
+  }
+
   void draggingTheWrongWayDoesNothing() {
     configure(QStringLiteral("curl"));
     toFirstPage();

@@ -3,6 +3,7 @@
 #include "LibraryService.hpp"
 #include "LibraryWidget.hpp"
 #include "MetadataDialog.hpp"
+#include "ReturnActivates.hpp"
 #include "WatchFoldersDialog.hpp"
 
 #include <QApplication>
@@ -193,6 +194,38 @@ class TstGuiLibrary : public QObject {
   // Regression: a real double-click (not a synthetic activated()) must open the book in the cover grid and in the
   // list. The grid's default DoubleClicked edit trigger used to start an inline title editor instead, which swallows
   // activated(), so on macOS double-clicking a cover did nothing.
+  // Qt on macOS does not emit activated() for Return, so every list that opens things with it uses returnActivates().
+  void returnActivatesTheCurrentItemOnce() {
+    QListWidget list;
+    returnActivates(&list);
+    list.addItems({QStringLiteral("one"), QStringLiteral("two")});
+    list.item(1)->setFlags(list.item(1)->flags() | Qt::ItemIsEditable);
+    list.setEditTriggers(QAbstractItemView::NoEditTriggers);
+    list.show();
+    list.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&list));
+    list.setFocus();
+    QSignalSpy activated(&list, &QListWidget::itemActivated);
+    list.setCurrentItem(nullptr);
+    QTest::keyClick(&list, Qt::Key_Return);
+    QCOMPARE(activated.count(), 0);  // nothing selected
+    list.setCurrentRow(1);
+    QTest::keyClick(&list, Qt::Key_Return);
+    QCOMPARE(activated.count(), 1);
+    QTest::keyClick(&list, Qt::Key_Enter, Qt::KeypadModifier);
+    QCOMPARE(activated.count(), 2);
+
+    // The Return that finishes an inline edit commits it and opens nothing.
+    list.editItem(list.item(1));
+    auto* editor = list.findChild<QLineEdit*>();
+    QVERIFY(editor);
+    QTRY_VERIFY(editor->hasFocus());
+    editor->setText(QStringLiteral("renamed"));
+    QTest::keyClick(editor, Qt::Key_Return);
+    QTRY_COMPARE(list.item(1)->text(), QStringLiteral("renamed"));
+    QCOMPARE(activated.count(), 2);
+  }
+
   void doubleClickOpensBookInGridAndList() {
     LibraryWidget w(lib_.get());
     w.resize(900, 600);

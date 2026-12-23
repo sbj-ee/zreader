@@ -9,7 +9,7 @@ A native desktop ePub and PDF reader and library for Linux and macOS.
 - **Local only:** no cloud, no telemetry. The library database lives on your machine, and books cannot reach the network.
   The one network use is the optional update check, which asks GitHub for the latest release (see [Updating](#updating)); turn it
   off in Preferences ▸ Updates and zreader contacts nothing.
-- **Current version:** **1.0.0** (see [CHANGELOG.md](CHANGELOG.md)). Packages are on the
+- **Current version:** **1.0.1** (see [CHANGELOG.md](CHANGELOG.md)). Packages are on the
   [Releases page](https://github.com/sbj-ee/zreader/releases).
 - **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
   preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).
@@ -59,7 +59,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 ### Linux (.deb)
 
 ```sh
-sudo apt install ./zreader_1.0.0_amd64.deb            # a downloaded package
+sudo apt install ./zreader_1.0.1_amd64.deb            # a downloaded package
 
 scripts/package-deb.sh --inspect                      # writes build-pkg/zreader_<version>_<arch>.deb
 sudo apt install ./build-pkg/zreader_<version>_<arch>.deb    # needs root; apt pulls in the Qt / WebEngine packages
@@ -87,10 +87,9 @@ QtWebEngineCore match.
   Applications, then open it once and use System Settings ▸ Privacy & Security ▸ **Open Anyway**, or run
   `xattr -dr com.apple.quarantine /Applications/zreader.app`. On macOS 15 and later right-click ▸ Open no longer bypasses
   Gatekeeper.
-- **libzip caveat:** the libzip that `macdeployqt` bundles is the one on the build machine. A `.dmg` built on a machine
-  with macOS 27 carries a `libzip.5.dylib` with a minimum macOS of 27.0 (the app itself says 14.0), so it will not load on
-  older systems. Build on the oldest macOS you want to support, or use a libzip built for an older target.
-- The Mac build has been through static checks only so far; Mac-only behaviour is untested (see [Known gaps](#known-gaps)).
+- **Supported macOS versions:** Homebrew's libzip is built for the macOS it is installed on, so a `.dmg` that bundles it may not
+  start on an older Mac. Released images use a libzip built for macOS 14 with `scripts/macos-libzip.sh`
+  ([docs/PACKAGING.md](docs/PACKAGING.md)).
 
 ## Building from source
 
@@ -125,6 +124,9 @@ and open a book), `--version`. On macOS, build with `-DCMAKE_PREFIX_PATH=<Qt pre
   `tst_update_app`) need an X
   server because WebEngine's software scene graph crashes under `offscreen`; CMake wraps them in `xvfb-run` when it is
   installed.
+- **On macOS** run `QT_QPA_PLATFORM=offscreen ctest ...`; without that variable the WebEngine tests skip themselves. The exception
+  is `tst_pageturn_reader`, which compares pictures of the page and needs the real display:
+  `QT_QPA_PLATFORM=cocoa ctest --test-dir build -R tst_pageturn_reader` (it opens windows for a few minutes).
 - **Unset `ZREADER_GIT_COMMIT` before `ctest`.** The `buildinfo_script` test checks the commit detection and fails when the
   variable is set in the environment.
 - **GUI tests and screenshots must run on a sealed virtual display, never on your real desktop session** (a window
@@ -171,10 +173,9 @@ uses the same scheme; screenshots are in [docs/screenshots/update/](docs/screens
 ## Known gaps
 
 - There is no CI yet: releases are tagged, built and signed by hand ([docs/RELEASING.md](docs/RELEASING.md)).
-- **Mac-only behaviour is untested.** The `.dmg` has had static checks only (image verifies, signature, bundle check) and has
-  not been launched. On macOS 3 font tests and 1 window-size test fail. The `.dmg` also needs macOS 27 for now (libzip
-  caveat above).
-- **Importer:** a Windows-1252 fix is still open; obfuscated fonts (`META-INF/encryption.xml`) are not decoded; there is no
+- **The Mac app is tested on one Mac** (Apple Silicon, macOS 27). Its libraries are built for macOS 14 and later, but it has not
+  been run on those older versions.
+- **Importer:** obfuscated fonts (`META-INF/encryption.xml`) are not decoded; there is no
   total-size cap beyond 512 MB per entry (see [docs/DESIGN.md](docs/DESIGN.md)).
 - **Shelf view:** reduced motion is not wired to the Shelf hover pull-out; the bay plates from the design are not built.
 - Annotation text is searchable in the all-books window only; a highlight spans one range within one chapter.
@@ -344,9 +345,9 @@ and the icon at launcher sizes.
 ## Version, commit and Help > About
 
 The main window title shows the version and the short git commit the build was made from, for example
-`zreader 1.0.0 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
-known); while a book is open it is `<book> — zreader 1.0.0 (abc1234)`. `zreader --version` and Help > About show the
-same `1.0.0 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
+`zreader 1.0.1 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
+known); while a book is open it is `<book> — zreader 1.0.1 (abc1234)`. `zreader --version` and Help > About show the
+same `1.0.1 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
 rewrites `generated/zreader_build_info.hpp` only when the value changed, so incremental builds never show a stale
 commit. Where the commit comes from, first match wins:
 
