@@ -3,7 +3,7 @@
 //
 //   zreader_pdf_shots OUTDIR [--pdf FILE]...
 //
-// Run only through ~/bin/zr-headless. Imports the fixture PDF and an ePub of the same book (one linked book), a few
+// Run only through xvfb-run. Imports the fixture PDF and an ePub of the same book (one linked book), a few
 // ePubs, and every --pdf; then saves: the shelf and the grid with the linked book, the PDF reader in paper (light),
 // sepia and night (dark), the contents from the PDF outline, a search hit, and one shot per --pdf.
 #include "EpubFixture.hpp"

@@ -19,7 +19,7 @@ QNetworkRequest UpdateChecker::makeRequest(const QUrl& url, const QString& serve
   req.setRawHeader("Accept", accept);
   req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
   req.setTransferTimeout(timeoutMs);  // no bytes for this long -> OperationCanceledError
-  if (!token.isEmpty() && sameOrigin(url, QUrl(server)) && tokenMayBeSentTo(url)) {
+  if (!token.isEmpty() && !isGitHubServer(server) && sameOrigin(url, QUrl(server)) && tokenMayBeSentTo(url)) {
     req.setRawHeader("Authorization", QByteArray("token ") + token.toUtf8());
   }
   return req;
@@ -66,13 +66,20 @@ QString UpdateChecker::failureReason(QNetworkReply* reply, bool* needsToken) con
   }
   const QString host = QUrl(server_).host();
   const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  if (status == 401 || status == 403 || status == 404) {
+  if (isGitHubServer(server_)) {
+    if (status == 404) {
+      return QStringLiteral("There is no published zreader release on GitHub.");
+    }
+    if (status == 403 || status == 429) {
+      return QStringLiteral("GitHub is limiting requests from this network right now (HTTP %1). Try again later.").arg(status);
+    }
+  } else if (status == 401 || status == 403 || status == 404) {
     if (token_.isEmpty()) {
       if (needsToken) {
         *needsToken = true;
       }
-      return QStringLiteral("The update server (%1) has no release to show without signing in. zreader's repository "
-                            "is private: add a read-only access token in Preferences > Updates.")
+      return QStringLiteral("The update server (%1) has no release to show without signing in. If the mirror "
+                            "is private, add a read-only access token in Preferences > Updates.")
           .arg(host);
     }
     if (status == 404) {
@@ -90,8 +97,8 @@ QString UpdateChecker::failureReason(QNetworkReply* reply, bool* needsToken) con
   switch (reply->error()) {
     case QNetworkReply::OperationCanceledError:
     case QNetworkReply::TimeoutError:
-      return QStringLiteral("The update check timed out: %1 did not answer. Is this computer on the same network as the "
-                            "server?")
+      return QStringLiteral("The update check timed out: %1 did not answer. Check the network "
+                            "connection and try again.")
           .arg(host);
     case QNetworkReply::HostNotFoundError:
     case QNetworkReply::ConnectionRefusedError:
@@ -101,7 +108,7 @@ QString UpdateChecker::failureReason(QNetworkReply* reply, bool* needsToken) con
     case QNetworkReply::UnknownNetworkError:
     case QNetworkReply::ProxyConnectionRefusedError:
     case QNetworkReply::ProxyNotFoundError:
-      return QStringLiteral("Couldn't reach the update server (%1). Is this computer on the same network as it?")
+      return QStringLiteral("Couldn't reach the update server (%1). Check the network connection and try again.")
           .arg(host);
     case QNetworkReply::SslHandshakeFailedError:
       return QStringLiteral("The secure connection to %1 failed: %2").arg(host, reply->errorString());
@@ -175,10 +182,9 @@ void UpdateDownloader::start(const ReleaseInfo& release, const QString& dir) {
   package_ = *release.packageAsset();
   sums_ = *release.checksumAsset();
   sig_ = *release.signatureAsset();
-  const QUrl base(server_);
   for (const ReleaseAsset* a : {&package_, &sums_, &sig_}) {
-    if (!sameOrigin(QUrl(a->url), base)) {
-      refuse(QStringLiteral("%1 is not on the update server (%2), so it was not downloaded.").arg(a->name, base.host()));
+    if (!isTrustedAssetUrl(*a, release.tag, server_)) {
+      refuse(QStringLiteral("%1 is not on the update server (%2), so it was not downloaded.").arg(a->name, QUrl(server_).host()));
       return;
     }
   }
@@ -196,8 +202,24 @@ void UpdateDownloader::fetch(const ReleaseAsset& asset, const QString& path, qin
   current_ = asset.name;
   limit_ = limit;
   received_ = 0;
-  reply_ = nam_->get(
-      UpdateChecker::makeRequest(QUrl(asset.url), server_, token_, stallMs_, QByteArrayLiteral("application/octet-stream")));
+  blockedRedirect_.clear();
+  QNetworkRequest req =
+      UpdateChecker::makeRequest(QUrl(asset.url), server_, token_, stallMs_, QByteArrayLiteral("application/octet-stream"));
+  // GitHub redirects a download to its asset hosts; follow that and nothing else.
+  req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+  reply_ = nam_->get(req);
+  connect(reply_, &QNetworkReply::redirected, this, [this](const QUrl& to) {
+    QNetworkReply* r = reply_.data();
+    if (!r) {
+      return;
+    }
+    if (isTrustedAssetRedirect(to, server_)) {
+      emit r->redirectAllowed();
+    } else {
+      blockedRedirect_ = to.host();
+      r->abort();
+    }
+  });
   connect(reply_, &QNetworkReply::readyRead, this, &UpdateDownloader::onReadyRead);
   connect(reply_, &QNetworkReply::downloadProgress, this, [this, asset](qint64 got, qint64 total) {
     emit progress(asset.name, got, total > 0 ? total : (asset.size > 0 ? asset.size : -1));
@@ -248,6 +270,12 @@ void UpdateDownloader::onFinished() {
   const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   if (cancelled_) {
     fail(QStringLiteral("Download cancelled."));
+    return;
+  }
+  if (!blockedRedirect_.isEmpty()) {
+    fail(QStringLiteral("The download of %1 was redirected to %2, which is not a release-file host, so nothing was "
+                        "installed.")
+             .arg(current_, blockedRedirect_));
     return;
   }
   if (overrun_) {

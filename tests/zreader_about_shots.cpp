@@ -3,7 +3,7 @@
 //
 //   zreader_about_shots OUTDIR [theme ...]        (default themes: light dark)
 //
-// Run under zr-headless. A virtual display has no window manager, so a grab of the window has no title bar; the
+// Run under xvfb-run. A virtual display has no window manager, so a grab of the window has no title bar; the
 // "-window" pictures therefore put a drawn title strip (the window's real windowTitle() text) on top of the grab.
 #include "AboutDialog.hpp"
 #include "BuildInfo.hpp"

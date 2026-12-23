@@ -153,7 +153,7 @@ class TstUpdateGui : public QObject {
   void dialogDoesNotLinkToAnotherServer() {
     auto rel = ReleaseInfo::fromJson(fixture(QStringLiteral("release-0.2.0.json"), gh->base()));
     QVERIFY(rel);
-    rel->htmlUrl = QStringLiteral("http://evil.example/stevebj/zreader-releases/releases/tag/v0.2.0");
+    rel->htmlUrl = QStringLiteral("http://evil.example/sbj-ee/zreader/releases/tag/v0.2.0");
     rel->notes.clear();
     UpdateDialog dlg(*rel, QStringLiteral("0.1.8"), gh->base());
     QVERIFY(!dlg.findChild<QLabel*>(QStringLiteral("updateSubheading"))->text().contains(QStringLiteral("evil.example")));

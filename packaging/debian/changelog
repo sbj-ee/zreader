@@ -1,3 +1,12 @@
+zreader (1.0.0) unstable; urgency=medium
+
+  * First public release, at https://github.com/sbj-ee/zreader
+  * Help > Check for Updates and the About box use the GitHub repository; a
+    self-hosted mirror can still be set in Preferences > Updates.
+  * An access token saved for a mirror is never sent to GitHub.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Wed, 23 Dec 2026 12:00:00 -0600
+
 zreader (0.4.3) unstable; urgency=medium
 
   * PDF reader: the Library button shows its label next to the arrow, like
@@ -28,8 +37,8 @@ zreader (0.4.0) unstable; urgency=medium
 
 zreader (0.3.2) unstable; urgency=medium
 
-  * Check for updates in the public stevebj/zreader-releases repository
-    on the home Gitea (no access token needed).
+  * Check for updates in a separate releases repository (no access token
+    needed).
 
  -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Sun, 25 Oct 2026 11:30:00 -0500
 
@@ -51,7 +60,7 @@ zreader (0.3.0) unstable; urgency=medium
 
 zreader (0.2.0) unstable; urgency=medium
 
-  * Update from the app: Help > Check for Updates checks the home Gitea
+  * Update from the app: Help > Check for Updates checks the update server
     release, downloads the package, verifies the minisign signature of
     SHA256SUMS and the package checksum, installs it with pkexec apt and
     offers a restart. Unsigned releases are refused. Optional read-only

@@ -1,15 +1,16 @@
 # zreader
 
-A native desktop ePub reader and library for macOS and Linux. It renders the output of
-[pdf2epub](http://192.168.8.77:3000/stevebj/pdf2epub), and works with any reflowable ePub.
+A native desktop ePub and PDF reader and library for Linux and macOS.
+
+![The Shelf view: books as leather spines on wooden shelves](docs/screenshots/shelf-spines/after-1280x800-light.png)
 
 - **Stack:** C++ / Qt 6 (Widgets, Sql with SQLite and FTS5, WebEngine and WebChannel for the reader page, Test), CMake with
   Ninja, libzip. Offline MathJax 3.2.2 is bundled for MathML.
 - **Local only:** no cloud, no telemetry. The library database lives on your machine, and books cannot reach the network.
-  The one network use is the optional update check against your own release server (see [Updating](#updating)); turn it
+  The one network use is the optional update check, which asks GitHub for the latest release (see [Updating](#updating)); turn it
   off in Preferences ▸ Updates and zreader contacts nothing.
-- **Current version:** **0.4.3** (see [CHANGELOG.md](CHANGELOG.md)). Tagged releases, with the `.deb` and `.dmg`, are on the
-  home Gitea's Releases page ([docs/RELEASING.md](docs/RELEASING.md)).
+- **Current version:** **1.0.0** (see [CHANGELOG.md](CHANGELOG.md)). Packages are on the
+  [Releases page](https://github.com/sbj-ee/zreader/releases).
 - **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
   preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).
 
@@ -20,10 +21,12 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design proposal and v1 scope.
 - **Library** with three views of the same books: **Cover Grid**, **List** and **Shelf** (the "Long Room" wall of
   leather spines) ([Shelf view](#shelf-view)). Sidebar: All Books, Continue Reading, your collections (tags and
   shelves), and Authors and Series groups. Sorting, drag a book onto a collection, right-click menus.
-- **Import** of ePub files: File ▸ Import ePubs… / Import Folder…, drag and drop, command-line arguments and (macOS)
+- **Import** of ePub and PDF files: File ▸ Import Books… / Import Folder…, drag and drop, command-line arguments and (macOS)
   opening an `.epub` from Finder. **Watch folders** are scanned for new ePubs. Books are **copied into the library on
-  import** and de-duplicated by SHA-256. ePub only: the importer reads the EPUB 3 nav document or the EPUB 2 NCX, the OPF
+  import** and de-duplicated by SHA-256. For ePubs the importer reads the EPUB 3 nav document or the EPUB 2 NCX, the OPF
   metadata (including calibre and EPUB 3 series) and the cover; ePubs that are not reflowable are not a goal.
+- **PDF books:** the original pages in a continuous scroll, with zoom, contents, search, text selection and bookmarks. An
+  ePub and a PDF of the same book share one place on the shelf.
 - **Search:** the library search box (title, author, series; SQLite FTS5), search inside the open book, and a
   bookmarks / highlights / notes window across all books ([Bookmarks, highlights and notes](#bookmarks-highlights-and-notes)).
 - **Reader** (QtWebEngine): continuous scroll or **paged** reading (one page or two-page spread), contents, reading
@@ -43,12 +46,21 @@ something the code enforces.)
 
 ## Install
 
-Releases are on the home Gitea (`http://192.168.8.77:3000/stevebj/zreader-releases/releases`, public, no login needed); you can also build
-from the repository (see [Building](#building-from-source)). Once installed, zreader can [update itself](#updating).
+Download a package from the [Releases page](https://github.com/sbj-ee/zreader/releases), or build one from the repository as
+shown below. Once installed, zreader can [update itself](#updating).
+
+To check a download, get `SHA256SUMS` and `SHA256SUMS.minisig` from the same release:
+
+```sh
+minisign -Vm SHA256SUMS -P RWRwb3iVbGz/5m5UK9x+0Ny1t9cjMc1coYpXAExDuyMwkoVIb09Ixouz
+sha256sum --ignore-missing -c SHA256SUMS
+```
 
 ### Linux (.deb)
 
 ```sh
+sudo apt install ./zreader_1.0.0_amd64.deb            # a downloaded package
+
 scripts/package-deb.sh --inspect                      # writes build-pkg/zreader_<version>_<arch>.deb
 sudo apt install ./build-pkg/zreader_<version>_<arch>.deb    # needs root; apt pulls in the Qt / WebEngine packages
 ```
@@ -58,6 +70,8 @@ The package targets Ubuntu 24.04 (noble) and derivatives. The library and settin
 how it is built: [Install layout](#install-layout-deb) and [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ### macOS (.dmg)
+
+A release may carry only the Linux package; if there is no `.dmg` on the Releases page, build one on a Mac:
 
 ```sh
 scripts/package-macos.sh --qt-prefix <Qt 6 prefix that includes Qt WebEngine>     # -> dist/zreader-<version>-macos-arm64.dmg
@@ -104,7 +118,7 @@ and open a book), `--version`. On macOS, build with `-DCMAKE_PREFIX_PATH=<Qt pre
 
 ## Testing and contributing
 
-- There are **31 ctest tests** (`ctest --test-dir build -N` lists them). A full run takes about 6 minutes, almost all of it
+- There are **34 ctest tests** (`ctest --test-dir build -N` lists them). A full run takes about 6 minutes, almost all of it
   `tst_reader` (about 358 s); that test has a generous timeout.
 - Most tests run on Qt's `offscreen` platform (`QT_QPA_PLATFORM=offscreen`, set by CTest). The QtWebEngine tests
   (`tst_reader`, `tst_annotations_reader`, `tst_pageturn_reader`, `tst_app_window`, `tst_menus`, `tst_about`,
@@ -119,8 +133,7 @@ and open a book), `--version`. On macOS, build with `-DCMAKE_PREFIX_PATH=<Qt pre
   (`zreader_shelf_shots`, `zreader_pageturn_shots`, `zreader_about_shots` and friends) are manual tools with the same rule,
   and use a temporary library, never your real one.
 - Tests that touch the library use a temporary data directory (`ZREADER_DATA_DIR`) and `ZREADER_NO_DIALOGS=1`.
-- Pull requests: **every PR bumps the version** (below) and updates `CHANGELOG.md`; nothing is merged without the owner's
-  yes.
+- Pull requests: **every PR bumps the version** (below) and updates `CHANGELOG.md`.
 
 ## Versioning and changelog
 
@@ -134,48 +147,40 @@ needs:
 3. docs that quote the version (the examples in this README and `docs/PACKAGING.md`) kept in step.
 
 The window title, `zreader --version` and Help ▸ About show the version and commit (see
-[below](#version-commit-and-help--about)). Releases are tagged separately, on the owner's say-so.
+[below](#version-commit-and-help--about)). Releases are tagged separately.
 
 ## Updating
 
 Help ▸ **Check for Updates…** (and a quiet check shortly after start-up, at most once a day, which says nothing unless
-there is a newer release) asks your own Gitea for the latest release and offers it: release notes, **Install**, **Skip
+there is a newer release) asks GitHub for the latest release and offers it: release notes, **Install**, **Skip
 This Version**, **Later**. Install downloads `SHA256SUMS`, `SHA256SUMS.minisig` and the package, checks the **minisign
 signature** of `SHA256SUMS` against the release key built into the app (before the package is even downloaded), checks the
 package's SHA-256 against it, then installs: on Linux with `pkexec apt install` (the system's password prompt, no terminal
 `sudo`; only for the packaged `/usr/bin/zreader`), on macOS by opening the verified `.dmg` so you can drag zreader.app to
-Applications (same as zterminal). After a Linux install it offers a restart. The design is zterminal's updater, with Gitea
-instead of GitHub as the release source; screenshots are in [docs/screenshots/update/](docs/screenshots/update/).
+Applications (same as zterminal). After a Linux install it offers a restart. The design is zterminal's updater, which
+uses the same scheme; screenshots are in [docs/screenshots/update/](docs/screenshots/update/).
 
 - **Unsigned or unverifiable means no install.** A release without `SHA256SUMS.minisig` shows "Unsigned release" and Install
   is off; so is a build with no signing key. The verified package is never run, only handed to `apt`.
-- **Release server:** `http://192.168.8.77:3000` by default (Preferences ▸ Updates). It is on the home LAN, so a check from
-  anywhere else fails quietly (Help ▸ Check for Updates… says it could not reach the server).
-- **Access token:** the repository is private, so the server answers 404 to an anonymous check. Preferences ▸ Updates takes a
-  **read-only** token (Gitea: Settings ▸ Applications, scope `read:repository`). It is stored in the settings file
-  (readable only by you), never in the app, and sent only to the configured server (over plain http only to an address on
-  your own network). Alternative: make the releases public (a public repository, or a separate public repository that
-  only carries release files) and leave the token empty.
-- **Signing:** the owner signs each release's `SHA256SUMS` on his own machine (`minisign -Sm SHA256SUMS`); the one-time key
-  setup and the exact steps are in [docs/RELEASING.md](docs/RELEASING.md). The secret key never touches this repository.
+- **Source:** `github.com/sbj-ee/zreader`. If you run your own Gitea mirror (a repository at `sbj-ee/zreader` on your server),
+  set its address in Preferences ▸ Updates, with a read-only access token if it is private. The token is stored in the
+  settings file (readable only by you) and sent only to that mirror, never to GitHub, and over plain http only to an
+  address on your own network.
+- **Signing:** how releases are signed is in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Known gaps
 
-- **Releases are tagged by hand** on the owner's say-so (`docs/RELEASING.md`); the `.deb` and `.dmg` are built by hand.
-- **The updater cannot install anything yet:** the release signing key is a placeholder in `core/UpdateSigningKey.cpp` until
-  the owner generates it, and v0.1.8 and 0.2.0 are not signed. See [Updating](#updating).
+- There is no CI yet: releases are tagged, built and signed by hand ([docs/RELEASING.md](docs/RELEASING.md)).
 - **Mac-only behaviour is untested.** The `.dmg` has had static checks only (image verifies, signature, bundle check) and has
   not been launched. On macOS 3 font tests and 1 window-size test fail. The `.dmg` also needs macOS 27 for now (libzip
   caveat above).
 - **Importer:** a Windows-1252 fix is still open; obfuscated fonts (`META-INF/encryption.xml`) are not decoded; there is no
   total-size cap beyond 512 MB per entry (see [docs/DESIGN.md](docs/DESIGN.md)).
-- **Shelf view:** reduced motion is not wired to the Shelf hover pull-out; the Shelf ladder and bay plates from the design
-  are not built.
+- **Shelf view:** reduced motion is not wired to the Shelf hover pull-out; the bay plates from the design are not built.
 - Annotation text is searchable in the all-books window only; a highlight spans one range within one chapter.
 - The library location is read-only in Preferences (use `--data-dir`); copy-on-import is always on; authors are grouped by
   their exact author string.
 - No Windows build.
-- Screenshots are not part of this README yet; add them in a follow-up.
 
 ## License
 
@@ -194,7 +199,7 @@ linked third-party software (MathJax, Qt, Qt WebEngine / Chromium, libzip, SQLit
 
 ## Menus and preferences
 
-- **File**: Import ePubs… (Ctrl+O), Import Folder… (Ctrl+Shift+O), Add / Open Watch Folders…, Preferences… (Ctrl+,),
+- **File**: Import Books… (Ctrl+O), Import Folder… (Ctrl+Shift+O), Add / Open Watch Folders…, Preferences… (Ctrl+,),
   Quit (Ctrl+Q).
 - **Library**: Edit Metadata… (Ctrl+E), Reset to Book's Own Metadata…, Rescan Watch Folders Now (Ctrl+R), Rebuild Search
   Index, Remove Missing Books…, Show Library Folder, Library Statistics….
@@ -204,7 +209,7 @@ linked third-party software (MathJax, Qt, Qt WebEngine / Chromium, libzip, SQLit
 - Right-click a book (Open, Show File in Folder, Edit Metadata…, Add to collection, Remove…) or a tag / shelf in the sidebar.
 - **Preferences** (File ▸ Preferences…): General (library location, import behaviour, watch-folder interval),
   Reading (the appearance controls), Shortcuts (every menu action can be re-keyed; conflicts are refused) and Updates
-  (check at startup, update server, access token). Changes
+  (check at startup, and an optional mirror). Changes
   apply at once and are kept in the settings file (`~/.config/sbj-ee/` on Linux). The library location is shown but
   fixed for now (start with `--data-dir` to use another), and books are always copied into the library on import.
 - On macOS the menu bar is the native one and About / Preferences / Quit sit in the application menu.
@@ -217,7 +222,7 @@ style, next to the cover grid and the list. The choice is remembered.
 - **The wall.** Bays 480–560 px wide (two to four across, by window width, sharing 28 px uprights), each with 4–6
   shelves of 240–280 px (half the window's height, never shorter than 240), so the books stand tall; the wall is
   taller than the window and scrolls. A gold row letter on each bay's left upright marks every
-  shelf, **a** at the bottom of a stack and going up (a–n, then aa, ab…); **click a letter to jump to that shelf**.
+  shelf, **a** at the top and going down (a–n, then aa, ab…); **click a letter to jump to that shelf**.
 - **Spines.** Tightly packed (0–1 px apart), 20–52 px wide by length (20 + pages / 18; a page is 300 words) and up
   to 256 px tall (twice the 0.2.0 height), in five height steps (78–100 % of the shelf opening, the same for a given
   book every time), at most one leaning book on a shelf with room. Colour is one of ten leather
@@ -339,9 +344,9 @@ and the icon at launcher sizes.
 ## Version, commit and Help > About
 
 The main window title shows the version and the short git commit the build was made from, for example
-`zreader 0.1.1 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
-known); while a book is open it is `<book> — zreader 0.1.1 (abc1234)`. `zreader --version` and Help > About show the
-same `0.1.1 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
+`zreader 1.0.0 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
+known); while a book is open it is `<book> — zreader 1.0.0 (abc1234)`. `zreader --version` and Help > About show the
+same `1.0.0 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
 rewrites `generated/zreader_build_info.hpp` only when the value changed, so incremental builds never show a stale
 commit. Where the commit comes from, first match wins:
 
@@ -354,8 +359,7 @@ commit. Where the commit comes from, first match wins:
    `git archive --format=tar.gz -o zreader.tar.gz HEAD` already carries its commit.
 4. `tarball`.
 
-Help > About (`app/AboutDialog.cpp`) shows the name, version and commit, copyright, the repository (a private Gitea on
-the home LAN), and two scrollable tabs: **License** and **Third-party notices**. Both are compiled in from
+Help > About (`app/AboutDialog.cpp`) shows the name, version and commit, copyright, the repository, and two scrollable tabs: **License** and **Third-party notices**. Both are compiled in from
 `LICENSE` (MIT) and
 `THIRD_PARTY_NOTICES.md`. Tests: `tst_buildinfo`, `buildinfo_script`, `tst_about`; screenshots:
-`zreader_about_shots OUTDIR [theme ...]` (run under `~/bin/zr-headless`).
+`zreader_about_shots OUTDIR [theme ...]` (run under `xvfb-run`).

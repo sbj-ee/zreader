@@ -3,7 +3,7 @@
 A native desktop ePub reader and library for macOS and Linux. It renders the output of pdf2epub (text-only in v1; images and formatting arrive in pdf2epub v2). Local only: no cloud, no telemetry.
 
 ## Stack
-C++ and Qt 6, CMake, QtWebEngine for the reading view, QtSql (SQLite) for the library, libzip for ePub archives. Packaged as .deb (Linux) and .dmg (macOS), like the other z-apps. Built on the MacBook and vertex; no Gitea CI.
+C++ and Qt 6, CMake, QtWebEngine for the reading view, QtSql (SQLite) for the library, libzip for ePub archives. Packaged as .deb (Linux) and .dmg (macOS), like the other z-apps. Built by hand on Linux and macOS.
 
 Why not Rust: egui/iced cannot render HTML/CSS; Tauri would use two different system web views (WebKitGTK, WKWebView). Qt gives one Chromium engine on both platforms and shares toolkit, themes and packaging with zterminal and zwriter. Cost: QtWebEngine adds roughly 100 MB.
 
@@ -71,7 +71,7 @@ A third library view beside the cover grid and the list (`gui/ShelfView.*`), in 
 - **Engine:** Qt PDF (`QPdfDocument`, PDFium), linked dynamically; `core/PdfBook` wraps it (open/refuse, metadata,
   outline, page text, render). Pages are rendered onto white and **never recoloured**: themes set only the surround,
   border, shadow, selection and hit colours (`PdfTokens` in `gui/StyleTokens`). Night = original pages on the dark room
-  colour (Stephen, 2026-10-26).
+  colour.
 - **Reader:** `gui/PdfReaderWidget` (Widgets only, no WebEngine): continuous vertical scroll, page images cached per
   zoom, fit width / fit page / custom zoom, contents from the outline, search through FTS (`searchInPdf`, scope
   `p<id>`) with on-page rectangles from PDFium's own find (`QPdfSearchModel`), selection snapped onto the nearest text

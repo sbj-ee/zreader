@@ -3,7 +3,7 @@
 //
 //   zreader_shelf_shots OUTDIR [--real FILE]...
 //
-// Run only through ~/bin/zr-headless. In order: the empty state (the Atlas statue, "No books yet") in every theme; the
+// Run only through xvfb-run. In order: the empty state (the Atlas statue, "No books yet") in every theme; the
 // --real books (for example the NAS samples) alone in all four themes; synthetic books (several series, every reading
 // state) added for the busier shots; the hover pull-out with its card and a multi-selection in every theme; a big
 // library with a click on a row letter (before and after); and a wide window of three bays with the statue.

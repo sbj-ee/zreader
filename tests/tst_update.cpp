@@ -163,14 +163,14 @@ class TstUpdate : public QObject {
     QCOMPARE(r.dmgAsset()->name, QStringLiteral("zreader-0.1.8-macos-arm64.dmg"));
     QVERIFY(r.checksumAsset().has_value());
     QVERIFY(!r.signatureAsset().has_value());  // no .minisig on v0.1.8
-    QVERIFY(r.debAsset()->url.endsWith(QStringLiteral("/stevebj/zreader-releases/releases/download/v0.1.8/zreader_0.1.8_amd64.deb")));
+    QVERIFY(r.debAsset()->url.endsWith(QStringLiteral("/sbj-ee/zreader/releases/download/v0.1.8/zreader_0.1.8_amd64.deb")));
     QVERIFY(r.debAsset()->size > 1000000);
   }
   void releaseFixtures() {
     const ReleaseInfo r = release(QStringLiteral("release-0.2.0.json"), QStringLiteral("http://h:3000"));
     QCOMPARE(r.tag, QStringLiteral("v0.2.0"));
     QVERIFY(r.signatureAsset().has_value());
-    QCOMPARE(r.signatureAsset()->url, QStringLiteral("http://h:3000/stevebj/zreader-releases/releases/download/v0.2.0/SHA256SUMS.minisig"));
+    QCOMPARE(r.signatureAsset()->url, QStringLiteral("http://h:3000/sbj-ee/zreader/releases/download/v0.2.0/SHA256SUMS.minisig"));
     QVERIFY(r.notes.contains(QStringLiteral("Update from the app")));
     const ReleaseInfo rc = release(QStringLiteral("release-0.3.0-rc.1.json"));
     QVERIFY(rc.prerelease);
@@ -228,8 +228,8 @@ class TstUpdate : public QObject {
   void normalizeServer_data() {
     QTest::addColumn<QString>("in");
     QTest::addColumn<QString>("out");
-    QTest::newRow("default") << "http://192.168.8.77:3000" << "http://192.168.8.77:3000";
-    QTest::newRow("trailing slash") << "http://192.168.8.77:3000/" << "http://192.168.8.77:3000";
+    QTest::newRow("default") << "http://192.168.1.77:3000" << "http://192.168.1.77:3000";
+    QTest::newRow("trailing slash") << "http://192.168.1.77:3000/" << "http://192.168.1.77:3000";
     QTest::newRow("no scheme") << "  git.home.arpa:3000 " << "http://git.home.arpa:3000";
     QTest::newRow("https") << "https://git.example.org" << "https://git.example.org";
     QTest::newRow("sub path kept") << "https://example.org/gitea/" << "https://example.org/gitea";
@@ -247,23 +247,22 @@ class TstUpdate : public QObject {
     QCOMPARE(normalizeServerUrl(in), out);
   }
   void apiUrlAndOrigins() {
-    QCOMPARE(latestReleaseApiUrl(QStringLiteral("http://192.168.8.77:3000")).toString(),
-             QStringLiteral("http://192.168.8.77:3000/api/v1/repos/stevebj/zreader-releases/releases/latest"));
+    QCOMPARE(latestReleaseApiUrl(QStringLiteral("http://192.168.1.77:3000")).toString(),
+             QStringLiteral("http://192.168.1.77:3000/api/v1/repos/sbj-ee/zreader/releases/latest"));
     QCOMPARE(latestReleaseApiUrl(QStringLiteral("https://e.org/gitea")).toString(),
-             QStringLiteral("https://e.org/gitea/api/v1/repos/stevebj/zreader-releases/releases/latest"));
+             QStringLiteral("https://e.org/gitea/api/v1/repos/sbj-ee/zreader/releases/latest"));
     QVERIFY(sameOrigin(QUrl("http://h:3000/a"), QUrl("http://H:3000/b")));
     QVERIFY(sameOrigin(QUrl("https://h/a"), QUrl("https://h:443/b")));
     QVERIFY(!sameOrigin(QUrl("http://h:3000"), QUrl("http://h:3001")));
     QVERIFY(!sameOrigin(QUrl("http://h"), QUrl("https://h")));
     QVERIFY(!sameOrigin(QUrl("http://h"), QUrl("http://evil")));
     QVERIFY(!sameOrigin(QUrl(), QUrl()));
-    QCOMPARE(defaultUpdateServer(), QStringLiteral("http://192.168.8.77:3000"));
   }
   void tokenOnlyGoesWhereItIsSafe_data() {
     QTest::addColumn<QString>("url");
     QTest::addColumn<bool>("allowed");
     QTest::newRow("https anywhere") << "https://example.org" << true;
-    QTest::newRow("lan") << "http://192.168.8.77:3000" << true;
+    QTest::newRow("lan") << "http://192.168.1.77:3000" << true;
     QTest::newRow("10/8") << "http://10.1.2.3" << true;
     QTest::newRow("172.16/12") << "http://172.20.0.5" << true;
     QTest::newRow("loopback") << "http://127.0.0.1:9" << true;
@@ -282,21 +281,82 @@ class TstUpdate : public QObject {
     QFETCH(bool, allowed);
     QCOMPARE(tokenMayBeSentTo(QUrl(url)), allowed);
   }
-  void updatesComeFromThePublicRepository() {
-    QCOMPARE(updateRepository(), QStringLiteral("stevebj/zreader-releases"));
-    QCOMPARE(defaultUpdateServer(), QStringLiteral("http://192.168.8.77:3000"));
+  void updatesComeFromGitHub() {
+    QCOMPARE(updateRepository(), QStringLiteral("sbj-ee/zreader"));
+    QCOMPARE(defaultUpdateServer(), QStringLiteral("https://github.com"));
     QCOMPARE(latestReleaseApiUrl(defaultUpdateServer()).toString(),
-             QStringLiteral("http://192.168.8.77:3000/api/v1/repos/stevebj/zreader-releases/releases/latest"));
+             QStringLiteral("https://api.github.com/repos/sbj-ee/zreader/releases/latest"));
+    QVERIFY(isGitHubServer(defaultUpdateServer()));
+    QVERIFY(!isGitHubServer(QStringLiteral("https://github.com.evil.example")));
+    QVERIFY(!isGitHubServer(QStringLiteral("https://git.example.org")));
+    UpdateSettings u;
+    QCOMPARE(u.effectiveServer(), defaultUpdateServer());
+    u.serverUrl = QStringLiteral("http://github.com");  // never plain http to GitHub
+    QCOMPARE(u.effectiveServer(), defaultUpdateServer());
+  }
+  void aTokenNeverGoesToGitHub() {
+    // A token left over from a private mirror must not reach GitHub.
+    const QString gh = defaultUpdateServer();
+    for (const QUrl& url : {latestReleaseApiUrl(gh), QUrl(gh + "/sbj-ee/zreader/releases/download/v1.0.0/SHA256SUMS")}) {
+      QVERIFY(UpdateChecker::makeRequest(url, gh, QStringLiteral("tok"), 1000, "x").rawHeader("Authorization").isEmpty());
+    }
+  }
+  void gitHubAssetsAndRedirectsAreChecked() {
+    const QString gh = defaultUpdateServer();
+    const QString tag = QStringLiteral("v1.0.0");
+    auto trusted = [&](const QString& url) {
+      return isTrustedAssetUrl(ReleaseAsset{QStringLiteral("SHA256SUMS"), url, 1}, tag, gh);
+    };
+    const QString ok = QStringLiteral("https://github.com/sbj-ee/zreader/releases/download/v1.0.0/SHA256SUMS");
+    QVERIFY(trusted(ok));
+    QVERIFY(!trusted(QStringLiteral("http://github.com/sbj-ee/zreader/releases/download/v1.0.0/SHA256SUMS")));
+    QVERIFY(!trusted(QStringLiteral("https://github.com/evil/zreader/releases/download/v1.0.0/SHA256SUMS")));
+    QVERIFY(!trusted(QStringLiteral("https://github.com/sbj-ee/zreader/releases/download/v0.9.0/SHA256SUMS")));
+    QVERIFY(!trusted(QStringLiteral("https://github.com.evil.example/sbj-ee/zreader/releases/download/v1.0.0/SHA256SUMS")));
+    QVERIFY(!trusted(ok + "?x=1"));
+    QVERIFY(isTrustedAssetRedirect(QUrl("https://release-assets.githubusercontent.com/a?sig=b"), gh));
+    QVERIFY(isTrustedAssetRedirect(QUrl("https://objects.githubusercontent.com/a"), gh));
+    QVERIFY(!isTrustedAssetRedirect(QUrl("http://release-assets.githubusercontent.com/a"), gh));
+    QVERIFY(!isTrustedAssetRedirect(QUrl("https://raw.githubusercontent.com/a"), gh));
+    QVERIFY(!isTrustedAssetRedirect(QUrl("https://evil.example/a"), gh));
+    // A mirror redirects only within itself.
+    QVERIFY(isTrustedAssetRedirect(QUrl("http://h:3000/x"), QStringLiteral("http://h:3000")));
+    QVERIFY(!isTrustedAssetRedirect(QUrl("https://release-assets.githubusercontent.com/a"), QStringLiteral("http://h:3000")));
+  }
+  void downloadRedirects() {
+    const QString tag = QStringLiteral("v0.2.0");
+    const ReleaseInfo named = release(QStringLiteral("release-0.2.0.json"), QStringLiteral("http://h"));
+    const QString pkg = MockGitea::downloadPath(tag, named.expectedPackageName());
+    for (const bool sameHost : {true, false}) {
+      MockGitea gh;
+      MockGitea other;
+      serveRelease(gh);
+      (sameHost ? gh : other).routes[QStringLiteral("/blob")].body = packageBytes;
+      MockGitea::Route r;
+      r.status = 302;
+      r.headers = {{"Location", ((sameHost ? gh : other).base() + "/blob").toUtf8()}};
+      gh.routes[pkg] = r;
+      QTemporaryDir dir;
+      UpdateDownloader d;
+      d.setServer(gh.base(), QString());
+      const DownloadResult res = download(d, release(QStringLiteral("release-0.2.0.json"), gh.base()), dir.path());
+      QVERIFY(res.finished);
+      QVERIFY2(res.ok == sameHost, qPrintable(res.error));
+      if (!sameHost) {
+        QVERIFY2(res.error.contains(QStringLiteral("redirected")), qPrintable(res.error));
+        QVERIFY(other.requests.isEmpty());
+        QVERIFY(!QFileInfo::exists(dir.filePath(named.expectedPackageName())));
+      }
+    }
   }
   void releasePageUrlIsChecked() {
-    const QString s = QStringLiteral("http://192.168.8.77:3000");
-    QVERIFY(isTrustedReleasePageUrl(s + "/stevebj/zreader-releases/releases/tag/v0.2.0", s));
-    QVERIFY(!isTrustedReleasePageUrl("http://evil.example/stevebj/zreader-releases/releases/tag/v0.2.0", s));
-    QVERIFY(!isTrustedReleasePageUrl(s + "/stevebj/other/releases/tag/v1", s));
-    // 0.3.2: releases come from the public stevebj/zreader-releases; the old private repository is no longer trusted.
-    QVERIFY(!isTrustedReleasePageUrl(s + "/stevebj/zreader/releases/tag/v0.3.1", s));
+    const QString s = QStringLiteral("http://192.168.1.77:3000");
+    QVERIFY(isTrustedReleasePageUrl(s + "/sbj-ee/zreader/releases/tag/v0.2.0", s));
+    QVERIFY(!isTrustedReleasePageUrl("http://evil.example/sbj-ee/zreader/releases/tag/v0.2.0", s));
+    QVERIFY(!isTrustedReleasePageUrl(s + "/sbj-ee/other/releases/tag/v1", s));
+    QVERIFY(!isTrustedReleasePageUrl(s + "/someone/zreader/releases/tag/v0.3.1", s));
     QVERIFY(!isTrustedReleasePageUrl("file:///etc/passwd", s));
-    QVERIFY(!isTrustedReleasePageUrl("http://u:p@192.168.8.77:3000/stevebj/zreader-releases/releases/x", s));
+    QVERIFY(!isTrustedReleasePageUrl("http://u:p@192.168.1.77:3000/sbj-ee/zreader/releases/x", s));
     QVERIFY(!isTrustedReleasePageUrl(QString(), s));
   }
 
@@ -464,14 +524,14 @@ class TstUpdate : public QObject {
     }
   }
   void theTokenOnlyGoesToTheServerItIsFor() {
-    const QString server = QStringLiteral("http://192.168.8.77:3000");
+    const QString server = QStringLiteral("http://192.168.1.77:3000");
     auto has = [&](const QString& url, const QString& srv) {
       return !UpdateChecker::makeRequest(QUrl(url), srv, QStringLiteral("tok"), 1000, "x").rawHeader("Authorization").isEmpty();
     };
     QVERIFY(has(server + "/a", server));
-    QVERIFY(!has("http://192.168.8.78:3000/a", server));       // another host
-    QVERIFY(!has("http://192.168.8.77:3001/a", server));       // another port
-    QVERIFY(!has("https://192.168.8.77:3000/a", server));      // another scheme
+    QVERIFY(!has("http://192.168.1.78:3000/a", server));       // another host
+    QVERIFY(!has("http://192.168.1.77:3001/a", server));       // another port
+    QVERIFY(!has("https://192.168.1.77:3000/a", server));      // another scheme
     QVERIFY(!has("http://example.org/a", "http://example.org"));  // plain http to the open internet
     QVERIFY(has("https://example.org/a", "https://example.org"));
     QVERIFY(UpdateChecker::makeRequest(QUrl(server), server, QString(), 1000, "x").rawHeader("Authorization").isEmpty());

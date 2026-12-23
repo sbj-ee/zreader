@@ -3,8 +3,25 @@
 All notable changes to zreader. Newest first. Versions follow `CMakeLists.txt` (semantic versioning).
 
 Every pull request bumps the version (patch for a fix or a documentation-only change, minor for a feature) and adds an
-entry here and in `packaging/debian/changelog`. Releases are tagged on the home Gitea (`docs/RELEASING.md`); the latest tag
-before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
+entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
+1.0.0 were private builds.
+
+## 1.0.0 - 2026-12-23
+
+First public release: https://github.com/sbj-ee/zreader
+
+### Changed
+- **Updates come from GitHub.** Help ▸ Check for Updates… and the daily check ask `github.com/sbj-ee/zreader`, and the About
+  box links there. A self-hosted Gitea mirror can still be set in Preferences ▸ Updates.
+- Installs of 0.4.3 and older look at the previous update server and will not find this release by themselves: install
+  1.0.0 by hand once.
+- Documentation brought up to date for a public repository.
+
+### Security
+- Release files are downloaded only from this repository's release path, and a download may be redirected only to
+  GitHub's release-asset hosts (for a mirror, only within the mirror). The minisign signature and SHA-256 checks are
+  unchanged.
+- An access token saved for a mirror is never sent to GitHub.
 
 ## 0.4.3 - 2026-10-29
 
@@ -62,19 +79,18 @@ before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
 - `tst_pdf_reader` (new): fit, zoom, contents, search hits painted, selection and copy, bookmarks, position restore,
   and that every theme leaves the page white and changes only the surround.
 - `tst_schema`: upgrade from schema 4 keeps every row and adds the formats and PDF state. `tst_menus`: Import Books….
-- `zreader_pdf_shots`: screenshots of the shelf, grid and reader (manual tool, run under `zr-headless`).
+- `zreader_pdf_shots`: screenshots of the shelf, grid and reader (manual tool, run under `xvfb-run`).
 
 ## 0.3.2 - 2026-10-25
 
 ### Changed
-- **Updates come from the public `stevebj/zreader-releases` repository** on the home Gitea (same default server,
-  `http://192.168.8.77:3000`). Its releases can be read without a login, so no access token is needed; a token set in
+- **Updates come from the public `zreader-releases` repository** (same default server, on the local network). Its releases can be read without a login, so no access token is needed; a token set in
   Preferences ▸ Updates is still sent (same server only) if present. Release pages are trusted only under
-  `/stevebj/zreader-releases/releases/`. The About box links to the new repository.
+  `/zreader-releases/releases/`. The About box links to the new repository.
 
 ### Tests
 - `tst_update`: the update repository and the default `releases/latest` URL; a release page on the old private
-  `stevebj/zreader` is not trusted. Test fixtures and the mock Gitea use the new path.
+  `zreader` is not trusted. Test fixtures and the mock Gitea use the new path.
 
 ## 0.3.1 - 2026-10-25
 
@@ -125,8 +141,8 @@ before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
   **minisign signature** (`SHA256SUMS.minisig`) made with the release key built into the app **and** the package matches the
   signed checksum; an unsigned release is refused with "Unsigned release", and the package is not even downloaded when the
   signature does not verify.
-  - **Release source:** the Gitea Releases API of the home server (`GET /api/v1/repos/stevebj/zreader/releases/latest`,
-    default `http://192.168.8.77:3000`). The check fails **quietly** when the server is off or this computer is off the LAN
+  - **Release source:** the Gitea Releases API of the home server (`GET /api/v1/repos/zreader/releases/latest`,
+    default a server on the local network). The check fails **quietly** when the server is off or this computer is off the LAN
     (an automatic check says nothing; Help ▸ Check for Updates… says why). The server address is a setting.
   - **Private repository:** anonymous access answers 404, so Preferences ▸ Updates takes an optional **read-only access
     token** (kept in the settings file, readable only by you; never built into the app). It is sent only to the configured
@@ -268,7 +284,7 @@ before 0.3.0 is v0.1.8 (0.2.0 is not tagged).
   (`cmake/GenerateBuildInfo.cmake`, refreshed on every build), can be passed with `-DZREADER_GIT_COMMIT=` or the
   `ZREADER_GIT_COMMIT` environment variable for tarball builds, and is carried by `git archive` tarballs
   (`.gitattributes` `export-subst`). `zreader --version` prints the same value.
-- **Help > About** now shows the version and commit (same text as the title), copyright, the repository (a private Gitea
+- **Help > About** now shows the version and commit (same text as the title), copyright, the repository (a private server
   on the home LAN), and scrollable **License** and **Third-party notices** tabs, loaded from compiled-in resources.
   The License tab shows the repository's `LICENSE` (MIT, Copyright (c) 2026 Stephen B. Johnson).
 - `THIRD_PARTY_NOTICES.md` rewritten from what is really in the tree: MathJax (bundled), Qt (LGPL v3, dynamic),

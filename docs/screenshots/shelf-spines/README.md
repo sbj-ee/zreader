@@ -1,5 +1,5 @@
 Screenshots of the taller Shelf spines (0.3.0), made by `zreader_spine_shots OUTDIR PREFIX --real EE-Book.epub` under
-`~/bin/zr-headless` with a throwaway data directory: the EE book (Electrical Engineering Reference) and sixteen dummy
+`xvfb-run` with a throwaway data directory: the EE book (Electrical Engineering Reference) and sixteen dummy
 books of varied titles and lengths (including a series and a very long title). `before-*` is 0.2.0 (main f05d58a),
 `after-*` is 0.3.0, same library and window size.
 

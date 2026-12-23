@@ -1,4 +1,4 @@
-Screenshots of the in-app updater (0.2.0), made by `zreader_update_shots OUTDIR` under `~/bin/zr-headless` with a
+Screenshots of the in-app updater made by `zreader_update_shots OUTDIR` under `xvfb-run` with a
 throw-away library, a fake Gitea on a local port and a throw-away fixture signing key (not a real key). The dialogs'
 title strips are drawn by the tool (a virtual display has no window manager). Light and dark themes.
 
@@ -10,6 +10,6 @@ title strips are drawn by the tool (a virtual display has no window manager). Li
 | `update-restart-*` | the restart prompt |
 | `update-unsigned-*` | a release without `SHA256SUMS.minisig`: "Unsigned release", Install is off |
 | `update-badsignature-*` | a signature made with another key: nothing is downloaded or installed |
-| `update-nokey-*` | this build has no signing key yet (the shipping state): Install is off, with the reason |
-| `update-needs-token-*` | the private repository without an access token |
+| `update-nokey-*` | this build has no signing key: Install is off, with the reason |
+| `update-needs-token-*` | a private mirror without an access token |
 | `help-menu-*`, `prefs-updates-*` | Help > Check for Updates…; Preferences > Updates |

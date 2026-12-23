@@ -329,7 +329,7 @@ const PdfTokens& pdfTokens(const QString& themeId) {
   static const PdfTokens sepia = pdfMake("sepia", "#D9C69C", "#CBB88A", QColor(59, 42, 24, 56),
                                          QColor(107, 62, 34, 77), QColor(242, 193, 78, 110), QColor(107, 62, 34, 110),
                                          "#F1E4C3", QColor(59, 42, 24, 200));
-  // Night (dark): the original pages on the dark room colour; no inversion (Stephen, 2026-10-26).
+  // Night (dark): the original pages on the dark room colour; no inversion.
   static const PdfTokens dark = pdfMake("dark", "#130B06", "#3A2214", QColor(0, 0, 0, 153), QColor(107, 62, 34, 102),
                                         QColor(242, 193, 78, 110), QColor(107, 62, 34, 140), "#E8DCC0",
                                         QColor(30, 21, 16, 220));

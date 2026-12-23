@@ -1,5 +1,5 @@
 // The window title ("zreader <version> (<commit>)") and Help > About (version + commit, license, third-party notices).
-// Uses a temporary library (ZREADER_DATA_DIR). Needs a display (run under zr-headless / xvfb): the main window holds
+// Uses a temporary library (ZREADER_DATA_DIR). Needs a display (run under xvfb-run): the main window holds
 // the QtWebEngine reader.
 #include "AboutDialog.hpp"
 #include "BuildInfo.hpp"
@@ -182,7 +182,6 @@ class TstAbout : public QObject {
     QCOMPARE(seen.tabTitles, (QStringList{"About", "License", "Third-party notices"}));
     QVERIFY(seen.infoText.contains(QStringLiteral("Stephen B. Johnson")));
     QVERIFY(seen.infoText.contains(QString::fromLatin1(AboutDialog::kRepoUrl)));
-    QVERIFY(seen.infoText.contains(QStringLiteral("private Gitea")));
     QVERIFY2(!seen.license.trimmed().isEmpty(), "license pane is empty");
     QVERIFY2(!seen.notices.trimmed().isEmpty(), "notices pane is empty");
     QVERIFY(seen.notices.contains(QStringLiteral("MathJax")));

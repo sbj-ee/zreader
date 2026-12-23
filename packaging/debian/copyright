@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: zreader
-Source: private repository (no public source)
+Source: https://github.com/sbj-ee/zreader
 
 Files: *
 Copyright: 2026 Stephen B. Johnson

@@ -164,20 +164,20 @@ PreferencesDialog::PreferencesDialog(const Init& init, QWidget* parent)
   updateToken_ = new QLineEdit(updates);
   updateToken_->setObjectName(QStringLiteral("updateTokenEdit"));
   updateToken_->setEchoMode(QLineEdit::Password);
-  updateToken_->setPlaceholderText(tr("Read-only access token (optional)"));
+  updateToken_->setPlaceholderText(tr("Only for a private mirror"));
   uform->addRow(tr("Access token"), updateToken_);
   updateStatus_ = new QLabel(updates);
   updateStatus_->setObjectName(QStringLiteral("updateStatusLabel"));
   updateStatus_->setWordWrap(true);
   uform->addRow(QString(), updateStatus_);
   auto* updateNote = new QLabel(
-      tr("<small>zreader looks for new versions on your own release server (a Gitea on your network) and nowhere else; "
-         "it contacts nothing when this is off, and an automatic check that cannot reach the server says nothing. "
-         "The repository is private, so the server needs a <b>read-only</b> access token (Gitea: Settings > "
-         "Applications, scope <i>read:repository</i>). The token is kept in the settings file, readable only by you, and is "
-         "sent only to the server above (over plain http only to an address on your own network). An update is installed "
-         "only if the release's SHA256SUMS carries a minisign signature made with the release key built into this "
-         "version.</small>"),
+      tr("<small>zreader looks for new versions on GitHub (github.com/%1) and nowhere else; it contacts nothing when "
+         "this is off, and an automatic check that cannot reach the server says nothing. Leave the server and token empty "
+         "unless you run your own Gitea mirror of the repository. A token is kept in the settings file, readable only by "
+         "you, and is sent only to that mirror, never to GitHub (over plain http only to an address on your own network). "
+         "An update is installed only if the release's SHA256SUMS carries a minisign signature made with the release key "
+         "built into this version.</small>")
+          .arg(updateRepository()),
       updates);
   updateNote->setWordWrap(true);
   uform->addRow(QString(), updateNote);

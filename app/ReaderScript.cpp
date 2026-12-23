@@ -6,7 +6,7 @@
 namespace zreader {
 
 QStringList readerFallbackFamilies() {
-  // Tried glyph by glyph after the chosen family. Picked from what vertex has: Noto Serif, Charis SIL and
+  // Tried glyph by glyph after the chosen family. Picked from what Ubuntu 24.04 has: Noto Serif, Charis SIL and
   // DejaVu Serif cover every Unicode super/subscript; the Math fonts and DejaVu cover the operators
   // (Noto Serif lacks the sum, root and infinity signs). The rest are the usual macOS and Windows names.
   return {QStringLiteral("Noto Serif"),     QStringLiteral("Charis SIL"),      QStringLiteral("DejaVu Serif"),

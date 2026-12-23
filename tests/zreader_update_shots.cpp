@@ -6,7 +6,7 @@
 // The offer dialog (signed release, unsigned release, a build with no signing key), the download progress with the
 // verified-signature line, the install step, the restart prompt, a bad signature, a private repository without a token,
 // and Preferences > Updates. The release key is a throw-away key made at run time (a fixture, not a real key).
-// Run under zr-headless. A virtual display has no window manager, so a grab of a dialog has no title bar; each picture
+// Run under xvfb-run. A virtual display has no window manager, so a grab of a dialog has no title bar; each picture
 // therefore puts a drawn title strip (the window's real windowTitle() text) on top of the grab.
 #include "EpubFixture.hpp"
 #include "EpubSchemeHandler.hpp"
@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
     }
     win.showPreferences(PreferencesDialog::Updates);
     if (auto* prefs = win.preferencesDialog()) {
-      prefs->updateServerEdit()->setText(QStringLiteral("http://192.168.8.77:3000"));
+      prefs->updateServerEdit()->setText(QStringLiteral("https://git.example.org"));
       prefs->updateTokenEdit()->setText(QStringLiteral("not-a-real-token"));
       save(prefs, QStringLiteral("prefs-updates"), theme);
       prefs->close();

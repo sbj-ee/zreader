@@ -94,11 +94,10 @@ AboutDialog::AboutDialog(const ReaderTheme& theme, const QString& libraryPath, Q
   about->setFrameShape(QFrame::NoFrame);
   const QString repo = QString::fromLatin1(kRepoUrl);
   about->setHtml(
-      QStringLiteral("<p>%1</p><p>%2<br><a href=\"%3\">%3</a><br><small>%4</small></p><p>%5<br>%6</p>"
-                     "<p><small>%7</small></p>")
+      QStringLiteral("<p>%1</p><p>%2<br><a href=\"%3\">%3</a></p><p>%4<br>%5</p>"
+                     "<p><small>%6</small></p>")
           .arg(tr("Copyright © 2026 Stephen B. Johnson."),
                tr("Repository:"), repo,
-               tr("Stephen's private Gitea on his home network; it opens only from inside that network."),
                tr("Library:"), libraryPath.toHtmlEscaped(),
                tr("Equations are typeset with the bundled MathJax. Built with Qt 6 and libzip. See the License "
                   "and Third-party notices tabs.")));

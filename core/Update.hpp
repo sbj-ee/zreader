@@ -13,10 +13,10 @@ class QSettings;
 
 namespace zreader {
 
-// The in-app updater, no networking and no widgets here: version comparison, the Gitea release JSON, the update
+// The in-app updater, no networking and no widgets here: version comparison, the release JSON (GitHub's; Gitea's has the same fields), the update
 // server setting, SHA256SUMS verification, what makes a release installable, and the "when to check / whom to tell"
-// rules. Everything is unit-tested with fixtures. The design follows zterminal's updater (zterminal 1.6.0), with
-// Gitea (zreader's home repository on the LAN) instead of GitHub as the release source.
+// rules. Everything is unit-tested with fixtures. The design follows zterminal's updater. Releases come
+// from github.com/sbj-ee/zreader; a self-hosted Gitea mirror can be set instead.
 
 // Semantic version (https://semver.org): MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD], a leading 'v' allowed (git tags).
 // Missing parts count as 0 ("1.2" = 1.2.0).
@@ -47,7 +47,7 @@ struct ReleaseAsset {
 enum class UpdatePlatform { Linux, MacOS };
 UpdatePlatform currentUpdatePlatform();
 
-// GET /api/v1/repos/stevebj/zreader-releases/releases/latest (Gitea), the parts we use.
+// The "latest release" API reply (latestReleaseApiUrl), the parts we use.
 struct ReleaseInfo {
   QString tag;      // "v0.2.0"
   SemVer version;   // parsed tag
@@ -74,14 +74,17 @@ struct ReleaseInfo {
 
 // ---- the update server ----
 
-// The home Gitea on the LAN. Settable in Preferences > Updates (the app never contacts anything else).
+// https://github.com. A mirror can be set in Preferences > Updates.
 QString defaultUpdateServer();
-// "stevebj/zreader-releases": the repository whose releases are checked.
+// "sbj-ee/zreader": the repository whose releases are checked (a mirror must use the same path).
 QString updateRepository();
+// `server` is github.com itself: another API address, downloads that redirect to GitHub's asset hosts, never a token.
+bool isGitHubServer(const QString& server);
 // Trims, adds http:// when no scheme is given, drops a trailing '/', and accepts only http(s) URLs with a host, no
 // user info, query or fragment. Empty when the text is not usable.
 QString normalizeServerUrl(const QString& text);
-// <server>/api/v1/repos/stevebj/zreader-releases/releases/latest
+// GitHub: https://api.github.com/repos/sbj-ee/zreader/releases/latest
+// Mirror: <server>/api/v1/repos/sbj-ee/zreader/releases/latest (Gitea)
 QUrl latestReleaseApiUrl(const QString& server);
 // Same scheme, host and port (default ports resolved).
 bool sameOrigin(const QUrl& a, const QUrl& b);
@@ -89,7 +92,11 @@ bool sameOrigin(const QUrl& a, const QUrl& b);
 // (RFC 1918 / link-local / unique-local) address or a single-label or .local/.lan/.home.arpa host name: never in the
 // clear across the internet.
 bool tokenMayBeSentTo(const QUrl& url);
-// The release page we may open in a browser: on the update server, under /stevebj/zreader-releases/releases/ (the URL comes
+// A release file we may download: on the update server; on GitHub exactly /sbj-ee/zreader/releases/download/<tag>/<name>.
+bool isTrustedAssetUrl(const ReleaseAsset& asset, const QString& tag, const QString& server);
+// Where a download may be redirected: GitHub's release-asset hosts over https; for a mirror, the mirror itself.
+bool isTrustedAssetRedirect(const QUrl& to, const QString& server);
+// The release page we may open in a browser: on the update server, under /sbj-ee/zreader/releases/ (the URL comes
 // from the API response, so nothing else is opened).
 bool isTrustedReleasePageUrl(const QString& url, const QString& server);
 
@@ -133,7 +140,7 @@ Installability installability(const ReleaseInfo& release, UpdatePlatform platfor
 struct UpdateSettings {
   bool checkAtStartup = true;
   QString serverUrl;      // empty: defaultUpdateServer()
-  QString token;          // optional read-only access token for a private repository
+  QString token;          // optional read-only access token for a private mirror (never sent to GitHub)
   QDateTime lastCheck;    // last automatic check (UTC)
   QString skippedVersion; // "Skip This Version": the tag, e.g. "v0.2.0"
 

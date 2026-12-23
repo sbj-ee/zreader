@@ -241,11 +241,16 @@ std::optional<ReleaseAsset> ReleaseInfo::signatureAsset() const {
 // ---- the update server ----
 
 QString defaultUpdateServer() {
-  return QStringLiteral("http://192.168.8.77:3000");
+  return QStringLiteral("https://github.com");
 }
 
 QString updateRepository() {
-  return QStringLiteral("stevebj/zreader-releases");
+  return QStringLiteral("sbj-ee/zreader");
+}
+
+bool isGitHubServer(const QString& server) {
+  const QString host = QUrl(server).host();
+  return host == QLatin1String("github.com") || host == QLatin1String("www.github.com");
 }
 
 QString normalizeServerUrl(const QString& text) {
@@ -269,6 +274,9 @@ QString normalizeServerUrl(const QString& text) {
 }
 
 QUrl latestReleaseApiUrl(const QString& server) {
+  if (isGitHubServer(server)) {
+    return QUrl(QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(updateRepository()));
+  }
   return QUrl(server + QStringLiteral("/api/v1/repos/%1/releases/latest").arg(updateRepository()));
 }
 
@@ -307,6 +315,31 @@ bool tokenMayBeSentTo(const QUrl& url) {
   }
   return !host.contains(QLatin1Char('.')) || host.endsWith(QLatin1String(".local")) ||
          host.endsWith(QLatin1String(".lan")) || host.endsWith(QLatin1String(".home.arpa"));
+}
+
+bool isTrustedAssetUrl(const ReleaseAsset& asset, const QString& tag, const QString& server) {
+  const QUrl u(asset.url, QUrl::StrictMode);
+  if (!u.isValid() || !u.userInfo().isEmpty()) {
+    return false;
+  }
+  if (!isGitHubServer(server)) {
+    return sameOrigin(u, QUrl(server));
+  }
+  return sameOrigin(u, QUrl(defaultUpdateServer())) && !u.hasQuery() && !u.hasFragment() &&
+         u.path(QUrl::FullyDecoded) ==
+             QStringLiteral("/%1/releases/download/").arg(updateRepository()) + tag + QLatin1Char('/') + asset.name;
+}
+
+bool isTrustedAssetRedirect(const QUrl& to, const QString& server) {
+  if (!to.isValid() || !to.userInfo().isEmpty()) {
+    return false;
+  }
+  if (!isGitHubServer(server)) {
+    return sameOrigin(to, QUrl(server));
+  }
+  return to.scheme() == QLatin1String("https") && portOf(to) == 443 &&
+         (to.host() == QLatin1String("release-assets.githubusercontent.com") ||
+          to.host() == QLatin1String("objects.githubusercontent.com"));
 }
 
 bool isTrustedReleasePageUrl(const QString& url, const QString& server) {
@@ -438,7 +471,7 @@ void UpdateSettings::save(QSettings& s) const {
 
 QString UpdateSettings::effectiveServer() const {
   const QString n = normalizeServerUrl(serverUrl);
-  return n.isEmpty() ? defaultUpdateServer() : n;
+  return n.isEmpty() || isGitHubServer(n) ? defaultUpdateServer() : n;
 }
 
 bool UpdatePolicy::shouldCheckAtStartup(const UpdateSettings& settings, const QDateTime& now) {

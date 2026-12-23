@@ -3,7 +3,7 @@
 //
 //   zreader_spine_shots OUTDIR PREFIX [--real FILE]...
 //
-// Run only through ~/bin/zr-headless. The --real books (for example the EE book) are imported first, then a fixed set of
+// Run only through xvfb-run. The --real books (for example the EE book) are imported first, then a fixed set of
 // dummy books with varied titles, lengths and one series. The Shelf view is captured at 1280x800 (light and dark) and
 // at 1000x640, 720x520, 1600x1000 and 1920x1000 (light; the last also scrolled to the bottom shelf), as OUTDIR/PREFIX-WxH-theme.png, plus the spine sizes on stdout.
 #include "EpubFixture.hpp"

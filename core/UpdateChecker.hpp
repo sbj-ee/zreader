@@ -13,8 +13,8 @@ class QNetworkAccessManager;
 
 namespace zreader {
 
-// Asks the update server (Gitea) for the latest release:
-//   GET <server>/api/v1/repos/stevebj/zreader-releases/releases/latest
+// Asks the update server (GitHub, or a mirror) for the latest release:
+//   GET https://api.github.com/repos/sbj-ee/zreader/releases/latest
 // zreader's repository is private, so the server answers 404 to an anonymous request; an optional read-only access
 // token (Preferences > Updates) is sent as "Authorization: token ...", only to that server (tokenMayBeSentTo). One
 // request per check(); finished() always fires exactly once per check, and a server that is off or off-network just
@@ -27,7 +27,7 @@ class UpdateChecker : public QObject {
     Outcome outcome = Outcome::Error;
     ReleaseInfo release;  // when outcome == Release
     QString error;        // human-readable, for NoRelease / Error
-    bool needsToken = false;  // 401/403/404 without a token: the repository is private
+    bool needsToken = false;  // 401/403/404 without a token: a mirror's repository is private
   };
 
   explicit UpdateChecker(QObject* parent = nullptr);
@@ -111,6 +111,7 @@ class UpdateDownloader : public QObject {
   QString verifiedSha_;
   QString dir_;
   QString server_;
+  QString blockedRedirect_;  // host of a redirect that was refused
   QString token_;
   QString current_;  // asset being downloaded
   int stage_ = 0;    // 0 idle, 1 SHA256SUMS, 2 SHA256SUMS.minisig, 3 package

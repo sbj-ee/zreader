@@ -213,7 +213,7 @@ if(ZREADER_HAVE_WEBENGINE)
     add_test(NAME tst_about COMMAND tst_about)
   endif()
   set_tests_properties(tst_about PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
-  # Screenshots of the title and the About box (manual tool, run under zr-headless/xvfb): see the file header.
+  # Screenshots of the title and the About box (manual tool, run under xvfb-run): see the file header.
   # Screenshots of the updater (offer, progress, install, restart prompt, unsigned, bad signature, Preferences > Updates).
   add_executable(zreader_update_shots zreader_update_shots.cpp)
   target_link_libraries(zreader_update_shots PRIVATE zreader_app zreader_testutil)

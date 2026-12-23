@@ -1,6 +1,6 @@
 // Saves screenshots of the page turn: the curl part-way in every theme (single page and two-page spread), the
 // other styles, the Reading preferences with the new controls, and the frames of a short curl GIF.
-// Manual tool; run it ONLY on a virtual display (xvfb), e.g. through ~/bin/zr-headless:
+// Manual tool; run it ONLY on a virtual display (xvfb), e.g. through xvfb-run:
 //
 //   zreader_pageturn_shots OUTDIR [--real FILE.epub]
 //

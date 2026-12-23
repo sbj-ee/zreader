@@ -2,12 +2,12 @@
 
 The in-app updater (Help ▸ Check for Updates…, from 0.2.0) installs a release only if it was **signed by the owner**.
 This page is the signing key setup (once) and the steps for each release. Nothing here is automated: tagging, publishing
-and signing are the owner's call, and the **secret signing key stays on the owner's own machine** (never in this
-repository, in the app, on dragon or on any build machine).
+and signing are done by hand, and the **secret signing key stays on the owner's own machine** (never in this
+repository, the app or a hosted build service).
 
 ## What a release must contain
 
-A Gitea release on `stevebj/zreader-releases`, tag `v<version>` (for example `v0.2.1`), not a draft, with these assets:
+A GitHub release on `sbj-ee/zreader`, tag `v<version>` (for example `v1.0.0`), not a draft or pre-release, with these assets:
 
 | asset | what |
 |---|---|
@@ -17,26 +17,25 @@ A Gitea release on `stevebj/zreader-releases`, tag `v<version>` (for example `v0
 | `SHA256SUMS.minisig` | the minisign signature of `SHA256SUMS` (below) |
 
 The release body is shown in the update dialog as the release notes (Markdown); put the changelog section there.
-A release without `SHA256SUMS.minisig` is shown as "Unsigned release" and cannot be installed from the app (v0.1.8 is one).
+A release without `SHA256SUMS.minisig` is shown as "Unsigned release" and cannot be installed from the app.
 
 ## Signing key
 
-The release key was made on 2026-10-25 (0.3.1) on vertex, the owner's desktop and Linux build machine:
+The release key was made on 2026-10-25 (0.3.1):
 
 - secret key: `~/.minisign/zreader-release.key` (mode 600, password-protected)
 - its password: `~/.minisign/zreader-release.password` (mode 600)
 - public key: `~/.minisign/zreader-release.pub`, key ID **E6FF6C6C95786F70**, built into `core/UpdateSigningKey.cpp`
 
 Neither the secret key nor its password goes in the repository, the app, chat or another machine. Keep an offline backup.
-Sign a release's checksums on vertex:
+Sign a release's checksums:
 
 ```sh
 minisign -S -s ~/.minisign/zreader-release.key -m SHA256SUMS < ~/.minisign/zreader-release.password
 minisign -V -p ~/.minisign/zreader-release.pub -m SHA256SUMS
 ```
 
-Builds before 0.3.1 have no key and can find updates but never install one; install 0.3.1 by hand once
-(`sudo apt install ./zreader_0.3.1_amd64.deb`, or the .dmg). From then on the app updates itself.
+Builds before 1.0.0 look for updates on another server: install 1.0.0 by hand once.
 
 If the key is lost or leaked, make a new pair (`minisign -G`), ship a release that carries the new public key (signed with
 the old key if it is still safe), and stop using the old one. An app updates only to releases signed with the key it was
@@ -57,18 +56,11 @@ built with.
 
    `SHA256SUMS` must not be edited after signing (even a trailing newline breaks the signature). The app accepts minisign's
    default prehashed (`ED`) and legacy (`Ed`) signatures.
-3. Create the release on Gitea (tag `v<version>`, title `v<version>`, the changelog entry as the body) and attach the two
-   packages, `SHA256SUMS` and `SHA256SUMS.minisig` (web UI: Releases ▸ New Release).
+3. Tag `v<version>`, push the tag, and publish the release with the changelog entry as the body:
+
+   ```sh
+   gh release create v<version> --verify-tag --title "zreader <version>" --notes-file NOTES.md \
+     zreader_<version>_amd64.deb zreader-<version>-macos-arm64.dmg SHA256SUMS SHA256SUMS.minisig
+   ```
 4. Test the update from an older build before telling anyone: Help ▸ Check for Updates… should offer it, "Signature
    verified", then install.
-
-## Read access for the app
-
-The repository is private: Gitea answers an anonymous `releases/latest` request (and every asset download) with 404.
-The app therefore takes an optional access token in Preferences ▸ Updates. Create one in Gitea (Settings ▸ Applications ▸
-Generate New Token) with **only** the `read:repository` scope, and type it into each machine's Preferences. It is stored
-in that machine's settings file (mode 0600), never inside the app or the repository, and sent only to the configured server.
-It is not your normal API token; a read-only token can see releases but cannot change anything.
-
-The alternative is to make the releases public (a public `zreader-releases` repository that holds only the release files,
-or make this repository public) and leave the token empty. That is the owner's decision; the app works with either.

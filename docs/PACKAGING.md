@@ -40,7 +40,7 @@ What the package is:
 Install and remove (needs root, run it yourself):
 
 ```sh
-sudo apt install ./zreader_0.1.1_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
+sudo apt install ./zreader_1.0.0_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
 zreader                                          # or from the application menu
 sudo apt remove zreader                          # (purge removes nothing more: no config files)
 ```
@@ -63,27 +63,12 @@ version as Qt itself** (QtWebEngine uses Qt private APIs and must match the Qt b
 not under `--qt-prefix`, the script looks in Homebrew's `qtwebengine` keg and the Homebrew prefix, or takes
 `--webengine-prefix DIR`.
 
-### Getting Qt WebEngine on the Mac (status on the MacBook Air, 2026-10-15)
+### Getting Qt WebEngine on the Mac
 
-- The MacBook has Homebrew Qt **6.11.2** split into formulae (`qtbase`, `qtdeclarative`, `qtsvg`, `qttools`,
-  `qtshadertools`, `qt5compat`, `qtserialport`), prefix `/opt/homebrew`, **without `qtwebengine`**, so zreader cannot be built
-  on it yet.
-- Official Qt binaries are no help: the Qt online repository for macOS (`mac_x64/desktop`, Qt 6.10 to 6.12) has no
-  QtWebEngine package, so `aqtinstall` cannot provide it either.
-- Homebrew has a `qtwebengine` 6.11.2 bottle. The dry run (`brew install --dry-run qtwebengine`, with
-  `HOMEBREW_NO_AUTO_UPDATE=1`) says it would install `qtwebengine`, `qtpositioning`, `qtwebchannel`, `openssl@4` and upgrade
-  `glib`, `harfbuzz` and `qtbase` (to 6.11.2_1, still 6.11.2). Download: about 114 MB for `qtwebengine` (GHCR bottle) plus a few tens of MB
-  for the rest; on disk `qtwebengine` is about 397 MB (`brew info`), the rest is an estimate of 100 to 200 MB.
-  **Always set `HOMEBREW_NO_AUTO_UPDATE=1`**: Homebrew's current `qtbase` is 6.12.0, but `qtwebengine` is still
-  6.11.2, and a 6.11 WebEngine does not run on a 6.12 Qt base. Installing without updating keeps everything on 6.11.2.
-  The patch-level upgrades of `glib`, `harfbuzz` and `qtbase` also change the libraries other Homebrew-linked apps
-  (zterminal, zwriter) load.
-- Building QtWebEngine from source against the existing 6.11.2 is possible but a multi-hour, tens-of-GB Chromium build
-  and the internal disk has about 13 GB free. If it is ever needed, build on an APFS disk image (below).
-- `/Volumes/T7` is **ExFAT**: no symlinks, so Qt frameworks (`Versions/Current` links) and app bundles cannot live or
-  be built there. If space is needed, keep a sparse **APFS disk image** file on the T7
-  (`hdiutil create -size 60g -type SPARSE -fs APFS -volname zrbuild /Volumes/T7/zrbuild`) and mount it; the mounted
-  volume supports symlinks and can hold a build directory or a Qt prefix.
+- Homebrew ships Qt split into formulae; install `qtwebengine` as well as `qtbase`. WebEngine must be the same version as the
+  Qt base, and Homebrew's `qtbase` can be ahead of its `qtwebengine`: compare `brew info qtbase qtwebengine` first, and set
+  `HOMEBREW_NO_AUTO_UPDATE=1` so an install does not upgrade Qt underneath it.
+- Build on an APFS volume. ExFAT has no symlinks, so Qt frameworks and app bundles cannot live there.
 
 ### Homebrew's split Qt: what `package-macos.sh` works around
 

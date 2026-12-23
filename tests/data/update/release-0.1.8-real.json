@@ -4,11 +4,11 @@
   "target_commitish": "c2330ed73e57a40ee0416738cafb9ac574903b50",
   "name": "zreader 0.1.8",
   "body": "### Changed\n- **Shelf view: label panels and heights.** About 40 % of spines carry the dark label panel behind the title (chosen by a\n  hash of the book id, so the same book always gets the same answer; none in zterminal); a test now holds that share\n  across 4000 ids and within any run of 30 books ",
-  "url": "http://192.168.8.77:3000/api/v1/repos/stevebj/zreader-releases/releases/1",
-  "html_url": "http://192.168.8.77:3000/stevebj/zreader-releases/releases/tag/v0.1.8",
-  "tarball_url": "http://192.168.8.77:3000/stevebj/zreader-releases/archive/v0.1.8.tar.gz",
-  "zipball_url": "http://192.168.8.77:3000/stevebj/zreader-releases/archive/v0.1.8.zip",
-  "upload_url": "http://192.168.8.77:3000/api/v1/repos/stevebj/zreader-releases/releases/1/assets",
+  "url": "http://192.168.1.77:3000/api/v1/repos/sbj-ee/zreader/releases/1",
+  "html_url": "http://192.168.1.77:3000/sbj-ee/zreader/releases/tag/v0.1.8",
+  "tarball_url": "http://192.168.1.77:3000/sbj-ee/zreader/archive/v0.1.8.tar.gz",
+  "zipball_url": "http://192.168.1.77:3000/sbj-ee/zreader/archive/v0.1.8.zip",
+  "upload_url": "http://192.168.1.77:3000/api/v1/repos/sbj-ee/zreader/releases/1/assets",
   "draft": false,
   "prerelease": false,
   "created_at": "2026-10-17T20:17:16Z",
@@ -21,7 +21,7 @@
       "download_count": 0,
       "created_at": "2026-10-17T20:17:32Z",
       "uuid": "816f63f5-3dc2-4809-b805-62352c26e515",
-      "browser_download_url": "http://192.168.8.77:3000/stevebj/zreader-releases/releases/download/v0.1.8/SHA256SUMS"
+      "browser_download_url": "http://192.168.1.77:3000/sbj-ee/zreader/releases/download/v0.1.8/SHA256SUMS"
     },
     {
       "id": 2,
@@ -30,7 +30,7 @@
       "download_count": 1,
       "created_at": "2026-10-17T20:17:31Z",
       "uuid": "72e954c0-08fb-4483-ae22-a57fdda08c29",
-      "browser_download_url": "http://192.168.8.77:3000/stevebj/zreader-releases/releases/download/v0.1.8/zreader-0.1.8-macos-arm64.dmg"
+      "browser_download_url": "http://192.168.1.77:3000/sbj-ee/zreader/releases/download/v0.1.8/zreader-0.1.8-macos-arm64.dmg"
     },
     {
       "id": 1,
@@ -39,7 +39,7 @@
       "download_count": 0,
       "created_at": "2026-10-17T20:17:25Z",
       "uuid": "9294abfc-08c9-460a-bf62-64c443e16781",
-      "browser_download_url": "http://192.168.8.77:3000/stevebj/zreader-releases/releases/download/v0.1.8/zreader_0.1.8_amd64.deb"
+      "browser_download_url": "http://192.168.1.77:3000/sbj-ee/zreader/releases/download/v0.1.8/zreader_0.1.8_amd64.deb"
     }
   ]
 }
