@@ -419,13 +419,13 @@ class TstUpdate : public QObject {
     bad.serverUrl = QStringLiteral("ftp://nonsense");
     QCOMPARE(bad.effectiveServer(), defaultUpdateServer());  // unusable text falls back to the default
   }
-  void dailyLimit() {
+  void hourlyLimit() {
     const QDateTime now = QDateTime::fromString(QStringLiteral("2026-10-18T12:00:00Z"), Qt::ISODate);
     UpdateSettings s;
     QVERIFY(UpdatePolicy::shouldCheckAtStartup(s, now));  // never checked
-    s.lastCheck = now.addSecs(-3600);
+    s.lastCheck = now.addSecs(-3599);
     QVERIFY(!UpdatePolicy::shouldCheckAtStartup(s, now));
-    s.lastCheck = now.addSecs(-24 * 3600);
+    s.lastCheck = now.addSecs(-3600);
     QVERIFY(UpdatePolicy::shouldCheckAtStartup(s, now));
     s.lastCheck = now.addSecs(3600);  // clock set back
     QVERIFY(UpdatePolicy::shouldCheckAtStartup(s, now));

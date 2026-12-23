@@ -58,7 +58,7 @@ UpdateDialog::UpdateDialog(const ReleaseInfo& release, const QString& currentVer
   if (can.ok) {
 #if defined(Q_OS_MACOS)
     installNote_->setText(tr("<small>Install downloads %1 and the signed SHA256SUMS, checks the signature and the SHA256, "
-                             "then opens the disk image so you can drag <tt>zreader.app</tt> to Applications.</small>")
+                             "then replaces <tt>zreader.app</tt> when zreader restarts.</small>")
                               .arg(release.expectedPackageName().toHtmlEscaped()));
 #else
     installNote_->setText(tr("<small>Install downloads %1 and the signed SHA256SUMS, checks the signature and the SHA256, "

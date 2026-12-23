@@ -83,6 +83,7 @@ class MainWindow : public QMainWindow {
   QAction* resetMetadataAction() { return resetMetadataAction_; }
   QAction* aboutAction() { return aboutAction_; }
   QAction* checkUpdatesAction() { return checkUpdatesAction_; }
+  QAction* updateAction() { return updateAction_; }  // the "Update to ..." button
   // The in-app updater (Help > Check for Updates, the check at startup, Preferences > Updates).
   UpdateManager* updates() { return updates_; }
   QAction* gridAction() { return gridAction_; }
@@ -214,6 +215,7 @@ class MainWindow : public QMainWindow {
   QAction* resetMetadataAction_ = nullptr;
   QAction* aboutAction_ = nullptr;
   QAction* checkUpdatesAction_ = nullptr;
+  QAction* updateAction_ = nullptr;
   QAction* shortcutsHelpAction_ = nullptr;
   QAction* continuousAction_ = nullptr;
   QAction* ascendingAction_ = nullptr;

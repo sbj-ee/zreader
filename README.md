@@ -9,7 +9,7 @@ A native desktop ePub and PDF reader and library for Linux and macOS.
 - **Local only:** no cloud, no telemetry. The library database lives on your machine, and books cannot reach the network.
   The one network use is the optional update check, which asks GitHub for the latest release (see [Updating](#updating)); turn it
   off in Preferences ▸ Updates and zreader contacts nothing.
-- **Current version:** **1.0.1** (see [CHANGELOG.md](CHANGELOG.md)). Packages are on the
+- **Current version:** **1.1.0** (see [CHANGELOG.md](CHANGELOG.md)). Packages are on the
   [Releases page](https://github.com/sbj-ee/zreader/releases).
 - **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
   preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).
@@ -59,7 +59,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 ### Linux (.deb)
 
 ```sh
-sudo apt install ./zreader_1.0.1_amd64.deb            # a downloaded package
+sudo apt install ./zreader_1.1.0_amd64.deb            # a downloaded package
 
 scripts/package-deb.sh --inspect                      # writes build-pkg/zreader_<version>_<arch>.deb
 sudo apt install ./build-pkg/zreader_<version>_<arch>.deb    # needs root; apt pulls in the Qt / WebEngine packages
@@ -153,17 +153,22 @@ The window title, `zreader --version` and Help ▸ About show the version and co
 
 ## Updating
 
-Help ▸ **Check for Updates…** (and a quiet check shortly after start-up, at most once a day, which says nothing unless
-there is a newer release) asks GitHub for the latest release and offers it: release notes, **Install**, **Skip
-This Version**, **Later**. Install downloads `SHA256SUMS`, `SHA256SUMS.minisig` and the package, checks the **minisign
-signature** of `SHA256SUMS` against the release key built into the app (before the package is even downloaded), checks the
-package's SHA-256 against it, then installs: on Linux with `pkexec apt install` (the system's password prompt, no terminal
-`sudo`; only for the packaged `/usr/bin/zreader`), on macOS by opening the verified `.dmg` so you can drag zreader.app to
-Applications (same as zterminal). After a Linux install it offers a restart. The design is zterminal's updater, which
-uses the same scheme; screenshots are in [docs/screenshots/update/](docs/screenshots/update/).
+Help ▸ **Check for Updates…** (and a quiet check shortly after start-up, at most once an hour, which says nothing unless
+there is a newer release) asks GitHub for the latest release and offers it: release notes, **Install**, **Skip This
+Version**, **Later**. An automatic check opens that window once per release; after that an **Update to …** button stays in
+the toolbar until you install or skip the release. Install downloads `SHA256SUMS`, `SHA256SUMS.minisig` and the package,
+checks the **minisign signature** of `SHA256SUMS` against the release key built into the app (before the package is even
+downloaded), checks the package's SHA-256 against it, then installs: on Linux with `pkexec apt install` (the system's
+password prompt, no terminal `sudo`; only for the packaged `/usr/bin/zreader`), on macOS by replacing zreader.app itself.
+Then it offers a restart. The design is zterminal's updater, which uses the same scheme; screenshots are in
+[docs/screenshots/update/](docs/screenshots/update/).
 
 - **Unsigned or unverifiable means no install.** A release without `SHA256SUMS.minisig` shows "Unsigned release" and Install
-  is off; so is a build with no signing key. The verified package is never run, only handed to `apt`.
+  is off; so is a build with no signing key. The verified package is never run, only handed to `apt` (Linux) or unpacked (macOS).
+- **On macOS** the app in the verified `.dmg` is checked (the right app and version, an intact code signature), copied next to the
+  installed one and swapped in as zreader quits: at once with **Restart Now**, or whenever you next quit. If zreader can't
+  replace itself (it runs from the disk image, or you may not write to its folder), it opens the `.dmg` for you to drag
+  zreader.app to Applications. Versions before 1.1.0 always do that.
 - **Source:** `github.com/sbj-ee/zreader`. If you run your own Gitea mirror (a repository at `sbj-ee/zreader` on your server),
   set its address in Preferences ▸ Updates, with a read-only access token if it is private. The token is stored in the
   settings file (readable only by you) and sent only to that mirror, never to GitHub, and over plain http only to an
@@ -345,9 +350,9 @@ and the icon at launcher sizes.
 ## Version, commit and Help > About
 
 The main window title shows the version and the short git commit the build was made from, for example
-`zreader 1.0.1 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
-known); while a book is open it is `<book> — zreader 1.0.1 (abc1234)`. `zreader --version` and Help > About show the
-same `1.0.1 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
+`zreader 1.1.0 (abc1234)` (`abc1234-dirty` when tracked files had uncommitted changes, `tarball` when no commit is
+known); while a book is open it is `<book> — zreader 1.1.0 (abc1234)`. `zreader --version` and Help > About show the
+same `1.1.0 (abc1234)`. The commit is baked in by `cmake/GenerateBuildInfo.cmake`, which runs on **every** build and
 rewrites `generated/zreader_build_info.hpp` only when the value changed, so incremental builds never show a stale
 commit. Where the commit comes from, first match wins:
 

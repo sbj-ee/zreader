@@ -20,6 +20,7 @@ add_library(zreader_gui STATIC
   WatchFoldersDialog.cpp WatchFoldersDialog.hpp
   UpdateDialog.cpp UpdateDialog.hpp
   UpdateManager.cpp UpdateManager.hpp
+  MacUpdate.cpp MacUpdate.hpp
 )
 target_include_directories(zreader_gui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(zreader_gui PUBLIC zreader_core Qt6::Widgets)

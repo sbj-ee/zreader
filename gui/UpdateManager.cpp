@@ -1,5 +1,6 @@
 #include "UpdateManager.hpp"
 
+#include "MacUpdate.hpp"
 #include "Version.hpp"
 #include "UpdateDialog.hpp"
 
@@ -51,6 +52,37 @@ UpdateManager::UpdateManager(QSettings* settings, QWidget* parent)
       progress_->setMaximum(0);  // busy
     }
   });
+  // macOS: swap the app only now, when this process no longer needs its own files.
+  connect(qApp, &QCoreApplication::aboutToQuit, this, &UpdateManager::applyPendingUpdate);
+}
+
+UpdateManager::~UpdateManager() = default;
+
+QString UpdateManager::buttonText() const {
+  if (restartPending_) {
+    return tr("Restart to update");
+  }
+  const UpdateSettings s = UpdateSettings::load(*settings_);
+  ReleaseInfo r;
+  r.tag = s.availableTag;
+  r.version = SemVer::parse(s.availableTag);
+  if (!r.version.valid || !UpdatePolicy::shouldOffer(r, currentVersion_, s, /*manual=*/false)) {
+    return {};
+  }
+  return tr("Update to %1").arg(r.version.toString());
+}
+
+void UpdateManager::showUpdate() { checkNow(); }
+
+void UpdateManager::reportInstallError() {
+  UpdateSettings s = UpdateSettings::load(*settings_);
+  if (s.installError.isEmpty()) {
+    return;
+  }
+  const QString text = s.installError;
+  s.installError.clear();
+  s.save(*settings_);
+  message(tr("Update Not Installed"), text, true);
 }
 
 void UpdateManager::setStage(Stage s) {
@@ -70,6 +102,9 @@ void UpdateManager::resetForTests() {
   downloader_->cancel();
   tmp_.reset();
   installDir_.reset();
+  macUpdate_.reset();
+  restartPending_ = false;
+  relaunch_ = false;
   release_ = {};
   packagePath_.clear();
   lastMessage_.clear();
@@ -118,6 +153,7 @@ void UpdateManager::scheduleStartupCheck(int delayMs) {
     return;
   }
   startupScheduled_ = true;
+  reportInstallError();
   QTimer::singleShot(delayMs, this, [this] { startupCheckIfDue(); });
 }
 
@@ -137,6 +173,12 @@ void UpdateManager::applySettings() {
 }
 
 void UpdateManager::startCheck(bool manual) {
+  if (restartPending_) {
+    if (manual) {
+      offerRestart();
+    }
+    return;
+  }
   if (stage_ != Stage::Idle && stage_ != Stage::Done) {
     if (manual && stage_ == Stage::Checking) {
       manual_ = true;  // a quiet startup check becomes a reported one
@@ -166,7 +208,11 @@ void UpdateManager::onCheckFinished(const UpdateChecker::Result& r) {
     return;
   }
   release_ = r.release;
-  if (!UpdatePolicy::shouldOffer(release_, currentVersion_, UpdateSettings::load(*settings_), manual_)) {
+  UpdateSettings settings = UpdateSettings::load(*settings_);
+  settings.availableTag = isNewerVersion(release_.tag, currentVersion_) ? release_.tag : QString();
+  settings.save(*settings_);
+  emit buttonChanged();
+  if (!UpdatePolicy::shouldOffer(release_, currentVersion_, settings, manual_)) {
     lastMessage_ = tr("You're running the latest version of zreader (%1).").arg(currentVersion_);
     if (manual_) {
       if (isNewerVersion(currentVersion_, release_.tag)) {
@@ -177,6 +223,12 @@ void UpdateManager::onCheckFinished(const UpdateChecker::Result& r) {
     emit checkFinished(false);
     return;
   }
+  if (!manual_ && settings.announcedTag == release_.tag) {
+    emit checkFinished(false);  // seen before: the button is enough
+    return;
+  }
+  settings.announcedTag = release_.tag;
+  settings.save(*settings_);
   offer();
   emit checkFinished(true);
 }
@@ -191,6 +243,7 @@ void UpdateManager::offer() {
       s.skippedVersion = release_.tag;
       s.save(*settings_);
       setStage(Stage::Idle);
+      emit buttonChanged();
     } else if (result == UpdateDialog::Install) {
       startDownload();
     } else {
@@ -263,19 +316,7 @@ void UpdateManager::runInstaller() {
     args << staged;
   } else {
 #if defined(Q_OS_MACOS)
-    // macOS: open the verified .dmg so the user can drag zreader.app to Applications. Replacing a running, ad-hoc signed
-    // app bundle automatically is out of scope (there is no pkexec/apt equivalent), the same as zterminal.
-    setStage(Stage::Installing);
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(staged))) {
-      fallback(tr("Couldn't open %1. Open it from Finder and drag zreader.app to Applications.").arg(packagePath_));
-      return;
-    }
-    setStage(Stage::Done);
-    lastMessage_ = tr("zreader %1 was downloaded and verified. The disk image is open: drag zreader.app to Applications, "
-                      "then quit and reopen zreader.")
-                       .arg(release_.tag);
-    message(tr("Update Ready"), lastMessage_, false);
-    emit installFinished(true, lastMessage_);
+    replaceApp(staged);
     return;
 #else
     // Only replace a packaged install; a build-tree or /usr/local binary isn't the one apt updates.
@@ -295,15 +336,8 @@ void UpdateManager::runInstaller() {
 #endif
   }
   setStage(Stage::Installing);
-  progress_ = new QProgressDialog(
-      tr("Signature and SHA256 verified.\nInstalling %1…\nEnter your password in the system prompt.").arg(packageName),
-      QString(), 0, 0, window_);
-  progress_->setObjectName(QStringLiteral("updateProgress"));
-  progress_->setWindowTitle(tr("Updating zreader"));
-  progress_->setAttribute(Qt::WA_DeleteOnClose);
-  progress_->setMinimumDuration(0);
-  progress_->setCancelButton(nullptr);
-  progress_->open();
+  showInstallProgress(
+      tr("Signature and SHA256 verified.\nInstalling %1…\nEnter your password in the system prompt.").arg(packageName));
 
   installer_ = new QProcess(this);
   installer_->setWorkingDirectory(installDir_->path());
@@ -316,6 +350,83 @@ void UpdateManager::runInstaller() {
     }
   });
   installer_->start(program, args);  // argv list, no shell
+}
+
+void UpdateManager::showInstallProgress(const QString& text) {
+  auto* box = new QProgressDialog(text, QString(), 0, 0, window_);
+  progress_ = box;
+  box->setObjectName(QStringLiteral("updateProgress"));
+  box->setWindowTitle(tr("Updating zreader"));
+  box->setAttribute(Qt::WA_DeleteOnClose);
+  box->setMinimumDuration(0);
+  box->setCancelButton(nullptr);
+  box->open();
+}
+
+// macOS: get the new app ready next to the installed one; applyPendingUpdate() puts it in place as zreader quits.
+void UpdateManager::replaceApp(const QString& dmg) {
+  const QString bundle = testBundle_.isEmpty() ? MacUpdate::bundleOf(QCoreApplication::applicationFilePath()) : testBundle_;
+  setStage(Stage::Installing);
+  if (const QString why = MacUpdate::whyNot(bundle); !why.isEmpty()) {
+    openDiskImage(dmg, why);
+    return;
+  }
+  showInstallProgress(tr("Signature and SHA256 verified.\nPreparing zreader %1…").arg(release_.version.toString()));
+  macUpdate_ = std::make_unique<MacUpdate>(bundle, release_.version.toString());
+  connect(macUpdate_.get(), &MacUpdate::prepared, this, [this, dmg](bool ok, const QString& error) {
+    if (progress_) {
+      progress_->close();
+    }
+    if (!ok) {
+      openDiskImage(dmg, error);
+      return;
+    }
+    setStage(Stage::Done);
+    restartPending_ = true;
+    lastMessage_ = tr("zreader %1 is ready to install.").arg(release_.tag);
+    tmp_.reset();
+    installDir_.reset();
+    emit buttonChanged();
+    emit installFinished(true, lastMessage_);
+    offerRestart();
+  });
+  macUpdate_->prepare(dmg);
+}
+
+// macOS, when zreader can't replace itself: open the verified .dmg so the user can drag zreader.app to Applications.
+void UpdateManager::openDiskImage(const QString& dmg, const QString& why) {
+  if (!testBundle_.isEmpty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(dmg))) {
+    fallback(why);
+    return;
+  }
+  setStage(Stage::Done);
+  lastMessage_ = tr("zreader %1 was downloaded and verified, but zreader can't replace itself here: %2\n\nThe disk image is "
+                    "open: quit zreader, drag zreader.app to Applications, then open zreader again.")
+                     .arg(release_.tag, why);
+  message(tr("Update Ready"), lastMessage_, false);
+  emit installFinished(true, lastMessage_);
+}
+
+void UpdateManager::applyPendingUpdate() {
+  if (!macUpdate_ || !macUpdate_->ready()) {
+    return;
+  }
+  QString error;
+  if (!macUpdate_->swap(&error)) {
+    UpdateSettings s = UpdateSettings::load(*settings_);
+    s.installError = tr("zreader %1 was not installed. %2\n\nIf macOS blocked it, allow zreader in System Settings > Privacy & "
+                        "Security > App Management and try again, or install the .dmg from the release page.")
+                         .arg(release_.version.toString(), error);
+    s.save(*settings_);
+  }
+  if (relaunch_) {
+    const QString bundle = testBundle_.isEmpty() ? MacUpdate::bundleOf(QCoreApplication::applicationFilePath()) : testBundle_;
+    QStringList args{QStringLiteral("-n")};
+    if (qEnvironmentVariableIsSet("ZREADER_DATA_DIR")) {  // the same library as this one
+      args << QStringLiteral("--env") << QStringLiteral("ZREADER_DATA_DIR=") + qEnvironmentVariable("ZREADER_DATA_DIR");
+    }
+    QProcess::startDetached(QStringLiteral("/usr/bin/open"), args << bundle);
+  }
 }
 
 void UpdateManager::onInstallerFinished(int exitCode, bool crashed) {
@@ -347,14 +458,19 @@ void UpdateManager::onInstallerFinished(int exitCode, bool crashed) {
   lastMessage_ = tr("zreader %1 was installed.").arg(release_.tag);
   tmp_.reset();  // remove the downloaded package
   installDir_.reset();
+  restartPending_ = true;
+  emit buttonChanged();
   emit installFinished(true, lastMessage_);
   offerRestart();
 }
 
 void UpdateManager::offerRestart() {
-  const QString text = tr("zreader %1 was installed. Restart zreader now to use it?\n\nYour library and reading "
-                          "positions are kept.")
-                           .arg(release_.tag);
+  const QString text = macUpdate_ ? tr("zreader %1 is ready. Restart zreader now to use it?\n\nYour library and reading positions "
+                                       "are kept. If you choose Later, it is installed when you quit zreader.")
+                                        .arg(release_.tag)
+                                  : tr("zreader %1 was installed. Restart zreader now to use it?\n\nYour library and reading "
+                                       "positions are kept.")
+                                        .arg(release_.tag);
   auto* box = new QMessageBox(QMessageBox::Question, tr("Restart zreader"), text, QMessageBox::NoButton, window_);
   box->setObjectName(QStringLiteral("updateRestart"));
   box->setAttribute(Qt::WA_DeleteOnClose);
@@ -363,9 +479,10 @@ void UpdateManager::offerRestart() {
   QPushButton* laterBtn = box->addButton(tr("&Later"), QMessageBox::RejectRole);
   laterBtn->setObjectName(QStringLiteral("restartLater"));
   box->setDefaultButton(restartBtn);
-  connect(box, &QMessageBox::buttonClicked, this, [this, restartBtn](QAbstractButton* b) {
-    if (b == restartBtn) {
-      restart();
+  // Only once the box is gone: macOS refuses to quit an application while a dialog is still open.
+  connect(box, &QDialog::finished, this, [this, box, restartBtn] {
+    if (box->clickedButton() == restartBtn) {
+      QTimer::singleShot(0, this, [this] { restart(); });
     }
   });
   box->open();
@@ -374,6 +491,11 @@ void UpdateManager::offerRestart() {
 void UpdateManager::restart() {
   if (restartHandler_) {
     restartHandler_();
+    return;
+  }
+  if (macUpdate_) {
+    relaunch_ = true;  // applyPendingUpdate() starts the new version once it is in place
+    QCoreApplication::quit();
     return;
   }
   // The new process inherits the environment (so a --data-dir / ZREADER_DATA_DIR library is the same one). quit() closes

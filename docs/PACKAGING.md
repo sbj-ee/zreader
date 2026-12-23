@@ -40,7 +40,7 @@ What the package is:
 Install and remove (needs root, run it yourself):
 
 ```sh
-sudo apt install ./zreader_1.0.1_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
+sudo apt install ./zreader_1.1.0_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
 zreader                                          # or from the application menu
 sudo apt remove zreader                          # (purge removes nothing more: no config files)
 ```

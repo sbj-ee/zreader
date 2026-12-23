@@ -451,6 +451,21 @@ void MainWindow::buildToolbars() {
   searchBox_->setMinimumWidth(260);
   searchBox_->setMaximumWidth(420);
   libraryToolbar_->addWidget(searchBox_);
+  // Next to the search box, not at the end, so a narrow window never hides it. Shown only when there is an update.
+  updateAction_ = new QAction(this);
+  updateAction_->setObjectName(QStringLiteral("updateAction"));
+  updateAction_->setToolTip(tr("Install the new version of zreader"));
+  QFont bold = font();
+  bold.setBold(true);
+  updateAction_->setFont(bold);
+  connect(updateAction_, &QAction::triggered, this, [this] { updates_->showUpdate(); });
+  const auto refresh = [this] {
+    updateAction_->setText(updates_->buttonText());
+    updateAction_->setVisible(!updateAction_->text().isEmpty());
+  };
+  connect(updates_, &UpdateManager::buttonChanged, this, refresh);
+  refresh();
+  libraryToolbar_->addAction(updateAction_);
   auto* spacer = new QWidget(libraryToolbar_);
   spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
   libraryToolbar_->addWidget(spacer);
@@ -503,6 +518,15 @@ void MainWindow::buildToolbars() {
   readerToolbar_->addAction(reader_->smallerTextAction());
   readerToolbar_->addAction(reader_->biggerTextAction());
   readerToolbar_->addAction(reader_->appearanceAction());
+  readerToolbar_->addAction(updateAction_);
+  for (QToolBar* bar : {libraryToolbar_, readerToolbar_}) {  // filled, so it reads as a button and not as a label
+    if (QWidget* button = bar->widgetForAction(updateAction_)) {
+      button->setCursor(Qt::PointingHandCursor);
+      button->setStyleSheet(QStringLiteral(
+          "QToolButton { background: palette(highlight); color: palette(highlighted-text); border: none; border-radius: 4px; "
+          "margin-left: 8px; padding: 4px 12px; } QToolButton:pressed { padding-top: 5px; padding-bottom: 3px; }"));
+    }
+  }
 }
 
 void MainWindow::buildStatusBar() {

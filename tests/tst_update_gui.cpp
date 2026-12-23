@@ -2,6 +2,7 @@
 // restart prompt) against a fake Gitea on a local QTcpServer, with a stand-in for `pkexec apt install`. Offscreen; the
 // manager has its own settings file, so nothing here touches the real settings or library. Nothing here touches the real
 // network, apt or the installed zreader.
+#include "MacUpdate.hpp"
 #include "MinisignTestSigner.hpp"
 #include "MockGitea.hpp"
 #include "Update.hpp"
@@ -16,6 +17,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QNetworkProxy>
+#include <QProcess>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
@@ -210,7 +212,7 @@ class TstUpdateGui : public QObject {
     QVERIFY(!findTop<QMessageBox>("updateMessage"));
     QVERIFY(!findTop<UpdateDialog>("updateDialog"));
     QVERIFY(UpdateSettings::load(*settings).lastCheck.isValid());  // counted: no retry at every start
-    QVERIFY(!manager->startupCheckIfDue());                          // and not again today
+    QVERIFY(!manager->startupCheckIfDue());                          // and not again within the hour
   }
   void startupCheckIsQuietForAPrivateRepositoryWithoutAToken() {
     gh->requireToken = QStringLiteral("t0k");
@@ -265,6 +267,210 @@ class TstUpdateGui : public QObject {
     QVERIFY(UpdateSettings::load(*settings).skippedVersion.isEmpty());
   }
 
+  // ---- the window's update button ----
+  void forgetLastCheck() {
+    UpdateSettings s = UpdateSettings::load(*settings);
+    s.lastCheck = {};
+    s.save(*settings);
+  }
+  void theButtonStaysUntilTheReleaseIsInstalledOrSkipped() {
+    QVERIFY(manager->buttonText().isEmpty());  // nothing known yet
+    QSignalSpy changed(manager.get(), &UpdateManager::buttonChanged);
+    QSignalSpy spy(manager.get(), &UpdateManager::checkFinished);
+    QVERIFY(manager->startupCheckIfDue());
+    QVERIFY(spy.wait(10000));
+    QVERIFY(!changed.isEmpty());
+    QCOMPARE(manager->buttonText(), QStringLiteral("Update to 0.2.0"));
+    QTRY_VERIFY(findTop<UpdateDialog>("updateDialog"));
+    findTop<UpdateDialog>("updateDialog")->laterButton()->click();
+    QTRY_COMPARE(manager->stage(), UpdateManager::Stage::Idle);
+    QCOMPARE(manager->buttonText(), QStringLiteral("Update to 0.2.0"));
+
+    // The next start: the button is there without asking the server, and the automatic check opens no second dialog.
+    const auto before = gh->requests.size();
+    manager = std::make_unique<UpdateManager>(settings.get(), window.get());
+    manager->setCurrentVersionForTests(QStringLiteral("0.1.8"));
+    QCOMPARE(manager->buttonText(), QStringLiteral("Update to 0.2.0"));
+    QCOMPARE(gh->requests.size(), before);
+    forgetLastCheck();
+    QSignalSpy second(manager.get(), &UpdateManager::checkFinished);
+    QVERIFY(manager->startupCheckIfDue());
+    QVERIFY(second.wait(10000));
+    QTest::qWait(100);
+    QVERIFY(!findTop<UpdateDialog>("updateDialog"));
+
+    // The button opens it; Skip removes the button.
+    manager->showUpdate();
+    QTRY_VERIFY(findTop<UpdateDialog>("updateDialog"));
+    findTop<UpdateDialog>("updateDialog")->skipButton()->click();
+    QTRY_VERIFY(manager->buttonText().isEmpty());
+
+    // Running that version (or a newer one) has no button either.
+    UpdateSettings s = UpdateSettings::load(*settings);
+    s.skippedVersion.clear();
+    s.save(*settings);
+    QVERIFY(!manager->buttonText().isEmpty());
+    manager->setCurrentVersionForTests(QStringLiteral("0.2.0"));
+    QVERIFY(manager->buttonText().isEmpty());
+  }
+  void afterAnInstallTheButtonOffersTheRestart() {
+    manager->setInstallerForTests(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QStringLiteral("exit 0")});
+    int restarted = 0;
+    manager->setRestartHandlerForTests([&restarted] { ++restarted; });
+    QSignalSpy installed(manager.get(), &UpdateManager::installFinished);
+    checkAndClickInstall();
+    QVERIFY(installed.wait(15000));
+    QTRY_VERIFY(findTop<QMessageBox>("updateRestart"));
+    findTop<QMessageBox>("updateRestart")->findChild<QPushButton*>(QStringLiteral("restartLater"))->click();
+    QTRY_VERIFY(!findTop<QMessageBox>("updateRestart"));
+    QCOMPARE(manager->buttonText(), QStringLiteral("Restart to update"));
+    const auto before = gh->requests.size();
+    manager->showUpdate();
+    QTRY_VERIFY(findTop<QMessageBox>("updateRestart"));
+    QCOMPARE(gh->requests.size(), before);  // installed already: nothing to download again
+    findTop<QMessageBox>("updateRestart")->findChild<QPushButton*>(QStringLiteral("restartNow"))->click();
+    QTRY_COMPARE(restarted, 1);
+  }
+  void aFailedReplacementIsReportedOnceAtTheNextStart() {
+    UpdateSettings s = UpdateSettings::load(*settings);
+    s.installError = QStringLiteral("zreader 0.2.0 was not installed. Because.");
+    s.save(*settings);
+    manager->reportInstallError();
+    QTRY_VERIFY(findTop<QMessageBox>("updateMessage"));
+    QVERIFY(findTop<QMessageBox>("updateMessage")->text().contains(QStringLiteral("Because.")));
+    closeAllTop();
+    manager->reportInstallError();
+    QTest::qWait(50);
+    QVERIFY(!findTop<QMessageBox>("updateMessage"));
+  }
+
+  // ---- replacing the app on macOS ----
+  void macBundlePathsAndChecks() {
+    QCOMPARE(MacUpdate::bundleOf(QStringLiteral("/Applications/zreader.app/Contents/MacOS/zreader")),
+             QStringLiteral("/Applications/zreader.app"));
+    QVERIFY(MacUpdate::bundleOf(QStringLiteral("/usr/bin/zreader")).isEmpty());
+    QVERIFY(MacUpdate::bundleOf(QStringLiteral("/x/build/app/zreader")).isEmpty());
+    QVERIFY(!MacUpdate::whyNot(QString()).isEmpty());
+    QVERIFY(!MacUpdate::whyNot(dir.filePath(QStringLiteral("missing.app"))).isEmpty());
+    const QString app = dir.filePath(QStringLiteral("ok.app"));
+    QVERIFY(QDir().mkpath(app));
+    QVERIFY2(MacUpdate::whyNot(app).isEmpty(), qPrintable(MacUpdate::whyNot(app)));
+    const QString moved = dir.filePath(QStringLiteral("AppTranslocation/zreader.app"));
+    QVERIFY(QDir().mkpath(moved));
+    QVERIFY(!MacUpdate::whyNot(moved).isEmpty());
+
+    const QString id = QStringLiteral("com.sbj-ee.zreader");
+    const QByteArray good = R"({"CFBundleIdentifier":"com.sbj-ee.zreader","CFBundleShortVersionString":"0.2.0","LSMinimumSystemVersion":"14.0"})";
+    QVERIFY(MacUpdate::checkInfo(good, id, QStringLiteral("0.2.0"), QStringLiteral("14.0")).isEmpty());
+    QVERIFY(MacUpdate::checkInfo(good, id, QStringLiteral("0.2.0"), QStringLiteral("27.3")).isEmpty());
+    QVERIFY(MacUpdate::checkInfo(good, id, QStringLiteral("0.2.1"), QStringLiteral("27.3")).contains(QStringLiteral("0.2.0")));
+    QVERIFY(MacUpdate::checkInfo(good, id, QStringLiteral("0.2.0"), QStringLiteral("13.6")).contains(QStringLiteral("macOS 14.0")));
+    QVERIFY(!MacUpdate::checkInfo(good, QStringLiteral("org.other"), QStringLiteral("0.2.0"), QStringLiteral("27.3")).isEmpty());
+    QVERIFY(!MacUpdate::checkInfo("garbage", id, QStringLiteral("0.2.0"), QStringLiteral("27.3")).isEmpty());
+  }
+#ifdef Q_OS_MACOS
+  // A small signed app that says `version`, as <where>/zreader.app.
+  static bool makeApp(const QString& where, const QString& version) {
+    const QString app = where + QStringLiteral("/zreader.app");
+    return QDir().mkpath(where) &&
+           QProcess::execute(QStringLiteral("/bin/sh"),
+                             {QStringLiteral("-c"),
+                              QStringLiteral("set -e; mkdir -p \"$0/Contents/MacOS\"; printf '#!/bin/sh\\necho %1\\n' > \"$0/Contents/MacOS/zreader\"; "
+                                             "chmod +x \"$0/Contents/MacOS/zreader\"; P=\"$0/Contents/Info.plist\"; "
+                                             "plutil -create xml1 \"$P\"; plutil -insert CFBundleIdentifier -string com.sbj-ee.zreader \"$P\"; "
+                                             "plutil -insert CFBundleExecutable -string zreader \"$P\"; plutil -insert CFBundlePackageType -string APPL \"$P\"; "
+                                             "plutil -insert CFBundleShortVersionString -string %1 \"$P\"; codesign -s - \"$0\" 2>/dev/null")
+                                  .arg(version),
+                              app}) == 0;
+  }
+  static QString versionOf(const QString& app) {
+    QProcess p;
+    p.start(app + QStringLiteral("/Contents/MacOS/zreader"), QStringList());
+    p.waitForFinished(10000);
+    return QString::fromLatin1(p.readAllStandardOutput()).trimmed();
+  }
+  static bool makeDmg(const QString& folder, const QString& dmg) {
+    return QProcess::execute(QStringLiteral("/usr/bin/hdiutil"), {QStringLiteral("create"), QStringLiteral("-quiet"), QStringLiteral("-ov"),
+                                                                  QStringLiteral("-fs"), QStringLiteral("HFS+"), QStringLiteral("-srcfolder"), folder, dmg}) == 0;
+  }
+  static QStringList leftovers(const QString& folder) {
+    return QDir(folder).entryList({QStringLiteral(".zreader-update-*")}, QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+  }
+  void macReplacesTheAppOnlyWhenItQuits() {
+    QTemporaryDir t;
+    const QString apps = QFileInfo(t.path()).canonicalFilePath() + QStringLiteral("/Applications");
+    const QString image = t.filePath(QStringLiteral("image"));
+    QVERIFY(makeApp(apps, QStringLiteral("0.1.8")) && makeApp(image, QStringLiteral("0.2.0")));
+    QVERIFY(makeDmg(image, t.filePath(QStringLiteral("z.dmg"))));
+    QFile f(t.filePath(QStringLiteral("z.dmg")));
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const QByteArray dmg = f.readAll();
+    const QString tag = QStringLiteral("v0.2.0");
+    const QString name = QStringLiteral("zreader-0.2.0-macos-arm64.dmg");
+    const QByteArray sums = sha256Hex(dmg) + "  " + name.toUtf8() + "\n";
+    gh->routes[MockGitea::downloadPath(tag, name)].body = dmg;
+    gh->routes[MockGitea::downloadPath(tag, QStringLiteral("SHA256SUMS"))].body = sums;
+    gh->routes[MockGitea::downloadPath(tag, QStringLiteral("SHA256SUMS.minisig"))].body = signKey.sign(sums);
+
+    const QString app = apps + QStringLiteral("/zreader.app");
+    // what a crash during an earlier update left, two days ago
+    const QString stale = apps + QStringLiteral("/.zreader-update-old");
+    QVERIFY(QDir().mkpath(stale + QStringLiteral("/zreader.app")));
+    QCOMPARE(QProcess::execute(QStringLiteral("/usr/bin/touch"), {QStringLiteral("-t"), QDateTime::currentDateTime().addDays(-2).toString(QStringLiteral("yyyyMMddHHmm")), stale}), 0);
+    manager->setBundleForTests(app);
+    manager->setRestartHandlerForTests([] {});
+    QSignalSpy installed(manager.get(), &UpdateManager::installFinished);
+    checkAndClickInstall();
+    QVERIFY(installed.wait(60000));
+    QVERIFY2(installed.first().at(0).toBool(), qPrintable(installed.first().at(1).toString()));
+    QTRY_VERIFY(findTop<QMessageBox>("updateRestart"));
+    QVERIFY(findTop<QMessageBox>("updateRestart")->text().contains(QStringLiteral("when you quit zreader")));
+    QCOMPARE(manager->buttonText(), QStringLiteral("Restart to update"));
+    QCOMPARE(versionOf(app), QStringLiteral("0.1.8"));  // still running: untouched
+    manager->applyPendingUpdate();                       // zreader quits
+    QCOMPARE(versionOf(app), QStringLiteral("0.2.0"));
+    QCOMPARE(QProcess::execute(QStringLiteral("/usr/bin/codesign"), {QStringLiteral("--verify"), QStringLiteral("--strict"), app}), 0);
+    closeAllTop();
+    manager.reset();
+    QVERIFY2(leftovers(apps).isEmpty(), "the old app is removed");
+  }
+  void macRefusesAWrongOrBrokenAppAndKeepsTheOldOne() {
+    QTemporaryDir t;
+    const QString root = QFileInfo(t.path()).canonicalFilePath();
+    const QString apps = root + QStringLiteral("/Applications");
+    const QString app = apps + QStringLiteral("/zreader.app");
+    QVERIFY(makeApp(apps, QStringLiteral("0.1.8")));
+    const auto tryDmg = [&](const QString& dmg) {
+      MacUpdate u(app, QStringLiteral("0.2.0"));
+      QSignalSpy done(&u, &MacUpdate::prepared);
+      u.prepare(dmg);
+      if (done.isEmpty() && !done.wait(60000)) {
+        return QStringLiteral("timeout");
+      }
+      QString ignored;
+      return done.first().at(0).toBool() || u.swap(&ignored) ? QStringLiteral("accepted") : done.first().at(1).toString();
+    };
+    // another version
+    QVERIFY(makeApp(root + QStringLiteral("/v"), QStringLiteral("0.3.0")) && makeDmg(root + QStringLiteral("/v"), root + QStringLiteral("/v.dmg")));
+    QVERIFY2(tryDmg(root + QStringLiteral("/v.dmg")).contains(QStringLiteral("contains zreader 0.3.0")), "wrong version");
+    // changed after signing
+    QVERIFY(makeApp(root + QStringLiteral("/b"), QStringLiteral("0.2.0")));
+    QFile f(root + QStringLiteral("/b/zreader.app/Contents/MacOS/zreader"));
+    QVERIFY(f.open(QIODevice::Append));
+    f.write("echo extra\n");
+    f.close();
+    QVERIFY(makeDmg(root + QStringLiteral("/b"), root + QStringLiteral("/b.dmg")));
+    const QString broken = tryDmg(root + QStringLiteral("/b.dmg"));
+    QVERIFY2(broken.contains(QStringLiteral("codesign failed")), qPrintable(broken));
+    // no app inside, and not a disk image at all
+    QVERIFY(QDir().mkpath(root + QStringLiteral("/e/other")) && makeDmg(root + QStringLiteral("/e"), root + QStringLiteral("/e.dmg")));
+    QVERIFY(tryDmg(root + QStringLiteral("/e.dmg")).contains(QStringLiteral("doesn't contain zreader")));
+    QVERIFY(tryDmg(root + QStringLiteral("/none.dmg")).contains(QStringLiteral("hdiutil failed")));
+    QCOMPARE(versionOf(app), QStringLiteral("0.1.8"));
+    QVERIFY(leftovers(apps).isEmpty());
+  }
+#endif
+
   // ---- install ----
   // Offer -> Install button -> returns once the dialog is gone.
   void checkAndClickInstall() {
@@ -292,7 +498,7 @@ class TstUpdateGui : public QObject {
     QVERIFY(box->text().contains(QStringLiteral("zreader v0.2.0 was installed. Restart zreader now")));
     QCOMPARE(restarted, 0);
     box->findChild<QPushButton*>(QStringLiteral("restartNow"))->click();
-    QCOMPARE(restarted, 1);
+    QTRY_COMPARE(restarted, 1);
     QCOMPARE(gh->requests.size(), 4);  // latest, SHA256SUMS, the signature, the package
   }
   void laterOnTheRestartPromptDoesNotRestart() {

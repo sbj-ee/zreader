@@ -13,16 +13,21 @@
 class QProcess;
 class QProgressDialog;
 class QSettings;
-#include <QTemporaryDir>
+class QTemporaryDir;
 class QWidget;
 
 namespace zreader {
 
+class MacUpdate;
+
 // One per main window: Help > Check for Updates, the automatic check shortly after startup (Preferences > Updates, at
-// most once a day, silent when the server can't be reached), the offer dialog and the install:
+// most once an hour, silent when the server can't be reached), the offer dialog and the install:
 // check -> offer -> download SHA256SUMS + signature + package -> verify -> install -> restart prompt.
-// Linux: `pkexec apt install` on the verified .deb (only for a packaged /usr/bin/zreader). macOS: the verified .dmg is
-// opened so zreader.app can be dragged to Applications (the same as zterminal). Every dialog is opened with open(),
+// An automatic check shows the dialog once per release; after that the window's "Update to ..." button (buttonText(),
+// showUpdate()) stays until the release is installed or skipped, also across restarts.
+// Linux: `pkexec apt install` on the verified .deb (only for a packaged /usr/bin/zreader). macOS: the app in the verified
+// .dmg replaces the installed one as zreader quits (MacUpdate); when that isn't possible the .dmg is opened so zreader.app
+// can be dragged to Applications. Every dialog is opened with open(),
 // not exec(), so the flow is testable; objectNames: updateDialog, updateProgress, updateMessage, updateRestart.
 class UpdateManager : public QObject {
   Q_OBJECT
@@ -32,6 +37,7 @@ class UpdateManager : public QObject {
 
   // `settings` is the window's settings (must outlive the manager); `parent` the window the dialogs belong to.
   UpdateManager(QSettings* settings, QWidget* parent);
+  ~UpdateManager() override;
 
   // Help > Check for Updates: always reports (latest / error / dialog).
   void checkNow();
@@ -40,6 +46,13 @@ class UpdateManager : public QObject {
   // The startup decision, without the timer (tests).
   bool startupCheckIfDue();
 
+  // The window's update button: "Update to 1.2.0", "Restart to update", or empty (no button).
+  QString buttonText() const;
+  // The button was clicked: offers the update (after a fresh check), or the restart when it is already installed.
+  void showUpdate();
+  // Reports, once, that the last update could not be put in place.
+  void reportInstallError();
+
   Stage stage() const { return stage_; }
   UpdateChecker* checker() const { return checker_; }
   UpdateDownloader* downloader() const { return downloader_; }
@@ -47,12 +60,18 @@ class UpdateManager : public QObject {
   QString lastMessage() const { return lastMessage_; }
 
   // Tests: the version we pretend to run (default versionString()).
-  void setCurrentVersionForTests(const QString& v) { currentVersion_ = v; }
+  void setCurrentVersionForTests(const QString& v) {
+    currentVersion_ = v;
+    emit buttonChanged();
+  }
   // Tests: run this program instead of `pkexec apt install -y <deb>`; the staged package's absolute path is appended to
   // args. Also skips the /usr/bin check.
   void setInstallerForTests(const QString& program, const QStringList& args);
   // Tests: called instead of relaunching + quitting.
   void setRestartHandlerForTests(std::function<void()> fn) { restartHandler_ = std::move(fn); }
+  // Tests (macOS): replace this app instead of the running one, and put the update in place without quitting.
+  void setBundleForTests(const QString& bundle) { testBundle_ = bundle; }
+  void applyPendingUpdate();
   void resetForTests();
 
   // {"/usr/bin/pkexec", "/usr/bin/apt", "install", "-y", <absolute .deb path>}: absolute paths only.
@@ -65,6 +84,7 @@ class UpdateManager : public QObject {
   void stageChanged(zreader::UpdateManager::Stage stage);
   void checkFinished(bool offered);
   void installFinished(bool ok, const QString& message);
+  void buttonChanged();
 
  private:
   void startCheck(bool manual);
@@ -74,6 +94,9 @@ class UpdateManager : public QObject {
   void startDownload();
   void onDownloadFinished(bool ok, const QString& packagePath, const QString& error);
   void runInstaller();
+  void replaceApp(const QString& dmg);
+  void openDiskImage(const QString& dmg, const QString& why);
+  void showInstallProgress(const QString& text);
   void onInstallerFinished(int exitCode, bool crashed);
   void offerRestart();
   void restart();
@@ -87,6 +110,7 @@ class UpdateManager : public QObject {
   UpdateDownloader* downloader_;
   QPointer<QProgressDialog> progress_;
   QProcess* installer_ = nullptr;
+  std::unique_ptr<MacUpdate> macUpdate_;
   std::unique_ptr<QTemporaryDir> tmp_;
   std::unique_ptr<QTemporaryDir> installDir_;  // private copy handed to the installer
   ReleaseInfo release_;
@@ -97,10 +121,13 @@ class UpdateManager : public QObject {
   QString signatureNote_;
   QString testProgram_;
   QStringList testArgs_;
+  QString testBundle_;
   std::function<void()> restartHandler_;
   Stage stage_ = Stage::Idle;
   bool manual_ = false;
   bool startupScheduled_ = false;
+  bool restartPending_ = false;  // the update is installed (or ready to be, on macOS): only a restart is missing
+  bool relaunch_ = false;
 };
 
 }  // namespace zreader

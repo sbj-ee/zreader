@@ -26,6 +26,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QToolBar>
 #include <QtTest>
 
 using namespace zreader;
@@ -126,6 +127,40 @@ class TstUpdateApp : public QObject {
     // the shipping state: no key compiled in -> the dialog explains why Install is off
     QVERIFY(!findTop<UpdateDialog>("updateDialog")->installButton()->isEnabled());
     QVERIFY(findTop<UpdateDialog>("updateDialog")->installNote()->text().contains(QStringLiteral("no update-signing key")));
+  }
+
+  void theUpdateButtonAppearsInBothToolbars() {
+    MockGitea gh;
+    gh.routes[MockGitea::latestPath()].body = fixture(QStringLiteral("release-0.2.0.json"), gh.base());
+    const QString d = useData(QStringLiteral("button"));
+    {
+      QSettings s(d + QStringLiteral("/settings.ini"), QSettings::IniFormat);
+      UpdateSettings u;
+      u.serverUrl = gh.base();
+      u.save(s);
+    }
+    {
+      MainWindow win(optionsFor(d));
+      win.show();
+      QVERIFY(!win.updateAction()->isVisible());
+      win.updates()->setCurrentVersionForTests(QStringLiteral("0.1.8"));
+      QVERIFY(win.updates()->startupCheckIfDue());
+      QTRY_VERIFY_WITH_TIMEOUT(win.updateAction()->isVisible(), 10000);
+      QCOMPARE(win.updateAction()->text(), QStringLiteral("Update to 0.2.0"));
+      for (const char* bar : {"libraryToolbar", "readerToolbar"}) {
+        QVERIFY(win.findChild<QToolBar*>(QLatin1String(bar))->actions().contains(win.updateAction()));
+      }
+      QTRY_VERIFY(findTop<UpdateDialog>("updateDialog"));
+      findTop<UpdateDialog>("updateDialog")->laterButton()->click();
+      win.close();
+    }
+    MainWindow again(optionsFor(d));  // the next start
+    again.updates()->setCurrentVersionForTests(QStringLiteral("0.1.8"));
+    again.show();
+    QVERIFY(again.updateAction()->isVisible());
+    again.updateAction()->trigger();
+    QTRY_VERIFY(findTop<UpdateDialog>("updateDialog"));
+    findTop<UpdateDialog>("updateDialog")->laterButton()->click();
   }
 
   void preferencesUpdatesTabPersistsAndUsesTheSettings() {

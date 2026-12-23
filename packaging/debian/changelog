@@ -1,3 +1,11 @@
+zreader (1.1.0) unstable; urgency=medium
+
+  * An "Update to ..." button in the toolbars while a newer release is
+    available; the automatic check runs at most once an hour.
+  * macOS: zreader replaces itself with a verified update when it quits.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Wed, 23 Dec 2026 14:35:00 -0600
+
 zreader (1.0.1) unstable; urgency=medium
 
   * macOS: Return opens the selected item in the library and the reader lists.

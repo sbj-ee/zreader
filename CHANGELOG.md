@@ -6,6 +6,19 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
 1.0.0 were private builds.
 
+## 1.1.0 - 2026-12-23
+
+### Added
+- **An "Update to …" button** in the library and reader toolbars while a newer release is available. It stays until you install or
+  skip the release, also after a restart, and becomes "Restart to update" once the update only needs a restart.
+- **macOS: zreader updates itself.** Install replaces zreader.app with the one from the verified `.dmg` as zreader quits, and
+  Restart Now opens the new version. The installed app is exchanged in one step, and stays as it was if anything is wrong. When
+  zreader can't replace itself it opens the `.dmg`, as before. The update to 1.1.0 itself is still a drag to Applications.
+
+### Changed
+- The automatic update check runs at start-up at most once an hour (it was once a day), and opens the update window only once per
+  release: after "Later" there is just the button.
+
 ## 1.0.1 - 2026-12-23
 
 ### Added

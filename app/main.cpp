@@ -110,7 +110,7 @@ int main(int argc, char* argv[]) {
     window.importAndOpen({parser.value(openFile)});
   }
   app.setWindow(&window);
-  // The quiet startup check (Preferences > Updates): once a day, says nothing unless there is a newer release.
+  // The quiet startup check (Preferences > Updates): at most once an hour, says nothing unless there is a newer release.
   window.updates()->scheduleStartupCheck();
   return QApplication::exec();
 }

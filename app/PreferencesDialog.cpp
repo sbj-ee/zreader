@@ -154,7 +154,7 @@ PreferencesDialog::PreferencesDialog(const Init& init, QWidget* parent)
   // ---- Updates ----
   auto* updates = new QWidget(tabs_);
   auto* uform = new QFormLayout(updates);
-  updateCheck_ = new QCheckBox(tr("Check for updates when zreader starts (at most once a day)"), updates);
+  updateCheck_ = new QCheckBox(tr("Check for updates when zreader starts (at most once an hour)"), updates);
   updateCheck_->setObjectName(QStringLiteral("updateCheckBox"));
   uform->addRow(tr("Startup"), updateCheck_);
   updateServer_ = new QLineEdit(updates);

@@ -454,6 +454,9 @@ UpdateSettings UpdateSettings::load(QSettings& s) {
   u.token = s.value(kGroup + QStringLiteral("token")).toString().trimmed();
   u.lastCheck = QDateTime::fromString(s.value(kGroup + QStringLiteral("lastCheck")).toString(), Qt::ISODate);
   u.skippedVersion = s.value(kGroup + QStringLiteral("skippedVersion")).toString();
+  u.availableTag = s.value(kGroup + QStringLiteral("availableTag")).toString();
+  u.announcedTag = s.value(kGroup + QStringLiteral("announcedTag")).toString();
+  u.installError = s.value(kGroup + QStringLiteral("installError")).toString();
   return u;
 }
 
@@ -463,6 +466,9 @@ void UpdateSettings::save(QSettings& s) const {
   s.setValue(kGroup + QStringLiteral("token"), token);
   s.setValue(kGroup + QStringLiteral("lastCheck"), lastCheck.isValid() ? lastCheck.toUTC().toString(Qt::ISODate) : QString());
   s.setValue(kGroup + QStringLiteral("skippedVersion"), skippedVersion);
+  s.setValue(kGroup + QStringLiteral("availableTag"), availableTag);
+  s.setValue(kGroup + QStringLiteral("announcedTag"), announcedTag);
+  s.setValue(kGroup + QStringLiteral("installError"), installError);
   s.sync();
   if (!token.isEmpty() && QFileInfo::exists(s.fileName())) {
     QFile::setPermissions(s.fileName(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
@@ -482,7 +488,7 @@ bool UpdatePolicy::shouldCheckAtStartup(const UpdateSettings& settings, const QD
     return true;
   }
   const qint64 age = settings.lastCheck.secsTo(now);
-  // A clock set back (negative age) also allows a check rather than blocking it for days.
+  // A clock set back (negative age) also allows a check rather than blocking it.
   return age < 0 || age >= kMinSecondsBetweenChecks;
 }
 

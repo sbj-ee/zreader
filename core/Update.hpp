@@ -143,6 +143,9 @@ struct UpdateSettings {
   QString token;          // optional read-only access token for a private mirror (never sent to GitHub)
   QDateTime lastCheck;    // last automatic check (UTC)
   QString skippedVersion; // "Skip This Version": the tag, e.g. "v0.2.0"
+  QString availableTag;   // the newest release a check has found (the "Update to ..." button, also after a restart)
+  QString announcedTag;   // the release whose dialog was already shown: automatic checks then leave it to the button
+  QString installError;   // why the update could not be put in place as zreader quit; shown once at the next start
 
   static UpdateSettings load(QSettings& settings);
   void save(QSettings& settings) const;
@@ -151,8 +154,8 @@ struct UpdateSettings {
 };
 
 struct UpdatePolicy {
-  static constexpr qint64 kMinSecondsBetweenChecks = 24 * 60 * 60;  // at most once a day
-  // Automatic check at startup: enabled in Preferences and the last one is a day old.
+  static constexpr qint64 kMinSecondsBetweenChecks = 60 * 60;  // at most once an hour
+  // Automatic check at startup: enabled in Preferences and the last one is an hour old.
   static bool shouldCheckAtStartup(const UpdateSettings& settings, const QDateTime& now);
   // Whether to show the dialog for `release`: it must be newer than the running version; a skipped tag only stays quiet
   // for automatic checks (anything newer than the skipped one is offered again).
