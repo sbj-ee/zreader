@@ -26,6 +26,15 @@ struct Sentence {
 // Longer sentences are cut at a semicolon, colon, comma or space, so the voice starts without a long wait.
 constexpr qsizetype kMaxSentenceLength = 500;
 
+struct TextSpan {
+  qsizetype start = 0;
+  qsizetype end = 0;  // exclusive
+};
+
+// The sentences of chapter text in which the given stretches are equations: each is read as the word "equation"
+// instead of its symbols. Sentence positions stay those of `text`. `equations` are in order and do not overlap.
+QList<Sentence> splitChapter(const QString& text, const QList<TextSpan>& equations);
+
 // In reading order. Stretches with nothing to say (no letter and no digit) are left out.
 QList<Sentence> splitSentences(const QString& text, TextLayout layout);
 

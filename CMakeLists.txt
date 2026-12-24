@@ -87,7 +87,7 @@ else()
   message(STATUS "zreader: Qt6 Widgets not found -- skipping zreader_gui and its tests")
 endif()
 
-# Read-aloud playback needs Qt Multimedia. Optional for now: nothing in the app uses it yet.
+# Read-aloud playback needs Qt Multimedia. Optional: without it the app has no read-aloud buttons.
 find_package(Qt6 6.4 QUIET COMPONENTS Multimedia)
 if(TARGET Qt6::Multimedia)
   add_subdirectory(audio)

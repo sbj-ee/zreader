@@ -91,6 +91,23 @@ class TstSpeechText : public QObject {
       QVERIFY(!solid[one.start].isLowSurrogate());
     }
   }
+
+  void equationsAreSaidAsAWord() {
+    const QString text = QStringLiteral("So E=mc2. Here.\n\nx+y=1.5\n\nThen a=b holds.");
+    const qsizetype first = text.indexOf(u"E=mc2"), block = text.indexOf(u"x+y"), last = text.indexOf(u"a=b");
+    const QList<Sentence> out =
+        splitChapter(text, {{first, first + 5}, {block, block + 7}, {last, last + 3}});
+    QStringList spoken, marked;
+    for (const Sentence& s : out) {
+      spoken << s.spoken;
+      marked << text.mid(s.start, s.end - s.start);
+    }
+    QCOMPARE(spoken, (QStringList{"So equation.", "Here.", "equation", "Then equation holds."}));
+    QCOMPARE(marked, (QStringList{"So E=mc2.", "Here.", "x+y=1.5", "Then a=b holds."}));
+    // Glued to words, and no equations at all.
+    QCOMPARE(splitChapter(QStringLiteral("ifn=1then"), {{2, 5}}).at(0).spoken, QStringLiteral("if equation then"));
+    QCOMPARE(splitChapter(text, {}), splitSentences(text, TextLayout::Chapter));
+  }
 };
 
 QTEST_APPLESS_MAIN(TstSpeechText)

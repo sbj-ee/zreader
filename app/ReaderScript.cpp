@@ -576,12 +576,16 @@ QString readerLibraryScript() {
         out.push('html body mark.zr-hl[data-c="' + hc + '"] { background-color: ' + hl[hc] + ' !important; }');
       }
     }
+    // The sentence being read aloud: tinted and underlined, also inside a highlight.
+    out.push('mark.zr-speak { color: inherit !important; padding: 0; }');
+    out.push('html body mark.zr-speak, html body [data-zr-speaking] { background-color: ' + s.speak +
+             ' !important; box-shadow: 0 2px 0 ' + s.accent + '; }');
     out.push('::selection { background: ' + s.accent + '; color: ' + s.accentText + '; }');
     out.push('a, a:link, a:visited { color: ' + s.link + ' !important; }');
     if (!s.publisherStyles) {
       out.push('body { font-family: ' + famCss + ' !important; font-size: ' + s.fontSize + 'px !important;' +
                ' line-height: ' + s.lineHeight + ' !important; }');
-      out.push('body *:not(a):not(code):not(pre):not(tt):not(kbd):not(samp):not(math):not(math *):not(mark.zr-hl) { color: inherit !important;' +
+      out.push('body *:not(a):not(code):not(pre):not(tt):not(kbd):not(samp):not(math):not(math *):not(mark.zr-hl):not(mark.zr-speak):not([data-zr-speaking]) { color: inherit !important;' +
                ' background-color: transparent !important; font-family: inherit !important; }');
       out.push('p, li, dd, blockquote, td, th { line-height: ' + s.lineHeight + ' !important; }');
       out.push('p, li, dd, td, th, blockquote, span, div { font-size: inherit; }');
@@ -806,7 +810,115 @@ QString readerLibraryScript() {
     var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
     return true;
   }
+  // ---- read aloud ----
+  function outermostMath(n) {
+    var found = null;
+    for (var p = n.parentNode; p; p = p.parentNode) {
+      if (p.nodeType === 1 && localName(p) === 'math') { found = p; }
+    }
+    return found;
+  }
+  // The chapter text, the stretches of it that are equations, and where reading would start: at the selection,
+  // else at the top of the page.
+  function speechSource() {
+    var m = getModel(), math = [], last = null;
+    for (var i = 0; i < m.nodes.length; i++) {
+      var rec = m.nodes[i];
+      if (rec.len === 0) { continue; }
+      var el = outermostMath(rec.node);
+      if (!el) { continue; }
+      var end = Math.min(m.text.length, rec.start + rec.len);
+      if (el === last) { math[math.length - 1][1] = end; }
+      else { math.push([rec.start, end]); last = el; }
+    }
+    // A space before the first symbol belongs to the words around the equation.
+    for (var k = 0; k < math.length; k++) {
+      while (math[k][0] < math[k][1] && isSpace(m.text.charAt(math[k][0]))) { math[k][0]++; }
+    }
+    var sel = selectionInfo();
+    return {text: m.text, math: math, selected: !!sel.ok, from: sel.ok ? sel.start : currentOffset()};
+  }
+  function unspeak() {
+    var i, marked = document.querySelectorAll('[data-zr-speaking]');
+    for (i = 0; i < marked.length; i++) { marked[i].removeAttribute('data-zr-speaking'); }
+    var ms = document.querySelectorAll('mark.zr-speak');
+    for (i = 0; i < ms.length; i++) {
+      var mk = ms[i], p = mk.parentNode;
+      if (!p) { continue; }
+      while (mk.firstChild) { p.insertBefore(mk.firstChild, mk); }
+      p.removeChild(mk);
+      p.normalize();
+    }
+    if (ms.length) { model = null; }
+  }
+  // Turns or scrolls to the spoken sentence, unless enough of it is already in view.
+  function reveal(els) {
+    var rects = [];
+    for (var i = 0; i < els.length; i++) {
+      var list = els[i].getClientRects();
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].width > 1 && list[j].height > 1) { rects.push(list[j]); }
+      }
+    }
+    if (!rects.length) { return; }
+    var first = rects[0], lastRect = rects[rects.length - 1];
+    if (curPaged) {
+      for (var k = 0; k < rects.length; k++) {
+        if (rects[k].right > 2 && rects[k].left < window.innerWidth - 2) { return; }
+      }
+      fragId = null;
+      setPage(Math.max(0, Math.floor((first.left + (window.scrollX || 0) + 1) / pageStride())));
+      anchor = topOffset();
+    } else if (first.top < 0 || lastRect.bottom > window.innerHeight) {
+      fragId = null;
+      window.scrollTo(0, Math.max(0, window.scrollY + first.top - window.innerHeight * 0.15));
+      anchor = topOffset();
+      anchorY = window.scrollY;
+    }
+  }
+  // Marks the sentence at offsets [s, e) as the one being spoken.
+  function speakMark(s, e) {
+    unspeak();
+    var nodes = getModel().nodes, todo = [], els = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var rec = nodes[i];
+      if (rec.start >= e) { break; }
+      if (rec.len === 0 || rec.start + rec.len <= s || !rec.node.parentNode) { continue; }
+      if (inMath(rec.node)) {
+        var m = outermostMath(rec.node);
+        if (m && !m.hasAttribute('data-zr-speaking')) {
+          m.setAttribute('data-zr-speaking', '');
+          var drawn = m.previousElementSibling;
+          if (drawn && localName(drawn) === 'mjx-container') { drawn.setAttribute('data-zr-speaking', ''); els.push(drawn); }
+          else { els.push(m); }
+        }
+        continue;
+      }
+      var rr = rawRange(rec, s, e);
+      if (rr) { todo.push({node: rec.node, a: rr.a, b: rr.b}); }
+    }
+    for (var k = 0; k < todo.length; k++) {
+      var r = document.createRange();
+      r.setStart(todo[k].node, todo[k].a); r.setEnd(todo[k].node, todo[k].b);
+      var mk = document.createElementNS('http://www.w3.org/1999/xhtml', 'mark');
+      mk.className = 'zr-speak';
+      r.surroundContents(mk);
+      els.push(mk);
+    }
+    model = null;
+    reveal(els);
+  }
+  // For tests: the text marked as being spoken.
+  function speaking() {
+    var out = '', ms = document.querySelectorAll('mark.zr-speak');
+    for (var i = 0; i < ms.length; i++) { out += ms[i].textContent; }
+    return out;
+  }
   window.__zr = {
+    speechSource: speechSource,
+    speakMark: speakMark,
+    unspeak: unspeak,
+    speaking: speaking,
     applyHighlights: applyHighlights,
     selectionInfo: selectionInfo,
     contextInfo: contextInfo,
@@ -859,6 +971,9 @@ QString readerSettingsJson(const ReaderSettings& s, const ReaderTheme& t) {
   o.insert(QStringLiteral("border"), cssColor(t.border));
   o.insert(QStringLiteral("accent"), cssColor(t.accent));
   o.insert(QStringLiteral("accentText"), cssColor(t.accentText));
+  QColor speak = t.accent;
+  speak.setAlphaF(0.28F);
+  o.insert(QStringLiteral("speak"), cssRgba(speak));
   // two-page spread: gutter shadow and page edge (empty = none)
   o.insert(QStringLiteral("gutterShadow"), t.gutterShadow.alpha() > 0 ? cssRgba(t.gutterShadow) : QString());
   o.insert(QStringLiteral("gutterPx"), t.gutterPx);

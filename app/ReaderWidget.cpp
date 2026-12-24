@@ -7,6 +7,7 @@
 #include "MathJaxAssets.hpp"
 #include "NoteDialog.hpp"
 #include "ReaderScript.hpp"
+#include "SpeechEngine.hpp"
 #include "ReturnActivates.hpp"
 #include "RichTextDelegate.hpp"
 #include "TocMatch.hpp"
@@ -135,6 +136,7 @@ ReaderWidget::ReaderWidget(Library* library, QWidget* parent)
     : QWidget(parent), library_(library), theme_(readerThemeById(settings_.themeId)) {
   buildUi();
   buildActions();
+  buildSpeechActions();
   installScripts();
   applyThemeToPage();
 
@@ -149,6 +151,11 @@ ReaderWidget::ReaderWidget(Library* library, QWidget* parent)
 }
 
 ReaderWidget::~ReaderWidget() {
+  if (speech_) {
+    speech_->disconnect(this);
+    delete speech_;  // stops Piper while the widget is whole
+    speech_ = nullptr;
+  }
   pollTimer_.stop();
   saveTimer_.stop();
   saveNow();
@@ -608,6 +615,7 @@ void ReaderWidget::onBookLoaded() {
 }
 
 void ReaderWidget::closeBook() {
+  stopReading();
   endTurnAnimation();
   chapterTurn_ = ChapterTurn();
   queuedTurns_.clear();
@@ -667,6 +675,9 @@ void ReaderWidget::navigateToSpine(int index, qint64 offset, const QString& find
     return;
   }
   ++navSerial_;
+  if (!speechNavigating_) {
+    stopReading();  // the reader went somewhere else
+  }
   if (!keepOverlayOnNavigate_) {
     endTurnAnimation();
     chapterTurn_ = ChapterTurn();
@@ -711,6 +722,7 @@ void ReaderWidget::onUrlChanged(const QUrl& url) {
   const int idx = book_->spineIndexForHref(zipPath);
   if (idx >= 0 && idx != spineIndex_) {
     // The user followed a link inside the book.
+    stopReading();
     spineIndex_ = idx;
     pending_ = Pending{};
     restoring_ = true;
@@ -799,6 +811,9 @@ void ReaderWidget::onLoadFinished(bool ok) {
         w->setLoading(false);
         emit w->chapterLoaded(w->spineIndex_);
         w->onChapterLoadedForTurn();
+        if (w->speechAdvancing_) {
+          w->startReading(true);
+        }
         if (QWidget* fw = QApplication::focusWidget(); !fw || !w->tabs_->isAncestorOf(fw)) {
           w->view_->setFocus();
         }

@@ -227,4 +227,52 @@ QList<Sentence> splitSentences(const QString& text, TextLayout layout) {
   return out;
 }
 
+QList<Sentence> splitChapter(const QString& text, const QList<TextSpan>& equations) {
+  struct Replaced {
+    qsizetype start, end;  // in the text to split
+    TextSpan original;
+  };
+  QString said;
+  QList<Replaced> replaced;
+  qsizetype copied = 0;
+  for (const TextSpan& span : equations) {
+    if (span.start < copied || span.end > text.size() || span.end <= span.start) {
+      continue;
+    }
+    said += text.mid(copied, span.start - copied);
+    const qsizetype start = said.size();
+    if (!said.isEmpty() && said.back().isLetterOrNumber()) {
+      said += u' ';
+    }
+    said += u"equation";
+    if (span.end < text.size() && text.at(span.end).isLetterOrNumber()) {
+      said += u' ';
+    }
+    replaced.append({start, said.size(), span});
+    copied = span.end;
+  }
+  said += text.mid(copied);
+
+  // A position in `said` as one in `text`; inside an "equation" it is the equation's start or end.
+  const auto original = [&replaced](qsizetype at, bool isEnd) {
+    qsizetype shift = 0;
+    for (const Replaced& r : replaced) {
+      if (at < r.start || (isEnd && at == r.start)) {
+        break;
+      }
+      if (at < r.end || (isEnd && at == r.end)) {
+        return isEnd ? r.original.end : r.original.start;
+      }
+      shift = r.original.end - r.end;
+    }
+    return at + shift;
+  };
+  QList<Sentence> out = splitSentences(said, TextLayout::Chapter);
+  for (Sentence& sentence : out) {
+    sentence.start = original(sentence.start, false);
+    sentence.end = original(sentence.end, true);
+  }
+  return out;
+}
+
 }  // namespace zreader

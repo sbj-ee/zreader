@@ -11,6 +11,11 @@
 #include "ReaderTheme.hpp"
 #include "ReaderWidget.hpp"
 #include "PdfReaderWidget.hpp"
+#ifdef ZREADER_HAVE_AUDIO
+#include "QtAudioOutput.hpp"
+#include "SpeechEngine.hpp"
+#include "SpeechSettings.hpp"
+#endif
 #include "Version.hpp"
 #include "WatchFoldersDialog.hpp"
 
@@ -79,6 +84,14 @@ MainWindow::MainWindow(Options options, QWidget* parent)
   pdfReader_ = new PdfReaderWidget(&library_, stack_);
   stack_->addWidget(pdfReader_);
   setCentralWidget(stack_);
+
+#ifdef ZREADER_HAVE_AUDIO
+  auto* speech = new SpeechEngine(piperConfig(*settings_), new QtAudioOutput);
+  speech->setSpeed(settings_->value(QStringLiteral("speech/speed"), 1.0).toDouble());
+  reader_->setSpeechEngine(speech);
+  connect(reader_, &ReaderWidget::speechSpeedChanged, this,
+          [this](double speed) { settings_->setValue(QStringLiteral("speech/speed"), speed); });
+#endif
 
   buildMenus();
   buildToolbars();
@@ -402,7 +415,9 @@ void MainWindow::buildMenus() {
                     reader_->findNextAction(), reader_->findPreviousAction(), reader_->appearanceAction(),
                     reader_->biggerTextAction(), reader_->smallerTextAction(), reader_->resetTextSizeAction(),
                     reader_->highlightAction(), reader_->addNoteAction(), reader_->exportAnnotationsAction(),
-                    reader_->bookmarksPanelAction(), reader_->highlightsPanelAction()};
+                    reader_->bookmarksPanelAction(), reader_->highlightsPanelAction(),
+                    // Stop, previous and next sentence are not here: they are enabled only while reading.
+                    reader_->readAloudAction(), reader_->fasterAction(), reader_->slowerAction()};
   readerMenu->addAction(reader_->backAction());
   readerMenu->addSeparator();
   readerMenu->addAction(reader_->previousAction());
@@ -421,6 +436,8 @@ void MainWindow::buildMenus() {
   readerMenu->addAction(reader_->searchAction());
   readerMenu->addAction(reader_->findNextAction());
   readerMenu->addAction(reader_->findPreviousAction());
+  readerMenu->addSeparator();
+  readerMenu->addMenu(reader_->readAloudMenu());
 
   // ---- Help ----
   // Check for Updates asks the release server named in Preferences > Updates (and nothing else); no telemetry.
@@ -514,6 +531,9 @@ void MainWindow::buildToolbars() {
   readerToolbar_->addAction(reader_->bookmarkAction());
   readerToolbar_->addAction(reader_->highlightAction());
   readerToolbar_->addAction(reader_->searchAction());
+  readerToolbar_->addSeparator();
+  readerToolbar_->addAction(reader_->readAloudAction());
+  readerToolbar_->addAction(reader_->stopReadingAction());
   readerToolbar_->addSeparator();
   readerToolbar_->addAction(reader_->smallerTextAction());
   readerToolbar_->addAction(reader_->biggerTextAction());
@@ -1188,6 +1208,14 @@ void MainWindow::registerShortcuts() {
   shortcuts_.add(reader_->biggerTextAction(), QStringLiteral("reader.biggerText"), R);
   shortcuts_.add(reader_->smallerTextAction(), QStringLiteral("reader.smallerText"), R);
   shortcuts_.add(reader_->resetTextSizeAction(), QStringLiteral("reader.actualSize"), R);
+  if (reader_->speechEngine()) {
+    shortcuts_.add(reader_->readAloudAction(), QStringLiteral("reader.readAloud"), R);
+    shortcuts_.add(reader_->stopReadingAction(), QStringLiteral("reader.stopReading"), R);
+    shortcuts_.add(reader_->previousSentenceAction(), QStringLiteral("reader.previousSentence"), R);
+    shortcuts_.add(reader_->nextSentenceAction(), QStringLiteral("reader.nextSentence"), R);
+    shortcuts_.add(reader_->fasterAction(), QStringLiteral("reader.readFaster"), R);
+    shortcuts_.add(reader_->slowerAction(), QStringLiteral("reader.readSlower"), R);
+  }
 }
 
 void MainWindow::showAnnotations() {

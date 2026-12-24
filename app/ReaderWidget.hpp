@@ -36,6 +36,7 @@ namespace zreader {
 
 class EpubSchemeHandler;
 class ReaderPage;
+class SpeechEngine;
 
 // The reading view: a QWebEngineView showing one chapter at a time (continuous
 // scroll within the chapter), with a side panel for the table of contents,
@@ -127,6 +128,21 @@ class ReaderWidget : public QWidget {
   void requestContextMenu(const QPoint& viewPos, const QPoint& global, bool exec = true);
   QString lastHighlightColor() const { return lastColor_; }
 
+  // ---- read aloud (ReaderSpeech.cpp) ----
+  // Without an engine the read-aloud actions are hidden. The widget takes ownership.
+  void setSpeechEngine(SpeechEngine* engine);
+  SpeechEngine* speechEngine() const { return speech_; }
+  bool isReadingAloud() const;  // also while paused, or while the next chapter loads
+  void toggleReadAloud();       // starts at the selection or the top of the page; pauses; resumes
+  void stopReading();
+  QAction* readAloudAction() const { return readAction_; }
+  QAction* stopReadingAction() const { return stopReadingAction_; }
+  QAction* nextSentenceAction() const { return nextSentenceAction_; }
+  QAction* previousSentenceAction() const { return previousSentenceAction_; }
+  QAction* fasterAction() const { return fasterAction_; }
+  QAction* slowerAction() const { return slowerAction_; }
+  QMenu* readAloudMenu() const { return readAloudMenu_; }
+
   // Actions for menus/toolbars (owned by this widget).
   QAction* backAction() const { return backAction_; }
   QAction* previousAction() const { return prevAction_; }
@@ -185,6 +201,7 @@ class ReaderWidget : public QWidget {
   void highlightsApplied(int drawn, int notDrawn);  // after this chapter's highlights were drawn
   void annotationsChanged();                        // a highlight, note or bookmark was added, changed or removed
   void allAnnotationsRequested();                   // "All Books…" in the panels
+  void speechSpeedChanged(double speed);
 
  private:
   struct LoadResult {
@@ -207,6 +224,13 @@ class ReaderWidget : public QWidget {
   void navigateToSpine(int index, qint64 offset, const QString& findTerm, const QString& fragment = {},
                        bool toEnd = false);
   bool eventFilter(QObject* watched, QEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
+  void buildSpeechActions();
+  void updateSpeechActions();
+  void startReading(bool fromChapterStart);
+  void markSpoken(int index);
+  void readNextChapter();
+  void changeSpeed(double step);
   bool handleReaderKey(QKeyEvent* e);
   bool handleEdgeMouse(QObject* watched, QMouseEvent* e);
   void placeOverlay();
@@ -279,6 +303,19 @@ class ReaderWidget : public QWidget {
   quint64 highlightGeneration_ = 0;
   QAction* findNextAction_ = nullptr;
   QAction* findPrevAction_ = nullptr;
+
+  SpeechEngine* speech_ = nullptr;
+  QAction* readAction_ = nullptr;
+  QAction* stopReadingAction_ = nullptr;
+  QAction* nextSentenceAction_ = nullptr;
+  QAction* previousSentenceAction_ = nullptr;
+  QAction* fasterAction_ = nullptr;
+  QAction* slowerAction_ = nullptr;
+  QMenu* readAloudMenu_ = nullptr;
+  bool speechPreparing_ = false;   // waiting for the page to hand over the chapter
+  bool speechAdvancing_ = false;   // waiting for the next chapter to load
+  bool speechNavigating_ = false;  // the navigation under way is the voice's own
+  quint64 speechSerial_ = 0;       // a stop makes earlier answers from the page stale
 
   ReaderSettings settings_;
   ReaderTheme theme_;

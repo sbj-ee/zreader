@@ -185,6 +185,21 @@ if(ZREADER_HAVE_WEBENGINE)
   endif()
   set_tests_properties(tst_pageturn_reader PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 
+  # Read aloud in the reader view: a stand-in for Piper and for the sound device. Kept on the X server, so it never
+  # opens windows on a Wayland desktop.
+  add_executable(tst_read_aloud tst_read_aloud.cpp)
+  target_link_libraries(tst_read_aloud PRIVATE zreader_app zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_read_aloud)
+  add_dependencies(tst_read_aloud fake_piper)
+  target_compile_definitions(tst_read_aloud PRIVATE ZREADER_FAKE_PIPER="$<TARGET_FILE:fake_piper>")
+  if(ZREADER_XVFB_RUN)
+    add_test(NAME tst_read_aloud COMMAND ${ZREADER_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:tst_read_aloud>)
+    set_tests_properties(tst_read_aloud PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+  else()
+    add_test(NAME tst_read_aloud COMMAND tst_read_aloud)
+  endif()
+  set_tests_properties(tst_read_aloud PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+
   # The application window: drag and drop, watch folders and the live scanner, import phases, settings restore.
   add_executable(tst_app_window tst_app_window.cpp)
   target_link_libraries(tst_app_window PRIVATE zreader_app zreader_testutil Qt6::Test)

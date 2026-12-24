@@ -16,6 +16,8 @@ add_library(zreader_app STATIC
   ReaderScript.cpp ReaderScript.hpp
   RichTextDelegate.cpp RichTextDelegate.hpp
   ReaderWidget.cpp ReaderWidget.hpp
+  ReaderSpeech.cpp
+  SpeechSettings.cpp SpeechSettings.hpp
   AnnotationsDialog.cpp AnnotationsDialog.hpp
   AppearanceDialog.cpp AppearanceDialog.hpp
   PreferencesDialog.cpp PreferencesDialog.hpp
@@ -31,6 +33,11 @@ target_link_libraries(zreader_app PUBLIC zreader_core zreader_gui Qt6::Widgets Q
                                          Qt6::WebChannel Qt6::Concurrent)
 target_compile_definitions(zreader_app PRIVATE ZREADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 set_target_properties(zreader_app PROPERTIES AUTORCC ON)
+# The read-aloud buttons appear only in builds with Qt Multimedia.
+if(TARGET zreader_audio)
+  target_link_libraries(zreader_app PUBLIC zreader_audio)
+  target_compile_definitions(zreader_app PRIVATE ZREADER_HAVE_AUDIO)
+endif()
 zreader_set_warnings(zreader_app)
 
 add_executable(zreader main.cpp)
