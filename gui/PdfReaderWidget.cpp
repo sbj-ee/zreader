@@ -4,6 +4,13 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
+#include <QFileDialog>
+#include <QHelpEvent>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QToolTip>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -27,6 +34,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include "AnnotationExport.hpp"
+#include "Anchor.hpp"
+#include "NoteDialog.hpp"
+#include "ReaderTheme.hpp"
 #include "ReturnActivates.hpp"
 #include "StyleTokens.hpp"
 #include "TocMatch.hpp"
@@ -40,6 +51,16 @@ namespace {
 constexpr double kMinZoom = 0.25;
 constexpr double kMaxZoom = 6.0;
 constexpr double kZoomStep = 1.2;
+
+bool dialogsOn() { return !qEnvironmentVariableIsSet("ZREADER_NO_DIALOGS"); }
+
+QString colorTitle(const QString& name) { return name.left(1).toUpper() + name.mid(1); }
+
+QIcon swatchIcon(const QString& name) {
+  QPixmap pm(14, 14);
+  pm.fill(ReaderTheme::swatch(name));
+  return QIcon(pm);
+}
 
 QPolygonF scaled(const QPolygonF& poly, double s, QPointF origin) {
   QPolygonF out;
@@ -72,6 +93,8 @@ void PdfPageView::setBook(const PdfBook* book) {
   cache_.clear();
   matchCache_.clear();
   lineCache_.clear();
+  marks_.clear();
+  markCache_.clear();
   currentMatchPage_ = -1;
   currentMatch_.clear();
   clearSelection();
@@ -401,6 +424,29 @@ void PdfPageView::paintEvent(QPaintEvent*) {
     p.setBrush(Qt::NoBrush);
     p.drawRect(vr.adjusted(-0.5, -0.5, 0.5, 0.5));
     p.setPen(Qt::NoPen);
+    for (const PdfMark& m : std::as_const(marks_)) {
+      if (m.page != i) {
+        continue;
+      }
+      // Multiplied, like a marker pen: the text under it stays as dark as the page draws it.
+      QColor fill = ReaderTheme::swatch(m.color);
+      fill.setAlphaF(0.42);
+      p.setCompositionMode(QPainter::CompositionMode_Multiply);
+      p.setBrush(fill);
+      const QList<QPolygonF> polys = markPolygons(m.id);
+      for (const QPolygonF& poly : polys) {
+        p.drawPolygon(scaled(poly, scale(), vr.topLeft()));
+      }
+      p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+      if (!m.note.isEmpty()) {
+        p.setPen(QPen(ReaderTheme::swatch(m.color).darker(160), 1.5, Qt::DotLine));
+        for (const QPolygonF& poly : polys) {
+          const QRectF b = scaled(poly, scale(), vr.topLeft()).boundingRect();
+          p.drawLine(b.bottomLeft(), b.bottomRight());
+        }
+        p.setPen(Qt::NoPen);
+      }
+    }
     if (!searchText_.isEmpty()) {
       p.setBrush(t.searchHit);
       for (const QPolygonF& poly : matchesOn(i)) {
@@ -473,6 +519,8 @@ void PdfPageView::mouseMoveEvent(QMouseEvent* event) {
       book_->document()->getSelection(selPage_, snapToText(selPage_, selStart_, false), snapToText(selPage_, selEnd_, true));
   selBounds_ = sel.bounds();
   selectedText_ = sel.text();
+  selStartIndex_ = sel.startIndex();
+  selEndIndex_ = sel.startIndex() + int(selectedText_.size());
   selectedText_.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
   viewport()->update();
 }
@@ -484,6 +532,88 @@ void PdfPageView::mouseReleaseEvent(QMouseEvent* event) {
     emit selectionChanged(!selectedText_.isEmpty());
   }
 }
+
+void PdfPageView::setMarks(const QList<PdfMark>& marks) {
+  marks_ = marks;
+  markCache_.clear();
+  viewport()->update();
+}
+
+QList<QPolygonF> PdfPageView::markPolygons(qint64 id) const {
+  const auto it = markCache_.constFind(id);
+  if (it != markCache_.constEnd()) {
+    return *it;
+  }
+  for (const PdfMark& m : marks_) {
+    if (m.id == id && book_) {
+      return *markCache_.insert(
+          id, book_->document()->getSelectionAtIndex(m.page, m.rawStart, m.rawEnd - m.rawStart).bounds());
+    }
+  }
+  return {};
+}
+
+qint64 PdfPageView::markAt(const QPoint& viewportPos) const {
+  const QPointF content = QPointF(viewportPos) + QPointF(horizontalScrollBar()->value(), verticalScrollBar()->value());
+  const int page = pageAt(content);
+  if (page < 0) {
+    return 0;
+  }
+  const QPointF pt = toPagePoint(page, content);
+  qint64 best = 0;
+  int bestLength = 0;
+  for (const PdfMark& m : marks_) {
+    if (m.page != page || (best != 0 && m.rawEnd - m.rawStart >= bestLength)) {
+      continue;  // of two that overlap, the shorter one is the one pointed at
+    }
+    for (const QPolygonF& poly : markPolygons(m.id)) {
+      if (poly.boundingRect().contains(pt)) {
+        best = m.id;
+        bestLength = m.rawEnd - m.rawStart;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+void PdfPageView::goToMark(qint64 id) {
+  for (const PdfMark& m : std::as_const(marks_)) {
+    if (m.id != id) {
+      continue;
+    }
+    const QList<QPolygonF> polys = markPolygons(id);
+    const QRectF r = pageRect(m.page);
+    if (polys.isEmpty() || r.isEmpty()) {
+      goToPage(m.page);
+      return;
+    }
+    const QRectF hit = scaled(polys.first(), scale(), r.topLeft()).boundingRect();
+    verticalScrollBar()->setValue(std::max(0, int(hit.top() - viewport()->height() / 3.0)));
+    if (hit.left() < horizontalScrollBar()->value() || hit.left() > horizontalScrollBar()->value() + viewport()->width()) {
+      horizontalScrollBar()->setValue(int(hit.left()) - pdfTokens(themeId_).sideMargin);
+    }
+    return;
+  }
+}
+
+bool PdfPageView::viewportEvent(QEvent* event) {
+  if (event->type() == QEvent::ToolTip) {
+    auto* help = static_cast<QHelpEvent*>(event);
+    const qint64 id = markAt(help->pos());
+    for (const PdfMark& m : std::as_const(marks_)) {
+      if (m.id == id && !m.note.isEmpty()) {
+        QToolTip::showText(help->globalPos(), m.note, viewport());
+        return true;
+      }
+    }
+    QToolTip::hideText();
+    return true;
+  }
+  return QAbstractScrollArea::viewportEvent(event);
+}
+
+void PdfPageView::contextMenuEvent(QContextMenuEvent* event) { emit contextMenuRequested(event->pos()); }
 
 void PdfPageView::wheelEvent(QWheelEvent* event) {
   if (event->modifiers() & Qt::ControlModifier) {
@@ -538,7 +668,12 @@ PdfReaderWidget::PdfReaderWidget(Library* library, QWidget* parent) : QWidget(pa
   connect(&saveTimer_, &QTimer::timeout, this, &PdfReaderWidget::saveState);
 }
 
-PdfReaderWidget::~PdfReaderWidget() { closeBook(); }
+PdfReaderWidget::~PdfReaderWidget() {
+  // Closing scrolls the view back to the top. When the whole window is going away, nobody must be told: the main
+  // window is already half destroyed (a PDF left open and scrolled crashed on quit).
+  view_->disconnect(this);
+  closeBook();
+}
 
 void PdfReaderWidget::buildUi() {
   auto* layout = new QVBoxLayout(this);
@@ -554,6 +689,7 @@ void PdfReaderWidget::buildUi() {
     a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     a->setToolTip(key.isEmpty() ? text : QStringLiteral("%1 (%2)").arg(text, key.toString(QKeySequence::NativeText)));
     connect(a, &QAction::triggered, this, slot);
+    addAction(a);  // on the toolbar alone, the shortcut would only work while the toolbar had the focus
     return a;
   };
   // 0.4.3: labelled like the ePub reader's Library button; Esc (and Alt+Left) go back. With text selected, Esc clears
@@ -574,6 +710,32 @@ void PdfReaderWidget::buildUi() {
   contentsAction_->setCheckable(true);
   bookmarkAction_ = add(tr("Bookmark"), QKeySequence(Qt::CTRL | Qt::Key_D), [this] { toggleBookmark(); });
   bookmarkAction_->setCheckable(true);
+  highlightAction_ = add(tr("Highlight"), QKeySequence(Qt::CTRL | Qt::Key_H), [this] {
+    if (highlightSelection() == 0) {
+      emit statusMessage(tr("Select some text first."));
+    }
+  });
+  auto* colors = new QMenu(this);
+  for (const QString& name : annotationColors()) {
+    colors->addAction(swatchIcon(name), colorTitle(name), this, [this, name] {
+      if (highlightSelection(name) == 0) {
+        emit statusMessage(tr("Select some text first."));
+      }
+    });
+  }
+  highlightAction_->setMenu(colors);
+  if (auto* b = qobject_cast<QToolButton*>(toolbar_->widgetForAction(highlightAction_))) {
+    b->setPopupMode(QToolButton::MenuButtonPopup);
+  }
+  noteAction_ = add(tr("Add note"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this] { addNoteToSelection(); });
+  highlightsAction_ = add(tr("Highlights"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H), [this] {
+    if (side_->isVisible() && side_->currentWidget() == highlightsPage_) {
+      showContents(false);
+    } else {
+      side_->setCurrentWidget(highlightsPage_);
+      showContents(true);
+    }
+  });
   add(tr("All annotations"), QKeySequence(), [this] { emit allAnnotationsRequested(); });
   toolbar_->addSeparator();
   add(tr("Zoom out"), QKeySequence::ZoomOut, [this] { view_->zoomBy(1.0 / kZoomStep); }, "zoom-out");
@@ -621,16 +783,45 @@ void PdfReaderWidget::buildUi() {
   side_->addTab(toc_, tr("Contents"));
   side_->addTab(bookmarks_, tr("Bookmarks"));
   side_->addTab(hits_, tr("Search"));
+  highlightsPage_ = new QWidget(side_);
+  auto* hl = new QVBoxLayout(highlightsPage_);
+  hl->setContentsMargins(0, 0, 0, 0);
+  highlightFilter_ = new QLineEdit(highlightsPage_);
+  highlightFilter_->setPlaceholderText(tr("Filter highlights and notes"));
+  highlightFilter_->setClearButtonEnabled(true);
+  highlights_ = new QListWidget(highlightsPage_);
+  highlights_->setWordWrap(true);
+  highlights_->setContextMenuPolicy(Qt::CustomContextMenu);
+  auto* exportButton = new QPushButton(tr("Export…"), highlightsPage_);
+  exportButton->setToolTip(tr("Save this book's highlights, notes and bookmarks as Markdown or HTML"));
+  hl->addWidget(highlightFilter_);
+  hl->addWidget(highlights_, 1);
+  hl->addWidget(exportButton);
+  side_->addTab(highlightsPage_, tr("Highlights"));
+  connect(highlightFilter_, &QLineEdit::textChanged, this, [this] { filterHighlights(); });
+  connect(highlights_, &QListWidget::itemClicked, this,
+          [this](QListWidgetItem* it) { showAnnotation(it->data(Qt::UserRole).toLongLong()); });
+  connect(highlights_, &QListWidget::itemActivated, this,
+          [this](QListWidgetItem* it) { showAnnotation(it->data(Qt::UserRole).toLongLong()); });
+  connect(highlights_, &QListWidget::customContextMenuRequested, this, &PdfReaderWidget::highlightListMenu);
+  connect(exportButton, &QPushButton::clicked, this, &PdfReaderWidget::exportAnnotations);
   view_ = new PdfPageView(splitter_);
   splitter_->addWidget(side_);
   splitter_->addWidget(view_);
   splitter_->setStretchFactor(1, 1);
-  splitter_->setSizes({260, 900});
+  splitter_->setSizes({330, 830});  // room for all four tabs
   side_->hide();
   layout->addWidget(splitter_, 1);
   setFocusProxy(view_);
+  connect(view_, &PdfPageView::contextMenuRequested, this, [this](const QPoint& pos) {
+    std::unique_ptr<QMenu> menu(buildContextMenu(pos));
+    if (!menu->isEmpty()) {
+      menu->exec(view_->viewport()->mapToGlobal(pos));
+    }
+  });
 
   returnActivates(toc_);
+  returnActivates(highlights_);
   connect(toc_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
   connect(toc_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
   connect(bookmarks_, &QListWidget::itemClicked, this,
@@ -691,6 +882,8 @@ bool PdfReaderWidget::openBook(qint64 bookId, QString* error) {
   view_->setSearchText(QString());
   fillContents();
   fillBookmarks();
+  highlightFilter_->clear();
+  refreshHighlights();
   syncActions();
   view_->setFocus();
   emit positionChanged();
@@ -711,6 +904,7 @@ void PdfReaderWidget::closeBook() {
   toc_->clear();
   bookmarks_->clear();
   hits_->clear();
+  highlights_->clear();
 }
 
 void PdfReaderWidget::saveState() {
@@ -914,6 +1108,211 @@ void PdfReaderWidget::syncActions() {
   bookmarkAction_->setChecked(currentPageBookmarked());
   fitWidthAction_->setChecked(view_->fit() == PdfPageView::Fit::Width);
   fitPageAction_->setChecked(view_->fit() == PdfPageView::Fit::Page);
+}
+
+void PdfReaderWidget::refreshBookmarks() {
+  if (book_) {
+    fillBookmarks();
+    syncActions();
+  }
+}
+
+// Each highlight is found on its page by its stored positions, else by its quote (core/Anchor), and the corrected
+// range saved. One whose passage is gone stays in the list, marked, and is not drawn.
+void PdfReaderWidget::refreshHighlights() {
+  highlights_->clear();
+  if (!book_) {
+    view_->setMarks({});
+    return;
+  }
+  QList<PdfMark> marks;
+  QHash<int, PdfPageText> pages;
+  for (const Annotation& a : library_->pdfAnnotations(bookId_)) {
+    const int page = pdfPageFromHref(a.spineHref);
+    if (!pages.contains(page)) {
+      pages.insert(page, book_->anchorText(page));
+    }
+    const PdfPageText& text = pages[page];
+    const AnchorResult at = reanchor(text.text, {a.start, a.end, a.quote, a.prefix, a.suffix});
+    QString line = tr("Page %1 — “%2”").arg(page + 1).arg(a.quote.simplified().left(160));
+    if (!a.note.isEmpty()) {
+      line += QLatin1Char('\n') + tr("Note: %1").arg(a.note.simplified().left(200));
+    }
+    if (at.fit == AnchorFit::Orphaned) {
+      line += QLatin1Char('\n') + tr("(no longer in the text)");
+    } else {
+      if (at.fit == AnchorFit::Moved) {
+        const TextAnchor now = makeAnchor(text.text, at.start, at.end);
+        library_->moveAnnotation(a.id, now.start, now.end, now.quote, now.prefix, now.suffix);
+      }
+      marks << PdfMark{a.id, page, text.toRawStart(at.start), text.toRawEnd(at.end), a.color, a.note};
+    }
+    auto* item = new QListWidgetItem(swatchIcon(a.color), line, highlights_);
+    item->setData(Qt::UserRole, a.id);
+  }
+  view_->setMarks(marks);
+  filterHighlights();
+}
+
+void PdfReaderWidget::filterHighlights() {
+  const QString f = highlightFilter_->text().trimmed();
+  for (int i = 0; i < highlights_->count(); ++i) {
+    highlights_->item(i)->setHidden(!highlights_->item(i)->text().contains(f, Qt::CaseInsensitive));
+  }
+}
+
+qint64 PdfReaderWidget::highlightSelection(const QString& color, const QString& note) {
+  const int page = view_->selectionPage();
+  if (!book_ || page < 0 || view_->selectedText().isEmpty()) {
+    return 0;
+  }
+  const PdfPageText text = book_->anchorText(page);
+  const TextAnchor anchor =
+      makeAnchor(text.text, text.fromRaw(view_->selectionStart()), text.fromRaw(view_->selectionEnd()));
+  if (anchor.quote.trimmed().isEmpty()) {
+    return 0;
+  }
+  lastColor_ = color.isEmpty() ? lastColor_ : color;
+  qint64 id = 0;
+  for (const Annotation& ex : library_->annotations(bookId_, pdfPageHref(page))) {
+    if (ex.start == anchor.start && ex.end == anchor.end) {
+      if (library_->updateAnnotation(ex.id, lastColor_, note.isEmpty() ? ex.note : note)) {
+        id = ex.id;
+      }
+      break;
+    }
+  }
+  if (id == 0) {
+    Annotation a;
+    a.bookId = bookId_;
+    a.spineHref = pdfPageHref(page);
+    a.spineIndex = page;
+    a.start = anchor.start;
+    a.end = anchor.end;
+    a.quote = anchor.quote;
+    a.prefix = anchor.prefix;
+    a.suffix = anchor.suffix;
+    a.color = lastColor_;
+    a.note = note;
+    id = library_->addAnnotation(a);
+  }
+  if (id <= 0) {
+    emit statusMessage(tr("Could not save the highlight."));
+    return 0;
+  }
+  view_->clearSelection();
+  refreshHighlights();
+  emit statusMessage(note.isEmpty() ? tr("Highlighted.") : tr("Note added."));
+  return id;
+}
+
+void PdfReaderWidget::addNoteToSelection() {
+  if (view_->selectedText().isEmpty()) {
+    emit statusMessage(tr("Select some text first."));
+    return;
+  }
+  if (!dialogsOn()) {
+    return;
+  }
+  NoteDialog dlg(tr("Add note"), view_->selectedText(), QString(), lastColor_, this);
+  if (dlg.exec() == QDialog::Accepted) {
+    highlightSelection(dlg.color(), dlg.note());
+  }
+}
+
+void PdfReaderWidget::editAnnotationNote(qint64 id) {
+  const auto a = library_->annotation(id);
+  if (!a || !dialogsOn()) {
+    return;
+  }
+  NoteDialog dlg(a->note.isEmpty() ? tr("Add note") : tr("Edit note"), a->quote, a->note, a->color, this);
+  if (dlg.exec() == QDialog::Accepted && library_->updateAnnotation(id, dlg.color(), dlg.note())) {
+    refreshHighlights();
+  }
+}
+
+void PdfReaderWidget::setAnnotationColor(qint64 id, const QString& color) {
+  const auto a = library_->annotation(id);
+  if (a && annotationColors().contains(color) && library_->updateAnnotation(id, color, a->note)) {
+    lastColor_ = color;
+    refreshHighlights();
+  }
+}
+
+void PdfReaderWidget::removeAnnotation(qint64 id) {
+  if (library_->removeAnnotation(id)) {
+    refreshHighlights();
+    emit statusMessage(tr("Highlight removed."));
+  }
+}
+
+void PdfReaderWidget::showAnnotation(qint64 id) {
+  if (const auto a = library_->annotation(id)) {
+    view_->goToPage(pdfPageFromHref(a->spineHref));
+    view_->goToMark(id);  // stays at the top of the page when the passage is gone
+  }
+}
+
+void PdfReaderWidget::addMarkActions(QMenu* menu, qint64 id) {
+  const auto a = library_->annotation(id);
+  if (!a) {
+    return;
+  }
+  menu->addAction(a->note.isEmpty() ? tr("Add note…") : tr("Edit note…"), this, [this, id] { editAnnotationNote(id); });
+  QMenu* colors = menu->addMenu(tr("Colour"));
+  for (const QString& name : annotationColors()) {
+    QAction* act = colors->addAction(swatchIcon(name), colorTitle(name), this,
+                                     [this, id, name] { setAnnotationColor(id, name); });
+    act->setCheckable(true);
+    act->setChecked(name == a->color);
+  }
+  menu->addAction(tr("Remove highlight"), this, [this, id] { removeAnnotation(id); });
+}
+
+QMenu* PdfReaderWidget::buildContextMenu(const QPoint& viewportPos) {
+  auto* menu = new QMenu(this);
+  const qint64 id = view_->markAt(viewportPos);
+  if (!view_->selectedText().isEmpty()) {
+    menu->addAction(tr("Copy"), this, [this] { copySelection(); });
+    menu->addAction(tr("Highlight"), this, [this] { highlightSelection(); });
+    QMenu* colors = menu->addMenu(tr("Highlight as"));
+    for (const QString& name : annotationColors()) {
+      colors->addAction(swatchIcon(name), colorTitle(name), this, [this, name] { highlightSelection(name); });
+    }
+    menu->addAction(tr("Add note to selection…"), this, [this] { addNoteToSelection(); });
+  }
+  if (id > 0) {
+    if (!menu->isEmpty()) {
+      menu->addSeparator();
+    }
+    addMarkActions(menu, id);
+  }
+  return menu;
+}
+
+void PdfReaderWidget::highlightListMenu(const QPoint& pos) {
+  if (const QListWidgetItem* it = highlights_->itemAt(pos)) {
+    QMenu menu(this);
+    addMarkActions(&menu, it->data(Qt::UserRole).toLongLong());
+    menu.exec(highlights_->viewport()->mapToGlobal(pos));
+  }
+}
+
+void PdfReaderWidget::exportAnnotations() {
+  if (!book_ || !dialogsOn()) {
+    return;
+  }
+  QString base = title_;
+  base.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]+")), QStringLiteral("_"));
+  const QString path = QFileDialog::getSaveFileName(this, tr("Export annotations"), base + QStringLiteral(".md"),
+                                                    tr("Markdown (*.md);;HTML (*.html)"));
+  if (path.isEmpty()) {
+    return;
+  }
+  QString error;
+  if (!exportBookAnnotationsToFile(*library_, bookId_, path, &error)) {
+    QMessageBox::warning(this, tr("Export"), tr("Could not export: %1").arg(error));
+  }
 }
 
 void PdfReaderWidget::keyPressEvent(QKeyEvent* event) {

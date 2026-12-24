@@ -4,6 +4,8 @@
 #include "EpubFixture.hpp"
 
 #include <QTreeWidget>
+#include "Anchor.hpp"
+#include "AnnotationExport.hpp"
 #include "Library.hpp"
 #include "PdfReaderWidget.hpp"
 #include "StyleTokens.hpp"
@@ -11,6 +13,9 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QListWidget>
+#include <QMenu>
+#include <QPdfDocument>
+#include <QPdfSelection>
 #include <QScrollBar>
 #include <QIcon>
 #include <QSignalSpy>
@@ -290,6 +295,135 @@ class TstPdfReader : public QObject {
     QVERIFY(!w.openBook(r.bookId, &err));
     QVERIFY(!err.isEmpty());
     QVERIFY(!w.hasBook());
+  }
+
+  // ---- highlights and notes (0.5.0) ----
+ private:
+  // Drags over the first line of text on page 1.
+  static void selectFirstLine(PdfReaderWidget& w) {
+    PdfPageView* v = w.view();
+    v->goToPage(0);
+    auto book = PdfBook::open(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/outline.pdf"));
+    const PdfPageText page = book->anchorText(0);
+    const qsizetype nl = page.text.indexOf(QLatin1Char('\n'));
+    const QRectF line = book->document()
+                            ->getSelectionAtIndex(0, 0, page.toRawEnd(nl < 0 ? page.text.size() : nl))
+                            .boundingRectangle();
+    const double s = v->pageRect(0).width() / book->pageSize(0).width();
+    const QPointF origin = v->pageRect(0).topLeft() -
+                           QPointF(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value());
+    const QPoint from = (origin + QPointF(line.left() + 1, line.center().y()) * s).toPoint();
+    const QPoint to = (origin + QPointF(line.right() - 1, line.center().y()) * s).toPoint();
+    QTest::mousePress(v->viewport(), Qt::LeftButton, {}, from);
+    QTest::mouseRelease(v->viewport(), Qt::LeftButton, {}, to);
+  }
+  static QPoint markCentre(PdfReaderWidget& w, qint64 id) {
+    PdfPageView* v = w.view();
+    auto book = PdfBook::open(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/outline.pdf"));
+    const double s = v->pageRect(0).width() / book->pageSize(0).width();
+    const QPointF c = v->markPolygons(id).value(0).boundingRect().center() * s + v->pageRect(0).topLeft();
+    return (c - QPointF(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value())).toPoint();
+  }
+  void clearAnnotations() {
+    for (const Annotation& a : lib_->pdfAnnotations(id_)) {
+      lib_->removeAnnotation(a.id);
+    }
+  }
+
+ private slots:
+  void highlightIsSavedDrawnAndReloaded() {
+    clearAnnotations();
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    QCOMPARE(w.highlightSelection(), 0);  // nothing selected
+    selectFirstLine(w);
+    const QString selected = w.view()->selectedText().simplified();
+    QVERIFY(!selected.isEmpty());
+    w.view()->clearSelection();
+    const QImage plain = grabView(w);
+    selectFirstLine(w);
+    const qint64 id = w.highlightSelection(QStringLiteral("green"));
+    QVERIFY(id > 0);
+    QVERIFY(w.view()->selectedText().isEmpty());
+    const auto a = lib_->annotation(id);
+    QVERIFY(a);
+    QCOMPARE(a->spineHref, pdfPageHref(0));
+    QCOMPARE(a->quote.simplified(), selected);
+    QCOMPARE(a->color, QStringLiteral("green"));
+    QVERIFY(!a->quote.contains(QLatin1Char('\r')));
+    QVERIFY(grabView(w) != plain);
+    QCOMPARE(w.view()->markAt(markCentre(w, id)), id);
+    QCOMPARE(w.highlightList()->count(), 1);
+    // The ePub side of the library does not see it.
+    QVERIFY(lib_->annotations(id_).isEmpty());
+    // The same passage again changes the colour instead of adding a second one.
+    selectFirstLine(w);
+    QCOMPARE(w.highlightSelection(QStringLiteral("pink"), QStringLiteral("remember this")), id);
+    QCOMPARE(lib_->pdfAnnotations(id_).size(), 1);
+    w.closeBook();
+    QVERIFY(w.openBook(id_));
+    w.view()->goToPage(0);
+    QCOMPARE(w.highlightList()->count(), 1);
+    QVERIFY(w.highlightList()->item(0)->text().contains(QStringLiteral("remember this")));
+    QCOMPARE(w.view()->markAt(markCentre(w, id)), id);
+
+    std::unique_ptr<QMenu> menu(w.buildContextMenu(markCentre(w, id)));
+    QStringList entries;
+    for (const QAction* act : menu->actions()) {
+      entries << act->text();
+    }
+    QCOMPARE(entries, QStringList({QStringLiteral("Edit note…"), QStringLiteral("Colour"),
+                                   QStringLiteral("Remove highlight")}));
+    w.setAnnotationColor(id, QStringLiteral("blue"));
+    QCOMPARE(lib_->annotation(id)->color, QStringLiteral("blue"));
+    QCOMPARE(lib_->annotation(id)->note, QStringLiteral("remember this"));
+
+    const QString md = exportBookAnnotations(*lib_, id_, ExportFormat::Markdown);
+    QVERIFY2(md.contains(QStringLiteral("## Page 1\n")), qPrintable(md));
+    QVERIFY(md.contains(QStringLiteral("remember this")));
+
+    w.removeAnnotation(id);
+    QCOMPARE(w.highlightList()->count(), 0);
+    QCOMPARE(w.view()->markAt(QPoint(5, 5)), 0);
+  }
+
+  void staleOffsetsAreFoundAgainAndLostPassagesStayListed() {
+    clearAnnotations();
+    auto book = PdfBook::open(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/outline.pdf"));
+    const PdfPageText page = book->anchorText(1);
+    const TextAnchor real = makeAnchor(page.text, 4, 14);
+    Annotation a;
+    a.bookId = id_;
+    a.spineHref = pdfPageHref(1);
+    a.spineIndex = 1;
+    a.start = 0;  // wrong on purpose
+    a.end = 10;
+    a.quote = real.quote;
+    a.prefix = real.prefix;
+    a.suffix = real.suffix;
+    const qint64 moved = lib_->addAnnotation(a);
+    a.quote = QStringLiteral("not on this page");
+    const qint64 lost = lib_->addAnnotation(a);
+    QVERIFY(moved > 0 && lost > 0);
+
+    PdfReaderWidget w(lib_.get());
+    w.resize(900, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QVERIFY(w.openBook(id_));
+    QCOMPARE(lib_->annotation(moved)->start, qint64(4));
+    QCOMPARE(lib_->annotation(moved)->end, qint64(14));
+    QVERIFY(!w.view()->markPolygons(moved).isEmpty());
+    QVERIFY(w.view()->markPolygons(lost).isEmpty());
+    QCOMPARE(w.highlightList()->count(), 2);
+    QStringList lines{w.highlightList()->item(0)->text(), w.highlightList()->item(1)->text()};
+    QCOMPARE(lines.filter(QStringLiteral("no longer in the text")).size(), 1);
+    w.showAnnotation(moved);
+    QCOMPARE(w.view()->currentPage() <= 1, true);
+    clearAnnotations();
   }
 };
 

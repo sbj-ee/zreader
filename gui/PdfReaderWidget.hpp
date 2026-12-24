@@ -3,7 +3,7 @@
 // The PDF reader (0.4.0): the file's own pages in a continuous vertical scroll, rendered by QtPdf (PDFium). A
 // page is never recoloured; the theme sets only the surround (StyleTokens: PdfTokens). Zoom, fit width / fit
 // page, the outline as contents, search (FTS hits, highlighted on the page), text selection and copy,
-// bookmarks, and the reading position (pdf_state) saved per book.
+// bookmarks, highlights with notes (0.5.0; kept in the library, the file is never written), and the reading position (pdf_state) saved per book.
 // Widgets only (no WebEngine), so it lives in zreader_gui and its tests run anywhere.
 
 #include <QAbstractScrollArea>
@@ -20,6 +20,7 @@
 
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QListWidget;
 class QSplitter;
 class QTabWidget;
@@ -30,6 +31,16 @@ class QAction;
 class QPdfSearchModel;
 
 namespace zreader {
+
+// A highlight as the view draws it: a range of PDFium's characters on one page.
+struct PdfMark {
+  qint64 id = 0;
+  int page = 0;
+  int rawStart = 0;
+  int rawEnd = 0;  // exclusive
+  QString color;
+  QString note;
+};
 
 // The scrolling page view. Geometry is in "view pixels" = points * zoom * (96/72).
 class PdfPageView : public QAbstractScrollArea {
@@ -60,6 +71,15 @@ class PdfPageView : public QAbstractScrollArea {
   bool showMatch(int page, int nth = 0);
 
   QString selectedText() const { return selectedText_; }
+  int selectionPage() const { return selPage_; }
+  int selectionStart() const { return selStartIndex_; }  // PDFium's character indices, end exclusive
+  int selectionEnd() const { return selEndIndex_; }
+
+  // Highlights: drawn on their pages; one with a note is dotted underneath and shows it as a tooltip.
+  void setMarks(const QList<PdfMark>& marks);
+  qint64 markAt(const QPoint& viewportPos) const;      // 0 when none
+  QList<QPolygonF> markPolygons(qint64 id) const;      // in page points; empty when unknown
+  void goToMark(qint64 id);                            // a third of the way down the view
   void clearSelection();
 
   QRectF pageRect(int page) const;  // in content coordinates (not scrolled)
@@ -69,8 +89,11 @@ class PdfPageView : public QAbstractScrollArea {
   void positionChanged();
   void zoomChanged(double zoom);
   void selectionChanged(bool hasSelection);
+  void contextMenuRequested(const QPoint& viewportPos);
 
  protected:
+  bool viewportEvent(QEvent* event) override;
+  void contextMenuEvent(QContextMenuEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   void scrollContentsBy(int dx, int dy) override;
@@ -109,6 +132,10 @@ class PdfPageView : public QAbstractScrollArea {
   QPointF selStart_, selEnd_;
   QList<QPolygonF> selBounds_;
   QString selectedText_;
+  int selStartIndex_ = 0;
+  int selEndIndex_ = 0;
+  QList<PdfMark> marks_;
+  mutable QHash<qint64, QList<QPolygonF>> markCache_;
   bool selecting_ = false;
   int anchorPage_ = 0;      // the position kept across zoom and resize
   double anchorY_ = 0.0;
@@ -142,6 +169,25 @@ class PdfReaderWidget : public QWidget {
   QTreeWidget* tocTree() const { return toc_; }  // tests
   int searchHitCount() const;
 
+  // ---- highlights and notes ----
+  // Highlights the selection (colour empty = the last one used). The same passage again changes its colour (and
+  // note) rather than stacking. Returns the annotation id, or 0 when nothing is selected.
+  qint64 highlightSelection(const QString& color = {}, const QString& note = {});
+  void addNoteToSelection();  // asks for the note and colour
+  void editAnnotationNote(qint64 id);
+  void setAnnotationColor(qint64 id, const QString& color);
+  void removeAnnotation(qint64 id);
+  void showAnnotation(qint64 id);
+  void refreshHighlights();  // reads them again, finds each passage and draws them
+  void refreshBookmarks();
+  void exportAnnotations();  // asks for the file
+  // The context menu at a place in the view: for the highlight there, else for the selection. Caller owns it.
+  QMenu* buildContextMenu(const QPoint& viewportPos);
+  QListWidget* highlightList() const { return highlights_; }
+  QString lastHighlightColor() const { return lastColor_; }
+  QAction* highlightAction() const { return highlightAction_; }
+  QAction* addNoteAction() const { return noteAction_; }
+
  signals:
   void backRequested();
   void allAnnotationsRequested();
@@ -159,6 +205,9 @@ class PdfReaderWidget : public QWidget {
   void fillBookmarks();
   void saveState();
   void syncActions();
+  void filterHighlights();
+  void highlightListMenu(const QPoint& pos);
+  void addMarkActions(QMenu* menu, qint64 id);
 
   Library* library_;
   std::unique_ptr<PdfBook> book_;
@@ -171,6 +220,13 @@ class PdfReaderWidget : public QWidget {
   QList<PdfOutlineEntry> outline_;
   QListWidget* bookmarks_ = nullptr;
   QListWidget* hits_ = nullptr;
+  QWidget* highlightsPage_ = nullptr;
+  QLineEdit* highlightFilter_ = nullptr;
+  QListWidget* highlights_ = nullptr;
+  QString lastColor_ = QStringLiteral("yellow");
+  QAction* highlightAction_ = nullptr;
+  QAction* noteAction_ = nullptr;
+  QAction* highlightsAction_ = nullptr;
   QLineEdit* searchBox_ = nullptr;
   QLabel* zoomLabel_ = nullptr;
   PdfPageView* view_ = nullptr;

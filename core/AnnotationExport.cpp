@@ -209,12 +209,16 @@ QString exportBookAnnotations(const Library& library, qint64 bookId, ExportForma
     }
     return {};
   }
-  const QList<Annotation> annotations = library.annotations(bookId);
-  const QList<Bookmark> bookmarks = library.bookmarks(bookId);
+  const QList<Annotation> annotations = library.annotations(bookId) + library.pdfAnnotations(bookId);
+  const QList<Bookmark> bookmarks = library.bookmarks(bookId) + library.pdfBookmarks(bookId);
   std::unique_ptr<EpubBook> epub = EpubBook::open(rec->filePath);
   ChapterLookup lookup = [&](const QString& href) {
     ChapterInfo ci{href, 1 << 20};
-    if (epub) {
+    const int page = pdfPageFromHref(href);
+    if (page >= 0) {  // the PDF's pages come after the ePub's chapters
+      ci.title = QStringLiteral("Page %1").arg(page + 1);
+      ci.order = (1 << 21) + page;
+    } else if (epub) {
       const int idx = epub->spineIndexForHref(pathOf(href));
       if (idx >= 0) {
         ci.order = idx;

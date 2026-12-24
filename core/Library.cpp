@@ -1756,15 +1756,30 @@ QList<Annotation> Library::annotations(qint64 bookId, const QString& spineHref) 
   QList<Annotation> out;
   QSqlQuery q(db());
   QString sql = QStringLiteral("SELECT %1 FROM annotations a WHERE a.book_id = ?").arg(QLatin1String(kAnnotationColumns));
-  if (!spineHref.isEmpty()) {
-    sql += QStringLiteral(" AND a.spine_href = ?");
-  }
+  sql += spineHref.isEmpty() ? QStringLiteral(" AND a.spine_href NOT LIKE 'pdf:%'") : QStringLiteral(" AND a.spine_href = ?");
   sql += QStringLiteral(" ORDER BY a.spine_index, a.start_offset, a.id");
   q.prepare(sql);
   q.addBindValue(bookId);
   if (!spineHref.isEmpty()) {
     q.addBindValue(spineHref);
   }
+  if (!q.exec()) {
+    fail(q.lastError().text());
+    return out;
+  }
+  while (q.next()) {
+    out.append(annotationFromRow(q));
+  }
+  return out;
+}
+
+QList<Annotation> Library::pdfAnnotations(qint64 bookId) const {
+  QList<Annotation> out;
+  QSqlQuery q(db());
+  q.prepare(QStringLiteral("SELECT %1 FROM annotations a WHERE a.book_id = ? AND a.spine_href LIKE 'pdf:%' "
+                           "ORDER BY a.spine_index, a.start_offset, a.id")
+                .arg(QLatin1String(kAnnotationColumns)));
+  q.addBindValue(bookId);
   if (!q.exec()) {
     fail(q.lastError().text());
     return out;

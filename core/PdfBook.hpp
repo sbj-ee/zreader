@@ -19,6 +19,17 @@ struct PdfOutlineEntry {
   double y = -1;  // 0.4.1: target position as a fraction of the page height from the top; -1 = top/unknown
 };
 
+// A page's text as highlights are anchored in it: PDFium's text without the characters that are not part of the
+// words ('\r', and the markers it puts at a hyphenated line end), and the way back to PDFium's character indices.
+struct PdfPageText {
+  QString text;
+  QList<int> raw;    // raw[i] = PDFium's index of text[i]
+  int rawSize = 0;   // the length of PDFium's own text
+  int toRawStart(qint64 pos) const;
+  int toRawEnd(qint64 end) const;   // `end` exclusive
+  qint64 fromRaw(int index) const;  // the first position at or after PDFium's `index`
+};
+
 struct PdfMetadata {
   QString title;
   QString author;
@@ -41,6 +52,7 @@ class PdfBook {
   PdfMetadata metadata() const;
   QSizeF pageSize(int page) const;  // points (1/72 in)
   QString pageText(int page) const;
+  PdfPageText anchorText(int page) const;
   QList<PdfOutlineEntry> outline() const;
   // The page at `scale` pixels per point, the PDF's own colours (themes never recolour a page).
   QImage render(int page, double scale) const;

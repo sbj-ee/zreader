@@ -11,6 +11,10 @@
 #include "LibraryWidget.hpp"
 #include "MainWindow.hpp"
 #include "PdfReaderWidget.hpp"
+#include "ReaderTheme.hpp"
+#include "AnnotationsDialog.hpp"
+#include <QListWidget>
+#include <QScrollBar>
 #include "ReaderWidget.hpp"
 #include "WatchFoldersDialog.hpp"
 
@@ -391,6 +395,54 @@ class TstAppWindow : public QObject {
   }
 
   // ---- PDF books (0.4.0) ----
+
+  // 0.5.0: the highlight keys work on a PDF in the real window, where the ePub reader has the same ones.
+  void pdfHighlightShortcutsInTheMainWindow() {
+    useData(QStringLiteral("pdfkeys"));
+    MainWindow::Options opts;
+    opts.startScanner = false;
+    MainWindow win(opts);
+    win.resize(1100, 800);
+    win.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&win));
+    win.activateWindow();
+    const ImportResult r = win.library()->importBook(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/outline.pdf"));
+    QVERIFY2(r.ok(), qPrintable(r.error));
+    win.openBookAs(r.bookId, QStringLiteral("pdf"));
+    QVERIFY(win.pdfReaderShown());
+    PdfReaderWidget* pdf = win.pdfReader();
+    PdfPageView* view = pdf->view();
+    // drag across the page from corner to corner: everything on it is selected
+    const QPointF scroll(view->horizontalScrollBar()->value(), view->verticalScrollBar()->value());
+    const QRectF page = view->pageRect(0).translated(-scroll);
+    QTest::mousePress(view->viewport(), Qt::LeftButton, {}, (page.topLeft() + QPointF(5, 5)).toPoint());
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, {},
+                        QPoint(int(page.right()) - 5, std::min(int(page.bottom()) - 5, view->viewport()->height() - 5)));
+    QVERIFY(!view->selectedText().isEmpty());
+    view->setFocus();
+    QTest::keyClick(view, Qt::Key_D, Qt::ControlModifier);  // the older PDF keys work from the page too (0.5.0)
+    QTRY_COMPARE(win.library()->pdfBookmarks(r.bookId).size(), 1);
+    QTest::keyClick(view, Qt::Key_H, Qt::ControlModifier);
+    QTRY_COMPARE(win.library()->pdfAnnotations(r.bookId).size(), 1);
+    QTest::keyClick(view, Qt::Key_H, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(pdf->highlightList()->isVisible());
+    if (!qEnvironmentVariableIsEmpty("ZREADER_SHOT_DIR")) {
+      QTest::qWait(300);
+      win.grab().save(qEnvironmentVariable("ZREADER_SHOT_DIR") + QStringLiteral("/pdf-highlight.png"));
+    }
+    // Opening that highlight from the all-books window goes by its id, not by its offset.
+    AnnotationsDialog dlg(win.library(), readerThemeById(QStringLiteral("light")), &win);
+    QSignalSpy open(&dlg, &AnnotationsDialog::openPdfHighlightRequested);
+    dlg.tabs()->setCurrentIndex(AnnotationsDialog::Highlights);
+    QCOMPARE(dlg.highlightList()->count(), 1);
+    QVERIFY(dlg.highlightList()->item(0)->text().contains(QStringLiteral("Page 1 (PDF)")));
+    dlg.highlightList()->setCurrentRow(0);
+    dlg.openCurrent();
+    QCOMPARE(open.count(), 1);
+    QCOMPARE(open.first().at(1).toLongLong(), win.library()->pdfAnnotations(r.bookId).first().id);
+    // The window is destroyed here with the PDF open and scrolled: that must not crash.
+    pdf->goToPage(2);
+  }
 
   void importFolderTakesPdfsAndALinkedBookOpensInTheFormatReadLast() {
     const QString d = useData(QStringLiteral("pdfimport"));

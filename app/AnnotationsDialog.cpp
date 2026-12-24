@@ -97,6 +97,9 @@ AnnotationsDialog::AnnotationsDialog(Library* library, const ReaderTheme& theme,
 }
 
 QString AnnotationsDialog::chapterTitle(qint64 bookId, const QString& href) {
+  if (const int page = pdfPageFromHref(href); page >= 0) {
+    return tr("Page %1 (PDF)").arg(page + 1);
+  }
   std::shared_ptr<EpubBook> book = books_.value(bookId);
   if (!book) {
     if (const auto rec = lib_->book(bookId)) {
@@ -166,6 +169,11 @@ qint64 AnnotationsDialog::currentBookId() const {
 void AnnotationsDialog::openCurrent() {
   const QListWidget* l = tabs_->currentIndex() == Bookmarks ? bookmarks_ : highlights_;
   if (const QListWidgetItem* it = l->currentItem()) {
+    // A PDF highlight's offset is a text position, not a place on the page: it is opened by its id.
+    if (tabs_->currentIndex() == Highlights && pdfPageFromHref(it->data(kHrefRole).toString()) >= 0) {
+      emit openPdfHighlightRequested(it->data(kBookRole).toLongLong(), it->data(kIdRole).toLongLong());
+      return;
+    }
     emit openRequested(it->data(kBookRole).toLongLong(), it->data(kHrefRole).toString(), it->data(kOffsetRole).toLongLong());
   }
 }

@@ -6,6 +6,20 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
 1.0.0 were private builds.
 
+## 1.2.0 - 2026-12-23
+
+### Added
+- **Highlights and notes in PDFs.** Select text and press Ctrl+H (five colours), or Ctrl+Shift+N to add a note;
+  right-click a highlight to edit, recolour or remove it. A Highlights tab lists them with a filter and export, and they
+  appear in Bookmarks and Notes (all books) as "Page N". They are stored in the library database (the `annotations`
+  table, no schema change); the PDF file is never written. Text only: no area highlights yet.
+- A book's export now includes its PDF bookmarks and highlights.
+
+### Fixed
+- **The PDF reader's keyboard shortcuts work from the page.** Ctrl+D, Ctrl+T, Ctrl+2, Ctrl+0, zoom and Copy only
+  worked while the toolbar had the focus.
+- **Closing the window with a PDF open could crash** when the PDF was scrolled.
+
 ## 1.1.0 - 2026-12-23
 
 ### Added

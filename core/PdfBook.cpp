@@ -100,6 +100,33 @@ void walk(const QPdfBookmarkModel& model, const QModelIndex& parent, int level, 
 }
 }  // namespace
 
+int PdfPageText::toRawStart(qint64 pos) const { return pos >= 0 && pos < raw.size() ? raw[pos] : rawSize; }
+
+int PdfPageText::toRawEnd(qint64 end) const {
+  return end > 0 && end <= raw.size() ? raw[end - 1] + 1 : (end <= 0 ? 0 : rawSize);
+}
+
+qint64 PdfPageText::fromRaw(int index) const { return std::lower_bound(raw.begin(), raw.end(), index) - raw.begin(); }
+
+PdfPageText PdfBook::anchorText(int page) const {
+  PdfPageText out;
+  if (page < 0 || page >= pageCount()) {
+    return out;
+  }
+  const QString all = doc_->getAllText(page).text();
+  out.rawSize = int(all.size());
+  out.text.reserve(all.size());
+  out.raw.reserve(all.size());
+  for (int i = 0; i < all.size(); ++i) {
+    const char16_t c = all.at(i).unicode();
+    if (c != u'\r' && c != 0x0002 && c != 0xFFFE) {
+      out.text.append(all.at(i));
+      out.raw.append(i);
+    }
+  }
+  return out;
+}
+
 QList<PdfOutlineEntry> PdfBook::outline() const {
   QPdfBookmarkModel model;
   model.setDocument(doc_.get());

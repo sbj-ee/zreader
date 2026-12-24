@@ -1,3 +1,10 @@
+zreader (1.2.0) unstable; urgency=medium
+
+  * Highlights and notes in PDFs, kept in the library (the file is not changed).
+  * Fix the PDF reader's keyboard shortcuts and a crash on closing with a PDF open.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Wed, 23 Dec 2026 16:00:00 -0600
+
 zreader (1.1.0) unstable; urgency=medium
 
   * An "Update to ..." button in the toolbars while a newer release is

@@ -9,7 +9,7 @@ A native desktop ePub and PDF reader and library for Linux and macOS.
 - **Local only:** no cloud, no telemetry. The library database lives on your machine, and books cannot reach the network.
   The one network use is the optional update check, which asks GitHub for the latest release (see [Updating](#updating)); turn it
   off in Preferences ▸ Updates and zreader contacts nothing.
-- **Current version:** **1.1.0** (see [CHANGELOG.md](CHANGELOG.md)). Packages are on the
+- **Current version:** **1.2.0** (see [CHANGELOG.md](CHANGELOG.md)). Packages are on the
   [Releases page](https://github.com/sbj-ee/zreader/releases).
 - **Status:** the library, reader, Shelf view, page turn, metadata editing, bookmarks / highlights / notes, menus and
   preferences, and the Linux `.deb` and macOS `.dmg` packaging are in. See [Known gaps](#known-gaps).
@@ -313,6 +313,12 @@ Select a book (or several) and use **Library ▸ Edit Metadata…** (Ctrl+E) or 
 - **All books:** **Library ▸ Bookmarks and Notes…** (Ctrl+Shift+B, or **All Books…** in either tab) lists the bookmarks
   and the highlights and notes of every book, filtered by text, note or book title, opens the book at that place, and
   exports one book.
+- **In a PDF:** select text, then **Highlight** (Ctrl+H; the arrow beside it picks the colour) or **Add note**
+  (Ctrl+Shift+N), or right-click the selection. Right-click a highlight to edit its note, change its colour or remove it.
+  The **Highlights** tab (Ctrl+Shift+H) lists them with a filter and **Export…**; a PDF highlight is listed by page. They
+  are kept in the library database, anchored by page and text quote; **the PDF file is not changed**, so other PDF
+  programs do not see them. Only text can be highlighted: not a figure, and nothing on a scanned page without a text
+  layer. In a book that has both an ePub and a PDF, each keeps its own highlights (the export has both).
 - **Export:** **Reader ▸ Export annotations…** (or **Export…** in the Highlights tab) writes Markdown (or HTML for a `.html`
   name): title, author, then each chapter with its quotes, notes and colours in reading order, and the bookmarks.
 - **How a highlight is anchored:** by chapter, a text quote (up to 40 characters before and after) and the same UTF-16

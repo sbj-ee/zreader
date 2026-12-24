@@ -1207,10 +1207,21 @@ void MainWindow::showAnnotations() {
             Qt::SingleShotConnection);
     reader_->openBookAt(bookId, href, offset);
   });
+  connect(&dlg, &AnnotationsDialog::openPdfHighlightRequested, this, [this, &dlg](qint64 bookId, qint64 id) {
+    dlg.accept();
+    openBookAs(bookId, QStringLiteral("pdf"));
+    if (pdfReaderShown()) {
+      pdfReader_->showAnnotation(id);
+    }
+  });
   if (qEnvironmentVariableIsSet("ZREADER_NO_DIALOGS")) {
     return;
   }
   dlg.exec();
+  if (pdfReaderShown()) {
+    pdfReader_->refreshBookmarks();
+    pdfReader_->refreshHighlights();
+  }
   if (readerShown()) {
     reader_->refreshBookmarks();
     reader_->refreshHighlights();

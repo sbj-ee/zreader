@@ -39,6 +39,7 @@ class AnnotationsDialog : public QDialog {
 
  signals:
   void openRequested(qint64 bookId, const QString& spineHref, qint64 charOffset);
+  void openPdfHighlightRequested(qint64 bookId, qint64 annotationId);
 
  private:
   QString chapterTitle(qint64 bookId, const QString& href);

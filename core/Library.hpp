@@ -343,8 +343,10 @@ class Library {
   // ---- highlights and notes ----
   qint64 addAnnotation(const Annotation& annotation);  // returns the new id, or -1
   std::optional<Annotation> annotation(qint64 id) const;
-  // One book's annotations in reading order (chapter, then position); optionally only one chapter.
+  // One book's annotations in reading order (chapter, then position); optionally only one chapter. Without a
+  // chapter these are the ePub ones only; pdfAnnotations() lists the PDF's (spine_href "pdf:page:<n>").
   QList<Annotation> annotations(qint64 bookId, const QString& spineHref = QString()) const;
+  QList<Annotation> pdfAnnotations(qint64 bookId) const;
   bool updateAnnotation(qint64 id, const QString& color, const QString& note);
   // Re-anchors (after the offsets were found to be stale): new range, quote and context.
   bool moveAnnotation(qint64 id, qint64 start, qint64 end, const QString& quote, const QString& prefix,
