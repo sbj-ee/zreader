@@ -405,7 +405,9 @@ class TstAppWindow : public QObject {
     win.resize(1100, 800);
     win.show();
     QVERIFY(QTest::qWaitForWindowExposed(&win));
-    win.activateWindow();
+    // Keys reach shortcuts only in the active window, and no display is certain to give it that (no window manager
+    // under xvfb; a Wayland desktop in use elsewhere).
+    QApplication::setActiveWindow(&win);
     const ImportResult r = win.library()->importBook(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/outline.pdf"));
     QVERIFY2(r.ok(), qPrintable(r.error));
     win.openBookAs(r.bookId, QStringLiteral("pdf"));
