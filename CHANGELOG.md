@@ -9,7 +9,8 @@ entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RE
 ## 1.4.1 - 2026-12-24
 
 ### Fixed
-- **Opening a PDF crashed on desktops with a global menu bar** (such as a GNOME AppMenu extension), since 1.3.1.
+- **Opening a PDF crashed zreader** on macOS (1.4.0) and on Linux desktops with a global menu bar, such as a GNOME AppMenu
+  extension (1.3.1 and 1.4.0).
 
 ## 1.4.0 - 2026-12-24
 
