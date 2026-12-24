@@ -12,6 +12,9 @@ add_library(zreader_core STATIC
   PdfBook.cpp PdfBook.hpp
   TocMatch.cpp TocMatch.hpp
   SpeechText.cpp SpeechText.hpp
+  SpeechAudio.cpp SpeechAudio.hpp
+  PiperServer.cpp PiperServer.hpp
+  SpeechEngine.cpp SpeechEngine.hpp
   Library.cpp Library.hpp
   Anchor.cpp Anchor.hpp
   AnnotationExport.cpp AnnotationExport.hpp
