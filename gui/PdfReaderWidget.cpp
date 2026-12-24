@@ -785,8 +785,10 @@ void PdfReaderWidget::buildUi() {
   buildSpeechActions();
   toolbar_->addAction(speechActions_->read);
   toolbar_->addAction(speechActions_->stop);
-  speechActions_->read->setMenu(speechActions_->menu);
   if (auto* b = qobject_cast<QToolButton*>(toolbar_->widgetForAction(speechActions_->read))) {
+    // On the button, not on the action: `read` is in this menu, and a menu inside itself makes Qt recurse until it
+    // crashes when the desktop has a global menu bar.
+    b->setMenu(speechActions_->menu);
     b->setPopupMode(QToolButton::MenuButtonPopup);
   }
   add(tr("Zoom out"), QKeySequence::ZoomOut, [this] { view_->zoomBy(1.0 / kZoomStep); }, "zoom-out");
