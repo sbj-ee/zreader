@@ -451,6 +451,10 @@ class TstAppWindow : public QObject {
     QVERIFY(menu);
     QAction* pdfRead = win.pdfReader()->readAloudMenu()->menuAction();
     QAction* epubRead = win.reader()->readAloudMenu()->menuAction();
+    // A menu that contains itself crashes Qt where the desktop has a global menu bar (1.4.1).
+    for (QMenu* m : {win.pdfReader()->readAloudMenu(), win.reader()->readAloudMenu()}) {
+      QVERIFY(!m->actions().contains(m->menuAction()));
+    }
     QVERIFY(menu->actions().contains(epubRead));
     win.openBookAs(pdfId, QStringLiteral("pdf"));
     QVERIFY(menu->actions().contains(pdfRead));

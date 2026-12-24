@@ -6,6 +6,11 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
 1.0.0 were private builds.
 
+## 1.4.1 - 2026-12-24
+
+### Fixed
+- **Opening a PDF crashed on desktops with a global menu bar** (such as a GNOME AppMenu extension), since 1.3.1.
+
 ## 1.4.0 - 2026-12-24
 
 ### Added
