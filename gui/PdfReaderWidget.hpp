@@ -190,6 +190,7 @@ class PdfReaderWidget : public QWidget {
   void toggleReadAloud();  // starts at the selection or the first line in view; pauses; resumes
   void stopReading();
   QAction* readAloudAction() const;
+  QMenu* readAloudMenu() const;
   QAction* stopReadingAction() const;
   SpeechActions* speechActions() const { return speechActions_; }
 

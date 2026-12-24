@@ -68,6 +68,7 @@ void PdfReaderWidget::setSpeechEngine(SpeechEngine* engine) {
 
 QAction* PdfReaderWidget::readAloudAction() const { return speechActions_->read; }
 QAction* PdfReaderWidget::stopReadingAction() const { return speechActions_->stop; }
+QMenu* PdfReaderWidget::readAloudMenu() const { return speechActions_->menu; }
 
 void PdfReaderWidget::updateSpeechActions() {
   SpeechEngine* const engine = speech_;

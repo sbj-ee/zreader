@@ -1,3 +1,9 @@
+zreader (1.3.1) unstable; urgency=medium
+
+  * Fix Reader > Read aloud being greyed out with a PDF open.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Thu, 24 Dec 2026 10:30:00 -0600
+
 zreader (1.3.0) unstable; urgency=medium
 
   * Read ePubs and PDFs aloud with a local Piper voice (installed separately),

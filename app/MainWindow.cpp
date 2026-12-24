@@ -450,6 +450,7 @@ void MainWindow::buildMenus() {
   readerMenu->addAction(reader_->findPreviousAction());
   readerMenu->addSeparator();
   readerMenu->addMenu(reader_->readAloudMenu());
+  readerMenu_ = readerMenu;  // showPageFor puts the PDF reader's Read aloud here while a PDF is open
 
   // ---- Help ----
   // Check for Updates asks the release server named in Preferences > Updates (and nothing else); no telemetry.
@@ -632,6 +633,10 @@ void MainWindow::showPageFor(bool anyReader, bool pdf) {
   for (QAction* a : std::as_const(readerActions_)) {
     a->setEnabled(readerPage);
   }
+  // Each reader has its own Read aloud actions; the menu carries those of the one on screen.
+  readerMenu_->removeAction(reader_->readAloudMenu()->menuAction());
+  readerMenu_->removeAction(pdfReader_->readAloudMenu()->menuAction());
+  readerMenu_->addMenu(pdf ? pdfReader_->readAloudMenu() : reader_->readAloudMenu());
   gridAction_->setEnabled(!anyReader);
   listAction_->setEnabled(!anyReader);
   shelfAction_->setEnabled(!anyReader);

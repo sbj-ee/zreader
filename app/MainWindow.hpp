@@ -204,6 +204,7 @@ class MainWindow : public QMainWindow {
   QAction* importAction_ = nullptr;
   QAction* importFolderAction_ = nullptr;
   QAction* preferencesAction_ = nullptr;
+  QMenu* readerMenu_ = nullptr;
   QAction* quitAction_ = nullptr;
   QAction* rescanAction_ = nullptr;
   QAction* rebuildIndexAction_ = nullptr;

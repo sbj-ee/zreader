@@ -28,6 +28,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
+#include <QMenu>
 #include <QSettings>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -432,6 +433,34 @@ class TstAppWindow : public QObject {
     if (!qEnvironmentVariableIsEmpty("ZREADER_SHOT_DIR")) {
       prefs->grab().save(qEnvironmentVariable("ZREADER_SHOT_DIR") + QStringLiteral("/read-aloud-preferences.png"));
     }
+  }
+
+  // Reader > Read aloud works for a PDF too: the menu carries the actions of the reader on screen.
+  void readAloudMenuFollowsTheReader() {
+    const QString d = useData(QStringLiteral("speechmenu"));
+    MainWindow::Options opts;
+    opts.startScanner = false;
+    MainWindow win(opts);
+    if (!win.reader()->speechEngine()) {
+      QSKIP("built without Qt Multimedia");
+    }
+    const ImportResult r = win.library()->importBook(QStringLiteral(ZREADER_TEST_DATA_DIR "/pdf/speech.pdf"));
+    QVERIFY(r.bookId > 0);
+    const qint64 pdfId = r.bookId;
+    auto* menu = win.findChild<QMenu*>(QStringLiteral("readerMenu"));
+    QVERIFY(menu);
+    QAction* pdfRead = win.pdfReader()->readAloudMenu()->menuAction();
+    QAction* epubRead = win.reader()->readAloudMenu()->menuAction();
+    QVERIFY(menu->actions().contains(epubRead));
+    win.openBookAs(pdfId, QStringLiteral("pdf"));
+    QVERIFY(menu->actions().contains(pdfRead));
+    QVERIFY(!menu->actions().contains(epubRead));
+    QVERIFY(pdfRead->isVisible());
+    QVERIFY(win.pdfReader()->readAloudAction()->isEnabled());
+    QVERIFY(win.pdfReader()->readAloudAction()->isVisible());
+    win.showLibrary();
+    QVERIFY(menu->actions().contains(epubRead));
+    QVERIFY(!menu->actions().contains(pdfRead));
   }
 
   // ---- PDF books (0.4.0) ----
