@@ -7,6 +7,7 @@
 #include "ReaderTheme.hpp"
 
 #include <QFutureWatcher>
+#include <QPointer>
 #include <QSet>
 #include <QVariantMap>
 #include <QTimer>
@@ -36,6 +37,7 @@ namespace zreader {
 
 class EpubSchemeHandler;
 class ReaderPage;
+class SpeechActions;
 class SpeechEngine;
 
 // The reading view: a QWebEngineView showing one chapter at a time (continuous
@@ -129,19 +131,19 @@ class ReaderWidget : public QWidget {
   QString lastHighlightColor() const { return lastColor_; }
 
   // ---- read aloud (ReaderSpeech.cpp) ----
-  // Without an engine the read-aloud actions are hidden. The widget takes ownership.
+  // Without an engine the read-aloud actions are hidden. An engine without a parent becomes this widget's.
   void setSpeechEngine(SpeechEngine* engine);
-  SpeechEngine* speechEngine() const { return speech_; }
-  bool isReadingAloud() const;  // also while paused, or while the next chapter loads
+  SpeechEngine* speechEngine() const;
+  bool isReadingAloud() const { return speechActive_; }  // also while paused, or while the next chapter loads
   void toggleReadAloud();       // starts at the selection or the top of the page; pauses; resumes
   void stopReading();
-  QAction* readAloudAction() const { return readAction_; }
-  QAction* stopReadingAction() const { return stopReadingAction_; }
-  QAction* nextSentenceAction() const { return nextSentenceAction_; }
-  QAction* previousSentenceAction() const { return previousSentenceAction_; }
-  QAction* fasterAction() const { return fasterAction_; }
-  QAction* slowerAction() const { return slowerAction_; }
-  QMenu* readAloudMenu() const { return readAloudMenu_; }
+  QAction* readAloudAction() const;
+  QAction* stopReadingAction() const;
+  QAction* nextSentenceAction() const;
+  QAction* previousSentenceAction() const;
+  QAction* fasterAction() const;
+  QAction* slowerAction() const;
+  QMenu* readAloudMenu() const;
 
   // Actions for menus/toolbars (owned by this widget).
   QAction* backAction() const { return backAction_; }
@@ -304,14 +306,9 @@ class ReaderWidget : public QWidget {
   QAction* findNextAction_ = nullptr;
   QAction* findPrevAction_ = nullptr;
 
-  SpeechEngine* speech_ = nullptr;
-  QAction* readAction_ = nullptr;
-  QAction* stopReadingAction_ = nullptr;
-  QAction* nextSentenceAction_ = nullptr;
-  QAction* previousSentenceAction_ = nullptr;
-  QAction* fasterAction_ = nullptr;
-  QAction* slowerAction_ = nullptr;
-  QMenu* readAloudMenu_ = nullptr;
+  QPointer<SpeechEngine> speech_;
+  SpeechActions* speechActions_ = nullptr;
+  bool speechActive_ = false;      // this widget's sentences are being read (the engine may be shared)
   bool speechPreparing_ = false;   // waiting for the page to hand over the chapter
   bool speechAdvancing_ = false;   // waiting for the next chapter to load
   bool speechNavigating_ = false;  // the navigation under way is the voice's own

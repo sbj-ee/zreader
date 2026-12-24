@@ -127,6 +127,28 @@ PdfPageText PdfBook::anchorText(int page) const {
   return out;
 }
 
+QList<PdfLine> PdfBook::lines(int page, const PdfPageText& text) const {
+  QList<PdfLine> out;
+  const double height = pageSize(page).height();
+  if (height <= 0) {
+    return out;
+  }
+  qsizetype start = 0;
+  while (start < text.text.size()) {
+    qsizetype end = text.text.indexOf(u'\n', start);
+    end = end < 0 ? text.text.size() : end;
+    if (end > start) {
+      const int raw = text.toRawStart(start);
+      const QRectF r = doc_->getSelectionAtIndex(page, raw, text.toRawEnd(end) - raw).boundingRectangle();
+      if (!r.isEmpty()) {
+        out.append({start, end, r.top() / height, r.bottom() / height});
+      }
+    }
+    start = end + 1;
+  }
+  return out;
+}
+
 QList<PdfOutlineEntry> PdfBook::outline() const {
   QPdfBookmarkModel model;
   model.setDocument(doc_.get());

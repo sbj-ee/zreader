@@ -17,6 +17,7 @@
 
 #include "Library.hpp"
 #include "PdfBook.hpp"
+#include "SpeechEngine.hpp"
 
 class QLabel;
 class QLineEdit;
@@ -31,6 +32,8 @@ class QAction;
 class QPdfSearchModel;
 
 namespace zreader {
+
+class SpeechActions;
 
 // A highlight as the view draws it: a range of PDFium's characters on one page.
 struct PdfMark {
@@ -81,6 +84,12 @@ class PdfPageView : public QAbstractScrollArea {
   QList<QPolygonF> markPolygons(qint64 id) const;      // in page points; empty when unknown
   void goToMark(qint64 id);                            // a third of the way down the view
   void clearSelection();
+
+  // The sentence being read aloud (PDFium's indices, end exclusive; page -1 clears). Scrolls to it if it is not
+  // all in view.
+  void setSpoken(int page, int rawStart, int rawEnd);
+  int spokenPage() const { return spokenPage_; }
+  QRectF spokenRect() const;  // in content coordinates; empty when nothing is marked
 
   QRectF pageRect(int page) const;  // in content coordinates (not scrolled)
   int pageCount() const { return pageRects_.size(); }
@@ -135,6 +144,8 @@ class PdfPageView : public QAbstractScrollArea {
   int selStartIndex_ = 0;
   int selEndIndex_ = 0;
   QList<PdfMark> marks_;
+  int spokenPage_ = -1;
+  QList<QPolygonF> spokenBounds_;  // in page points
   mutable QHash<qint64, QList<QPolygonF>> markCache_;
   bool selecting_ = false;
   int anchorPage_ = 0;      // the position kept across zoom and resize
@@ -157,7 +168,10 @@ class PdfReaderWidget : public QWidget {
   QString positionText() const;  // "Page 12 of 340 · 3%"
 
   void setThemeId(const QString& themeId);
-  void goToPage(int page) { view_->goToPage(page); }
+  void goToPage(int page) {
+    stopReading();
+    view_->goToPage(page);
+  }
   PdfPageView* view() const { return view_; }
 
   void search(const QString& query);  // fills the Search tab, jumps to the first hit
@@ -168,6 +182,16 @@ class PdfReaderWidget : public QWidget {
   int tocEntryCount() const;
   QTreeWidget* tocTree() const { return toc_; }  // tests
   int searchHitCount() const;
+
+  // ---- read aloud (PdfReaderSpeech.cpp) ----
+  // Without an engine the actions are hidden. An engine without a parent becomes this widget's.
+  void setSpeechEngine(SpeechEngine* engine);
+  bool isReadingAloud() const { return speechActive_; }
+  void toggleReadAloud();  // starts at the selection or the first line in view; pauses; resumes
+  void stopReading();
+  QAction* readAloudAction() const;
+  QAction* stopReadingAction() const;
+  SpeechActions* speechActions() const { return speechActions_; }
 
   // ---- highlights and notes ----
   // Highlights the selection (colour empty = the last one used). The same passage again changes its colour (and
@@ -193,12 +217,19 @@ class PdfReaderWidget : public QWidget {
   void allAnnotationsRequested();
   void positionChanged();
   void statusMessage(const QString& text);
+  void speechSpeedChanged(double speed);
 
  protected:
   void keyPressEvent(QKeyEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
 
  private:
   void buildUi();
+  void buildSpeechActions();
+  void updateSpeechActions();
+  void readFrom(int page, qint64 from);
+  void markSpoken(int index);
+  void changeSpeed(double step);
   void fillContents();
   void syncContents();
   void goToOutlineItem(QTreeWidgetItem* it);
@@ -210,6 +241,10 @@ class PdfReaderWidget : public QWidget {
   void addMarkActions(QMenu* menu, qint64 id);
 
   Library* library_;
+  QPointer<SpeechEngine> speech_;
+  SpeechActions* speechActions_ = nullptr;
+  bool speechActive_ = false;  // this widget's sentences are being read
+  int speechPage_ = 0;
   std::unique_ptr<PdfBook> book_;
   qint64 bookId_ = 0;
   QString title_;

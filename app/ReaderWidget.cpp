@@ -152,9 +152,11 @@ ReaderWidget::ReaderWidget(Library* library, QWidget* parent)
 
 ReaderWidget::~ReaderWidget() {
   if (speech_) {
+    stopReading();
     speech_->disconnect(this);
-    delete speech_;  // stops Piper while the widget is whole
-    speech_ = nullptr;
+    if (speech_->parent() == this) {
+      delete speech_;  // stops Piper while the widget is whole
+    }
   }
   pollTimer_.stop();
   saveTimer_.stop();

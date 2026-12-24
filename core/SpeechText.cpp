@@ -227,7 +227,7 @@ QList<Sentence> splitSentences(const QString& text, TextLayout layout) {
   return out;
 }
 
-QList<Sentence> splitChapter(const QString& text, const QList<TextSpan>& equations) {
+QList<Sentence> splitReplacing(const QString& text, const QList<TextReplacement>& replacements, TextLayout layout) {
   struct Replaced {
     qsizetype start, end;  // in the text to split
     TextSpan original;
@@ -235,25 +235,30 @@ QList<Sentence> splitChapter(const QString& text, const QList<TextSpan>& equatio
   QString said;
   QList<Replaced> replaced;
   qsizetype copied = 0;
-  for (const TextSpan& span : equations) {
+  for (const auto& [span, spoken] : replacements) {
     if (span.start < copied || span.end > text.size() || span.end <= span.start) {
       continue;
     }
     said += text.mid(copied, span.start - copied);
     const qsizetype start = said.size();
-    if (!said.isEmpty() && said.back().isLetterOrNumber()) {
-      said += u' ';
-    }
-    said += u"equation";
-    if (span.end < text.size() && text.at(span.end).isLetterOrNumber()) {
-      said += u' ';
+    if (!spoken.isEmpty()) {
+      if (!said.isEmpty() && said.back().isLetterOrNumber()) {
+        said += u' ';
+      }
+      // On a page, a lower-case word after a full stop reads as more of the same sentence.
+      const QString before = said.trimmed();
+      const bool opens = layout == TextLayout::Page && !before.isEmpty() && QStringLiteral(".!?").contains(before.back());
+      said += opens ? spoken.at(0).toUpper() + spoken.mid(1) : spoken;
+      if (span.end < text.size() && text.at(span.end).isLetterOrNumber()) {
+        said += u' ';
+      }
     }
     replaced.append({start, said.size(), span});
     copied = span.end;
   }
   said += text.mid(copied);
 
-  // A position in `said` as one in `text`; inside an "equation" it is the equation's start or end.
+  // A position in `said` as one in `text`; inside a replacement it is the replaced stretch's start or end.
   const auto original = [&replaced](qsizetype at, bool isEnd) {
     qsizetype shift = 0;
     for (const Replaced& r : replaced) {
@@ -267,12 +272,20 @@ QList<Sentence> splitChapter(const QString& text, const QList<TextSpan>& equatio
     }
     return at + shift;
   };
-  QList<Sentence> out = splitSentences(said, TextLayout::Chapter);
+  QList<Sentence> out = splitSentences(said, layout);
   for (Sentence& sentence : out) {
     sentence.start = original(sentence.start, false);
     sentence.end = original(sentence.end, true);
   }
   return out;
+}
+
+QList<Sentence> splitChapter(const QString& text, const QList<TextSpan>& equations) {
+  QList<TextReplacement> replacements;
+  for (const TextSpan& span : equations) {
+    replacements.append({span, QStringLiteral("equation")});
+  }
+  return splitReplacing(text, replacements, TextLayout::Chapter);
 }
 
 }  // namespace zreader

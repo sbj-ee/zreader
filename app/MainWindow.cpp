@@ -88,7 +88,11 @@ MainWindow::MainWindow(Options options, QWidget* parent)
 #ifdef ZREADER_HAVE_AUDIO
   auto* speech = new SpeechEngine(piperConfig(*settings_), new QtAudioOutput);
   speech->setSpeed(settings_->value(QStringLiteral("speech/speed"), 1.0).toDouble());
+  speech->setParent(this);  // one Piper for both readers
   reader_->setSpeechEngine(speech);
+  pdfReader_->setSpeechEngine(speech);
+  connect(pdfReader_, &PdfReaderWidget::speechSpeedChanged, this,
+          [this](double speed) { settings_->setValue(QStringLiteral("speech/speed"), speed); });
   connect(reader_, &ReaderWidget::speechSpeedChanged, this,
           [this](double speed) { settings_->setValue(QStringLiteral("speech/speed"), speed); });
 #endif

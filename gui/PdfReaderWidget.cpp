@@ -1,4 +1,5 @@
 #include "PdfReaderWidget.hpp"
+#include "SpeechActions.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -95,6 +96,8 @@ void PdfPageView::setBook(const PdfBook* book) {
   lineCache_.clear();
   marks_.clear();
   markCache_.clear();
+  spokenPage_ = -1;
+  spokenBounds_.clear();
   currentMatchPage_ = -1;
   currentMatch_.clear();
   clearSelection();
@@ -447,6 +450,18 @@ void PdfPageView::paintEvent(QPaintEvent*) {
         p.setPen(Qt::NoPen);
       }
     }
+    if (i == spokenPage_) {
+      // The page keeps its own colours, so the tint is the light theme's in every theme.
+      QColor fill = readerThemeById(QStringLiteral("light")).accent;
+      fill.setAlphaF(0.28F);
+      p.setBrush(fill);
+      for (const QPolygonF& poly : std::as_const(spokenBounds_)) {
+        const QPolygonF drawn = scaled(poly, scale(), vr.topLeft());
+        p.drawPolygon(drawn);
+        const QRectF b = drawn.boundingRect();
+        p.fillRect(QRectF(b.left(), b.bottom(), b.width(), 2), readerThemeById(QStringLiteral("light")).accent);
+      }
+    }
     if (!searchText_.isEmpty()) {
       p.setBrush(t.searchHit);
       for (const QPolygonF& poly : matchesOn(i)) {
@@ -464,6 +479,35 @@ void PdfPageView::paintEvent(QPaintEvent*) {
       }
     }
   }
+}
+
+void PdfPageView::setSpoken(int page, int rawStart, int rawEnd) {
+  spokenPage_ = -1;
+  spokenBounds_.clear();
+  if (book_ && page >= 0 && page < pageRects_.size() && rawEnd > rawStart) {
+    spokenPage_ = page;
+    spokenBounds_ = book_->document()->getSelectionAtIndex(page, rawStart, rawEnd - rawStart).bounds();
+  }
+  const QRectF r = spokenRect();
+  if (!r.isEmpty()) {
+    const double top = verticalScrollBar()->value();
+    if (r.top() < top || r.bottom() > top + viewport()->height()) {
+      verticalScrollBar()->setValue(std::max(0, int(r.top() - viewport()->height() * 0.15)));
+    }
+    const double left = horizontalScrollBar()->value();
+    if (r.left() < left || r.right() > left + viewport()->width()) {
+      horizontalScrollBar()->setValue(int(r.left() - 8));
+    }
+  }
+  viewport()->update();
+}
+
+QRectF PdfPageView::spokenRect() const {
+  QRectF out;
+  for (const QPolygonF& poly : spokenBounds_) {
+    out = out.united(scaled(poly, scale(), pageRect(spokenPage_).topLeft()).boundingRect());
+  }
+  return out;
 }
 
 int PdfPageView::pageAt(QPointF content) const {
@@ -738,6 +782,13 @@ void PdfReaderWidget::buildUi() {
   });
   add(tr("All annotations"), QKeySequence(), [this] { emit allAnnotationsRequested(); });
   toolbar_->addSeparator();
+  buildSpeechActions();
+  toolbar_->addAction(speechActions_->read);
+  toolbar_->addAction(speechActions_->stop);
+  speechActions_->read->setMenu(speechActions_->menu);
+  if (auto* b = qobject_cast<QToolButton*>(toolbar_->widgetForAction(speechActions_->read))) {
+    b->setPopupMode(QToolButton::MenuButtonPopup);
+  }
   add(tr("Zoom out"), QKeySequence::ZoomOut, [this] { view_->zoomBy(1.0 / kZoomStep); }, "zoom-out");
   zoomLabel_ = new QLabel(QStringLiteral("100%"), toolbar_);
   zoomLabel_->setMinimumWidth(48);
@@ -825,8 +876,12 @@ void PdfReaderWidget::buildUi() {
   connect(toc_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
   connect(toc_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* it) { goToOutlineItem(it); });
   connect(bookmarks_, &QListWidget::itemClicked, this,
-          [this](QListWidgetItem* it) { view_->goToPage(it->data(Qt::UserRole).toInt(), it->data(Qt::UserRole + 1).toDouble()); });
+          [this](QListWidgetItem* it) {
+            stopReading();
+            view_->goToPage(it->data(Qt::UserRole).toInt(), it->data(Qt::UserRole + 1).toDouble());
+          });
   connect(hits_, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
+    stopReading();
     view_->showMatch(it->data(Qt::UserRole).toInt());
   });
   connect(view_, &PdfPageView::positionChanged, this, [this] {
@@ -894,6 +949,7 @@ void PdfReaderWidget::closeBook() {
   if (!book_) {
     return;
   }
+  stopReading();
   saveTimer_.stop();
   saveState();
   view_->setBook(nullptr);
@@ -966,6 +1022,7 @@ void PdfReaderWidget::fillContents() {
 // 0.4.1: an outline entry goes to its position on the page (a figure or a heading low on the page is shown, not
 // only the top of its page), a little above it so the heading or caption line is not cut.
 void PdfReaderWidget::goToOutlineItem(QTreeWidgetItem* it) {
+  stopReading();
   const QVariant idx = it ? it->data(0, kOutlineIndexRole) : QVariant();
   if (!idx.isValid() || idx.toInt() < 0 || idx.toInt() >= outline_.size()) {
     if (it) {
@@ -1071,6 +1128,7 @@ void PdfReaderWidget::search(const QString& query) {
   if (!book_ || q.isEmpty()) {
     return;
   }
+  stopReading();
   const QList<TextHit> hits = library_->searchInPdf(bookId_, q);
   for (const TextHit& h : hits) {
     QString snip = h.snippet;
@@ -1248,6 +1306,7 @@ void PdfReaderWidget::removeAnnotation(qint64 id) {
 
 void PdfReaderWidget::showAnnotation(qint64 id) {
   if (const auto a = library_->annotation(id)) {
+    stopReading();
     view_->goToPage(pdfPageFromHref(a->spineHref));
     view_->goToMark(id);  // stays at the top of the page when the passage is gone
   }

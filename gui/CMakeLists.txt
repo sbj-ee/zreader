@@ -11,6 +11,8 @@ add_library(zreader_gui STATIC
   CoverDelegate.cpp CoverDelegate.hpp
   StyleTokens.cpp StyleTokens.hpp
   PdfReaderWidget.cpp PdfReaderWidget.hpp
+  PdfReaderSpeech.cpp
+  SpeechActions.cpp SpeechActions.hpp
   NoteDialog.cpp NoteDialog.hpp
   PageTurn.cpp PageTurn.hpp
   ReturnActivates.cpp ReturnActivates.hpp

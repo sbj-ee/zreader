@@ -30,6 +30,7 @@ zreader_add_test(tst_pdf)
 zreader_add_test(tst_tocmatch)
 # Read-aloud: sentences and what the voice is given.
 zreader_add_test(tst_speechtext)
+zreader_add_test(tst_pdfspeech)
 # The speech engine and the Piper process, against a stand-in for Piper (no voice model or sound card needed).
 add_executable(fake_piper fake_piper.cpp)
 target_link_libraries(fake_piper PRIVATE Qt6::Core Qt6::Network)
@@ -93,6 +94,14 @@ if(ZREADER_HAVE_WIDGETS)
   zreader_set_warnings(tst_pdf_reader)
   add_test(NAME tst_pdf_reader COMMAND tst_pdf_reader)
   set_tests_properties(tst_pdf_reader PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  # Read aloud in the PDF reader: a stand-in for Piper and for the sound device.
+  add_executable(tst_read_aloud_pdf tst_read_aloud_pdf.cpp)
+  target_link_libraries(tst_read_aloud_pdf PRIVATE zreader_gui zreader_testutil Qt6::Test)
+  zreader_set_warnings(tst_read_aloud_pdf)
+  add_dependencies(tst_read_aloud_pdf fake_piper)
+  target_compile_definitions(tst_read_aloud_pdf PRIVATE ZREADER_FAKE_PIPER="$<TARGET_FILE:fake_piper>")
+  add_test(NAME tst_read_aloud_pdf COMMAND tst_read_aloud_pdf)
+  set_tests_properties(tst_read_aloud_pdf PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
   # Library page, models, background service, watch-folder dialog (needs the test fixtures).
   add_executable(tst_gui_library tst_gui_library.cpp)
   target_link_libraries(tst_gui_library PRIVATE zreader_gui zreader_testutil Qt6::Test)

@@ -31,6 +31,16 @@ struct TextSpan {
   qsizetype end = 0;  // exclusive
 };
 
+// A stretch of text to be said as `spoken` instead; nothing is said for an empty one.
+struct TextReplacement {
+  TextSpan span;
+  QString spoken;
+};
+
+// Splits `text` as it reads with the replacements made. Sentence positions stay those of `text`. The replacements
+// are in order and do not overlap.
+QList<Sentence> splitReplacing(const QString& text, const QList<TextReplacement>& replacements, TextLayout layout);
+
 // The sentences of chapter text in which the given stretches are equations: each is read as the word "equation"
 // instead of its symbols. Sentence positions stay those of `text`. `equations` are in order and do not overlap.
 QList<Sentence> splitChapter(const QString& text, const QList<TextSpan>& equations);

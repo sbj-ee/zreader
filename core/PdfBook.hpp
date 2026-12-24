@@ -36,6 +36,14 @@ struct PdfMetadata {
   QString subject;
 };
 
+// One line of a page's anchor text and where it sits, as fractions of the page height from the top.
+struct PdfLine {
+  qsizetype start = 0;
+  qsizetype end = 0;  // exclusive
+  double top = 0;
+  double bottom = 0;
+};
+
 // A PDF opened read-only through QtPdf (PDFium). No widgets: used by the importer (metadata, cover, text for the
 // search index) and by the reader (rendering, outline, text and selections).
 class PdfBook {
@@ -53,6 +61,8 @@ class PdfBook {
   QSizeF pageSize(int page) const;  // points (1/72 in)
   QString pageText(int page) const;
   PdfPageText anchorText(int page) const;
+  // The lines of `text`, which is anchorText(page), with their places on the page.
+  QList<PdfLine> lines(int page, const PdfPageText& text) const;
   QList<PdfOutlineEntry> outline() const;
   // The page at `scale` pixels per point, the PDF's own colours (themes never recolour a page).
   QImage render(int page, double scale) const;

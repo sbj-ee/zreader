@@ -3,6 +3,7 @@
 
 #include "ReaderWidget.hpp"
 
+#include "SpeechActions.hpp"
 #include "SpeechEngine.hpp"
 
 #include <QAction>
@@ -23,103 +24,94 @@ constexpr double kSpeedStep = 0.25;
 }
 
 void ReaderWidget::buildSpeechActions() {
-  readAloudMenu_ = new QMenu(tr("Read aloud"), this);
-  readAloudMenu_->setObjectName(QStringLiteral("readAloudMenu"));
-  const auto make = [this](const QString& text, const QKeySequence& key) {
-    auto* action = new QAction(text, this);
-    action->setShortcut(key);
-    action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    addAction(action);
-    readAloudMenu_->addAction(action);
-    return action;
+  speechActions_ = new SpeechActions(this);
+  connect(speechActions_->read, &QAction::triggered, this, &ReaderWidget::toggleReadAloud);
+  connect(speechActions_->stop, &QAction::triggered, this, &ReaderWidget::stopReading);
+  const auto skip = [this](int direction) {
+    SpeechEngine* const engine = speech_;
+    if (!speechActive_ || !engine) {
+      return;
+    }
+    direction > 0 ? engine->next() : engine->previous();
+    if (speechActive_ && engine->state() == SpeechEngine::State::Paused) {
+      markSpoken(engine->current());  // the mark follows while paused too
+    }
   };
-  readAction_ = make(tr("Read aloud"), Qt::CTRL | Qt::SHIFT | Qt::Key_S);
-  readAction_->setProperty("shortcutLabel", tr("Read aloud, pause or resume"));
-  stopReadingAction_ = make(tr("Stop reading"), Qt::CTRL | Qt::SHIFT | Qt::Key_X);
-  previousSentenceAction_ = make(tr("Previous sentence"), Qt::CTRL | Qt::SHIFT | Qt::Key_Left);
-  nextSentenceAction_ = make(tr("Next sentence"), Qt::CTRL | Qt::SHIFT | Qt::Key_Right);
-  fasterAction_ = make(tr("Read faster"), Qt::CTRL | Qt::SHIFT | Qt::Key_Up);
-  slowerAction_ = make(tr("Read slower"), Qt::CTRL | Qt::SHIFT | Qt::Key_Down);
-  connect(readAction_, &QAction::triggered, this, &ReaderWidget::toggleReadAloud);
-  connect(stopReadingAction_, &QAction::triggered, this, &ReaderWidget::stopReading);
-  connect(previousSentenceAction_, &QAction::triggered, this, [this] {
-    if (speech_) {
-      speech_->previous();
-    }
-  });
-  connect(nextSentenceAction_, &QAction::triggered, this, [this] {
-    if (speech_) {
-      speech_->next();
-    }
-  });
-  connect(fasterAction_, &QAction::triggered, this, [this] { changeSpeed(kSpeedStep); });
-  connect(slowerAction_, &QAction::triggered, this, [this] { changeSpeed(-kSpeedStep); });
-  updateSpeechActions();
+  connect(speechActions_->previous, &QAction::triggered, this, [skip] { skip(-1); });
+  connect(speechActions_->next, &QAction::triggered, this, [skip] { skip(+1); });
+  connect(speechActions_->faster, &QAction::triggered, this, [this] { changeSpeed(kSpeedStep); });
+  connect(speechActions_->slower, &QAction::triggered, this, [this] { changeSpeed(-kSpeedStep); });
 }
 
+SpeechEngine* ReaderWidget::speechEngine() const { return speech_; }
+QAction* ReaderWidget::readAloudAction() const { return speechActions_->read; }
+QAction* ReaderWidget::stopReadingAction() const { return speechActions_->stop; }
+QAction* ReaderWidget::nextSentenceAction() const { return speechActions_->next; }
+QAction* ReaderWidget::previousSentenceAction() const { return speechActions_->previous; }
+QAction* ReaderWidget::fasterAction() const { return speechActions_->faster; }
+QAction* ReaderWidget::slowerAction() const { return speechActions_->slower; }
+QMenu* ReaderWidget::readAloudMenu() const { return speechActions_->menu; }
+
+// The engine may be shared with the PDF reader: this widget answers only while it is the one reading.
 void ReaderWidget::setSpeechEngine(SpeechEngine* engine) {
   speech_ = engine;
-  speech_->setParent(this);
-  // Skipping sentences while paused also moves the mark.
-  const auto follow = [this] {
-    if (speech_->state() == SpeechEngine::State::Paused) {
-      markSpoken(speech_->current());
+  if (!engine->parent()) {
+    engine->setParent(this);
+  }
+  connect(engine, &SpeechEngine::sentenceStarted, this, [this](int index) {
+    if (speechActive_) {
+      markSpoken(index);
     }
-  };
-  connect(speech_, &SpeechEngine::sentenceStarted, this, &ReaderWidget::markSpoken);
-  connect(speech_, &SpeechEngine::stateChanged, this, &ReaderWidget::updateSpeechActions);
-  connect(nextSentenceAction_, &QAction::triggered, this, follow);
-  connect(previousSentenceAction_, &QAction::triggered, this, follow);
-  connect(speech_, &SpeechEngine::finished, this, &ReaderWidget::readNextChapter);
-  connect(speech_, &SpeechEngine::failed, this, [this](const QString& message) {
-    stopReading();
-    emit statusMessage(tr("Read aloud needs Piper. %1").arg(message));
+  });
+  connect(engine, &SpeechEngine::stateChanged, this, &ReaderWidget::updateSpeechActions);
+  connect(engine, &SpeechEngine::finished, this, [this] {
+    if (speechActive_) {
+      readNextChapter();
+    }
+  });
+  connect(engine, &SpeechEngine::failed, this, [this](const QString& message) {
+    if (speechActive_) {
+      stopReading();
+      emit statusMessage(tr("Read aloud needs Piper. %1").arg(message));
+    }
   });
   updateSpeechActions();
-}
-
-bool ReaderWidget::isReadingAloud() const {
-  return speechPreparing_ || speechAdvancing_ || (speech_ && speech_->state() != SpeechEngine::State::Stopped);
 }
 
 void ReaderWidget::updateSpeechActions() {
-  const bool reading = isReadingAloud();
-  const bool paused = speech_ && speech_->state() == SpeechEngine::State::Paused;
-  readAction_->setText(!reading ? tr("Read aloud") : paused ? tr("Resume reading") : tr("Pause reading"));
-  for (QAction* a : readAloudMenu_->actions()) {
-    a->setVisible(speech_ != nullptr);
-  }
-  for (QAction* a : {stopReadingAction_, previousSentenceAction_, nextSentenceAction_}) {
-    a->setEnabled(reading);
-  }
-  stopReadingAction_->setVisible(speech_ != nullptr && reading);  // room on the toolbar
-  readAloudMenu_->menuAction()->setVisible(speech_ != nullptr);
+  SpeechEngine* const engine = speech_;
+  speechActions_->update(engine != nullptr, speechActive_,
+                         speechActive_ && engine && engine->state() == SpeechEngine::State::Paused);
 }
 
 void ReaderWidget::toggleReadAloud() {
-  if (!speech_ || !book_) {
+  SpeechEngine* const engine = speech_;
+  if (!engine || !book_) {
     return;
   }
   if (speechPreparing_ || speechAdvancing_) {
     stopReading();
-  } else if (speech_->state() == SpeechEngine::State::Stopped) {
+  } else if (!speechActive_) {
     startReading(false);
-  } else if (speech_->state() == SpeechEngine::State::Paused) {
-    speech_->resume();
+  } else if (engine->state() == SpeechEngine::State::Paused) {
+    engine->resume();
   } else {
-    speech_->pause();
+    engine->pause();
   }
 }
 
 void ReaderWidget::stopReading() {
-  const bool was = isReadingAloud();
+  SpeechEngine* const engine = speech_;
   ++speechSerial_;
   speechPreparing_ = false;
   speechAdvancing_ = false;
-  if (!speech_ || !was) {
+  if (!speechActive_) {
     return;
   }
-  speech_->stop();
+  speechActive_ = false;
+  if (engine) {
+    engine->stop();
+  }
   if (page()) {
     page()->runJavaScript(QStringLiteral("window.__zr && window.__zr.unspeak();"), QWebEngineScript::ApplicationWorld);
   }
@@ -127,6 +119,7 @@ void ReaderWidget::stopReading() {
 }
 
 void ReaderWidget::startReading(bool fromChapterStart) {
+  speechActive_ = true;
   speechAdvancing_ = false;
   speechPreparing_ = true;
   updateSpeechActions();
@@ -161,10 +154,11 @@ void ReaderWidget::startReading(bool fromChapterStart) {
 }
 
 void ReaderWidget::markSpoken(int index) {
-  if (!book_ || !speech_ || index < 0 || index >= speech_->sentences().size()) {
+  SpeechEngine* const engine = speech_;
+  if (!book_ || !engine || index < 0 || index >= engine->sentences().size()) {
     return;
   }
-  const Sentence& sentence = speech_->sentences().at(index);
+  const Sentence& sentence = engine->sentences().at(index);
   page()->runJavaScript(
       QStringLiteral("window.__zr && window.__zr.speakMark(%1, %2);").arg(sentence.start).arg(sentence.end),
       QWebEngineScript::ApplicationWorld);
@@ -174,8 +168,6 @@ void ReaderWidget::readNextChapter() {
   const int next = nextLinear(spineIndex_, +1);
   if (next < 0) {
     stopReading();
-    page()->runJavaScript(QStringLiteral("window.__zr && window.__zr.unspeak();"), QWebEngineScript::ApplicationWorld);
-    updateSpeechActions();
     emit statusMessage(tr("Read to the end of the book."));
     return;
   }
@@ -187,12 +179,13 @@ void ReaderWidget::readNextChapter() {
 }
 
 void ReaderWidget::changeSpeed(double step) {
-  if (!speech_) {
+  SpeechEngine* const engine = speech_;
+  if (!engine) {
     return;
   }
-  speech_->setSpeed(speech_->speed() + step);
-  emit speechSpeedChanged(speech_->speed());
-  emit statusMessage(tr("Reading speed %1×").arg(speech_->speed()));
+  engine->setSpeed(engine->speed() + step);
+  emit speechSpeedChanged(engine->speed());
+  emit statusMessage(tr("Reading speed %1×").arg(engine->speed()));
 }
 
 void ReaderWidget::hideEvent(QHideEvent* event) {
