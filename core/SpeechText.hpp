@@ -1,0 +1,32 @@
+#pragma once
+
+// Book text cut into the sentences that are read aloud, one at a time.
+//
+// Each sentence keeps its place in the text it came from (UTF-16 offsets, the ones highlights use), so it can be
+// marked on the page while it is spoken. What is handed to the voice (`spoken`) may differ from that stretch of text:
+// whitespace is collapsed and abbreviations are written out, because a voice takes "Fig. 3.2" for two sentences.
+
+#include <QList>
+#include <QString>
+
+namespace zreader {
+
+enum class TextLayout {
+  Chapter,  // ePub chapter text: every newline ends a sentence (paragraphs, forced breaks)
+  Page,     // PDF page text: a newline is where a line wraps, unless the line is clearly the end of a block
+};
+
+struct Sentence {
+  qsizetype start = 0;
+  qsizetype end = 0;  // exclusive
+  QString spoken;
+  bool operator==(const Sentence&) const = default;
+};
+
+// Longer sentences are cut at a semicolon, colon, comma or space, so the voice starts without a long wait.
+constexpr qsizetype kMaxSentenceLength = 500;
+
+// In reading order. Stretches with nothing to say (no letter and no digit) are left out.
+QList<Sentence> splitSentences(const QString& text, TextLayout layout);
+
+}  // namespace zreader

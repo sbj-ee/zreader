@@ -28,6 +28,8 @@ zreader_add_test(tst_library)
 zreader_add_test(tst_pdf)
 # Contents highlight (0.4.1): the deepest matching entry, and a clicked section stays selected.
 zreader_add_test(tst_tocmatch)
+# Read-aloud: sentences and what the voice is given.
+zreader_add_test(tst_speechtext)
 zreader_add_test(tst_annotations)
 zreader_add_test(tst_watch)
 zreader_add_test(tst_epub_resources)

@@ -11,6 +11,7 @@ add_library(zreader_core STATIC
   CoverImage.cpp CoverImage.hpp
   PdfBook.cpp PdfBook.hpp
   TocMatch.cpp TocMatch.hpp
+  SpeechText.cpp SpeechText.hpp
   Library.cpp Library.hpp
   Anchor.cpp Anchor.hpp
   AnnotationExport.cpp AnnotationExport.hpp
