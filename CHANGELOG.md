@@ -6,6 +6,12 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
 1.0.0 were private builds.
 
+## 1.4.0 - 2026-12-24
+
+### Added
+- **Read aloud on macOS**, as on Linux: install [Piper](https://github.com/OHF-Voice/piper1-gpl) and a voice as
+  Preferences > Read Aloud describes.
+
 ## 1.3.1 - 2026-12-24
 
 ### Fixed

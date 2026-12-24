@@ -131,6 +131,11 @@ fi
 # plug-in links QtSerialPort, which is not bundled. None of them is needed, so they are dropped.
 find "$app/Contents/PlugIns/sqldrivers" -type f ! -name 'libqsqlite.dylib' -delete 2>/dev/null || true
 rm -rf "$app/Contents/PlugIns/position"
+# Read aloud only plays raw samples (QAudioSink). Qt's FFmpeg media plug-in and the FFmpeg libraries it brings are not needed.
+rm -f "$app/Contents/PlugIns/multimedia/libffmpegmediaplugin.dylib"
+rm -f "$app/Contents/Frameworks/"libavcodec.*.dylib "$app/Contents/Frameworks/"libavformat.*.dylib \
+      "$app/Contents/Frameworks/"libavutil.*.dylib "$app/Contents/Frameworks/"libswresample.*.dylib \
+      "$app/Contents/Frameworks/"libswscale.*.dylib
 # Qt's own installers (and aqt) ship universal (x86_64 + arm64) binaries, Homebrew's are thin. Keep only this Mac's
 # architecture: it halves the bundle and keeps every otool check below to one architecture.
 echo "== thin universal binaries to $arch"

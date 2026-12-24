@@ -73,6 +73,8 @@ SpeechForm::SpeechForm(QSettings* settings, QWidget* parent) : QWidget(parent), 
          "mkdir -p ~/.local/share/zreader-tts/voices\n"
          "~/.local/share/zreader-tts/venv/bin/python -m piper.download_voices \\\n"
          "    --download-dir ~/.local/share/zreader-tts/voices en_US-ryan-high</pre>"
+         "<p>If pip finds no suitable onnxruntime, your Python is newer than Piper supports: make the environment with "
+         "an older one, for example <tt>python3.14 -m venv</tt> …</p>"
          "<p>Each voice has its own licence (Ryan's is for non-commercial use). Leave the two fields empty to use the "
          "places above; with several voices there, the largest is used.</p>"),
       this);

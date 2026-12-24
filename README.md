@@ -34,7 +34,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design proposal and v1 scope.
   offline MathML. Themes: light, sepia, dark and a "zterminal" palette ([Reading](#reading)).
 - **Page turn animation** in paged reading: **Curl** (the default), Slide, Fade or None, at Slow / Normal / Fast, with
   drag-follow and a reduced-motion setting ([Page turn](#page-turn)).
-- **Read aloud** (Linux): ePubs and PDFs spoken by a local [Piper](https://github.com/OHF-Voice/piper1-gpl) voice, with
+- **Read aloud:** ePubs and PDFs spoken by a local [Piper](https://github.com/OHF-Voice/piper1-gpl) voice, with
   the current sentence marked ([Read aloud](#read-aloud)).
 - **Metadata editing** for one book or several, with reset to the book's own metadata ([Editing metadata](#editing-metadata)).
 - **Bookmarks, highlights (five colours) and notes**, exportable as Markdown or HTML.
@@ -356,6 +356,9 @@ mkdir -p ~/.local/share/zreader-tts/voices
     --download-dir ~/.local/share/zreader-tts/voices en_US-ryan-high
 ```
 
+If pip finds no suitable `onnxruntime`, your Python is newer than Piper supports (Homebrew's `python3` can be): make the
+environment with an older one, for example `python3.14 -m venv …`.
+
 Voices are licensed one by one ([voice list](https://huggingface.co/rhasspy/piper-voices); `en_US-ryan` is CC BY-NC-SA,
 non-commercial). To keep Piper or the voice elsewhere, set the paths in Preferences. A high-quality voice uses about
 300 MB of memory while zreader is open and has read something.
@@ -365,7 +368,7 @@ non-commercial). To keep Piper or the voice elsewhere, set the paths in Preferen
 - **PDFs:** running headers and page numbers are left out (judged by where they sit and whether they repeat). A sentence
   that crosses a page break is read in two parts. Footnotes are read where they sit on the page, and two-column pages
   and tables have not been tried. Scanned pages have no text to read.
-- Not available on macOS yet.
+- On macOS the keys use Command instead of Ctrl.
 
 ## Install layout (.deb)
 

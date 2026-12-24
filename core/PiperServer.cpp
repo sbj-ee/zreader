@@ -24,6 +24,15 @@ int freePort() {
   return probe.listen(QHostAddress::LocalHost) ? probe.serverPort() : 0;
 }
 
+#ifndef Q_OS_LINUX
+// Linux has the kernel end Piper with zreader. Elsewhere Piper watches its standard input, a pipe from zreader that
+// closes when zreader goes, however it goes.
+constexpr char kRunUntilStdinCloses[] =
+    "import os, runpy, sys, threading\n"
+    "threading.Thread(target=lambda: (sys.stdin.buffer.read(), os._exit(0)), daemon=True).start()\n"
+    "runpy.run_module('piper.http_server', run_name='__main__', alter_sys=True)\n";
+#endif
+
 }  // namespace
 
 PiperServer::PiperServer(PiperConfig config, QObject* parent)
@@ -63,11 +72,14 @@ void PiperServer::start() {
   log_.clear();
   process_ = new QProcess(this);
   process_->setProcessChannelMode(QProcess::MergedChannels);
-  process_->setStandardInputFile(QProcess::nullDevice());
   process_->setWorkingDirectory(voice.absolutePath());
-#ifdef Q_OS_LINUX
   // Piper must not stay behind if zreader crashes or is killed.
+#ifdef Q_OS_LINUX
+  process_->setStandardInputFile(QProcess::nullDevice());
   process_->setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGTERM); });
+  const QStringList run{QStringLiteral("-m"), QStringLiteral("piper.http_server")};
+#else
+  const QStringList run{QStringLiteral("-c"), QString::fromLatin1(kRunUntilStdinCloses)};
 #endif
   QProcess* const process = process_;
   connect(process, &QProcess::readyRead, this, [this, process] {
@@ -85,9 +97,10 @@ void PiperServer::start() {
     }
   });
   // -I: Python takes no modules from the voice's folder or from PYTHONPATH.
-  process_->start(config_.python, {QStringLiteral("-I"), QStringLiteral("-m"), QStringLiteral("piper.http_server"),
-                                   QStringLiteral("--host"), QStringLiteral("127.0.0.1"), QStringLiteral("--port"),
-                                   QString::number(port_), QStringLiteral("-m"), voice.absoluteFilePath()});
+  process_->start(config_.python, QStringList{QStringLiteral("-I")} + run +
+                                      QStringList{QStringLiteral("--host"), QStringLiteral("127.0.0.1"),
+                                                  QStringLiteral("--port"), QString::number(port_),
+                                                  QStringLiteral("-m"), voice.absoluteFilePath()});
   if (state_ == State::Starting) {
     sinceStart_.start();
     poll_.start();

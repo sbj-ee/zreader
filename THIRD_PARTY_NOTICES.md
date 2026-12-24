@@ -34,7 +34,7 @@ zreader neither ships nor links it, nor any voice: it starts your copy as a sepa
 
 ## Qt 6 (linked dynamically, not bundled in the repository)
 
-* zreader uses Qt Core, Gui, Widgets, Sql, Network, Concurrent, Pdf, WebChannel, WebEngine (Widgets and Core) and, on Linux, Multimedia. Qt Test is used
+* zreader uses Qt Core, Gui, Widgets, Sql, Network, Concurrent, Pdf, WebChannel, WebEngine (Widgets and Core) and Multimedia (without its FFmpeg plug-in in the macOS bundle). Qt Test is used
   only by the test programs and is not shipped.
 * Qt is licensed under the **GNU LGPL v3** (and other licenses, see Qt's own notices). zreader links to Qt
   **dynamically** (shared libraries / frameworks), never statically. The LGPL v3 text:

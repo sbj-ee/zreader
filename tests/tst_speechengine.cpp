@@ -117,7 +117,12 @@ class TstSpeechEngine : public QObject {
     QVERIFY(log.open(QIODevice::ReadOnly));
     const QJsonArray args = QJsonDocument::fromJson(log.readLine()).object().value(u"args").toArray();
     QCOMPARE(args.at(0).toString(), QStringLiteral("-I"));
+#ifdef Q_OS_LINUX
     QCOMPARE(args.at(2).toString(), QStringLiteral("piper.http_server"));
+#else
+    // Run through the few lines that end Piper when zreader goes.
+    QVERIFY(args.at(2).toString().contains(u"run_module('piper.http_server'"));
+#endif
     QCOMPARE(args.at(3).toString(), QStringLiteral("--host"));
     QCOMPARE(args.at(4).toString(), QStringLiteral("127.0.0.1"));
 
