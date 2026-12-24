@@ -3,6 +3,7 @@
 #include "AppearanceDialog.hpp"
 #include "Minisign.hpp"
 #include "Shortcuts.hpp"
+#include "SpeechForm.hpp"
 #include "Update.hpp"
 
 #include <QAction>
@@ -234,6 +235,14 @@ PreferencesDialog::PreferencesDialog(const Init& init, QWidget* parent)
   connect(updateCheck_, &QCheckBox::toggled, this, saveUpdates);
   connect(updateServer_, &QLineEdit::editingFinished, this, saveUpdates);
   connect(updateToken_, &QLineEdit::editingFinished, this, saveUpdates);
+
+  // ---- Read Aloud ----
+  if (init.readAloud && settings_) {
+    speech_ = new SpeechForm(settings_, tabs_);
+    connect(speech_, &SpeechForm::piperChanged, this, &PreferencesDialog::piperChanged);
+    connect(speech_, &SpeechForm::speedChanged, this, &PreferencesDialog::speechSpeedChanged);
+    tabs_->addTab(speech_, tr("Read Aloud"));
+  }
 
   auto* layout = new QVBoxLayout(this);
   layout->addWidget(tabs_);

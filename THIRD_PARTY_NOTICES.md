@@ -26,9 +26,15 @@ file is also shown in Help > About > Third-party notices.
 That is everything that is copied into the repository: there are no bundled font files and no other third-party
 source or scripts. The zreader icon (`assets/icons/`) is original to this project.
 
+## Not included: Piper
+
+Read aloud uses [Piper](https://github.com/OHF-Voice/piper1-gpl) (`piper-tts`, **GPL-3.0**) if you have installed it.
+zreader neither ships nor links it, nor any voice: it starts your copy as a separate program and talks to it over HTTP on
+127.0.0.1. Voices carry their own licences.
+
 ## Qt 6 (linked dynamically, not bundled in the repository)
 
-* zreader uses Qt Core, Gui, Widgets, Sql, Network, Concurrent, Pdf, WebChannel and WebEngine (Widgets and Core). Qt Test is used
+* zreader uses Qt Core, Gui, Widgets, Sql, Network, Concurrent, Pdf, WebChannel, WebEngine (Widgets and Core) and, on Linux, Multimedia. Qt Test is used
   only by the test programs and is not shipped.
 * Qt is licensed under the **GNU LGPL v3** (and other licenses, see Qt's own notices). zreader links to Qt
   **dynamically** (shared libraries / frameworks), never statically. The LGPL v3 text:

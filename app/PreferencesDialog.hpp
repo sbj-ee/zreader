@@ -18,14 +18,16 @@ namespace zreader {
 
 class AppearanceForm;
 class ShortcutRegistry;
+class SpeechForm;
 
 // Preferences: General (library location, import behaviour, watch folders), Reading (the appearance controls),
-// Shortcuts (every menu action's key) and Updates (check at startup, update server, access token). Everything applies as you change it; there is no OK/Cancel. The
+// Shortcuts (every menu action's key), Updates (check at startup, update server, access token) and, in builds that can
+// play sound, Read Aloud. Everything applies as you change it; there is no OK/Cancel. The
 // settings themselves live in the settings file (~/.config/sbj-ee/ on Linux) as before.
 class PreferencesDialog : public QDialog {
   Q_OBJECT
  public:
-  enum Tab { General = 0, Reading = 1, Shortcuts = 2, Updates = 3 };
+  enum Tab { General = 0, Reading = 1, Shortcuts = 2, Updates = 3, ReadAloud = 4 };
 
   struct Init {
     ReaderSettings reader;
@@ -35,6 +37,7 @@ class PreferencesDialog : public QDialog {
     int scanMinutes = 5;  // 0 = never scan automatically
     QSettings* settings = nullptr;  // for the shortcut overrides
     ShortcutRegistry* shortcuts = nullptr;
+    bool readAloud = false;  // show the Read Aloud page
   };
 
   explicit PreferencesDialog(const Init& init, QWidget* parent = nullptr);
@@ -54,6 +57,7 @@ class PreferencesDialog : public QDialog {
   QLabel* updateStatusLabel() const { return updateStatus_; }
   QLabel* updateKeyLabel() const { return updateKey_; }
   QLabel* libraryPathLabel() const { return libraryPath_; }
+  SpeechForm* speech() const { return speech_; }  // null without the page
   // Sets the shortcut of a row as if the user had typed it (what the key editor does); false when it conflicts.
   bool assignShortcut(const QString& actionId, const QKeySequence& sequence);
 
@@ -64,6 +68,8 @@ class PreferencesDialog : public QDialog {
   void showLibraryFolderRequested();
   void shortcutsChanged();
   void checkForUpdatesRequested();
+  void piperChanged();
+  void speechSpeedChanged(double speed);
 
  private:
   void fillShortcuts();
@@ -72,6 +78,7 @@ class PreferencesDialog : public QDialog {
 
   QTabWidget* tabs_;
   AppearanceForm* appearance_;
+  SpeechForm* speech_ = nullptr;
   QSpinBox* scanMinutes_;
   QCheckBox* copyOnImport_;
   QLabel* libraryPath_;

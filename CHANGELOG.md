@@ -6,6 +6,15 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
 1.0.0 were private builds.
 
+## 1.3.0 - 2026-12-24
+
+### Added
+- **Read aloud** in the ePub and PDF readers (Linux), with a natural voice from [Piper](https://github.com/OHF-Voice/piper1-gpl),
+  which you install yourself and zreader runs on your own computer (127.0.0.1 only). The sentence being spoken is marked
+  and the page follows it, into the next chapter or page. Pause, skip by sentence, change the speed; start at a selection.
+- **Equations are read as "equation"** (marked in ePubs; guessed in PDFs). PDF running headers and page numbers are left out.
+- **Preferences > Read Aloud:** where Piper and the voice are, the speed, and how to install them.
+
 ## 1.2.0 - 2026-12-23
 
 ### Added

@@ -61,6 +61,12 @@ SpeechEngine::~SpeechEngine() {
   server_->stop();
 }
 
+void SpeechEngine::setConfig(PiperConfig config) {
+  stop();
+  server_->setConfig(std::move(config));
+  voiceLengthScale_ = lengthScaleOf(server_->config().voice);
+}
+
 void SpeechEngine::setSentences(const QList<Sentence>& sentences) {
   stop();
   sentences_ = sentences;

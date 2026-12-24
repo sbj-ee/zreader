@@ -7,6 +7,7 @@
 #include "BuildInfo.hpp"
 #include "InfinitySpinner.hpp"
 #include "PreferencesDialog.hpp"
+#include "SpeechForm.hpp"
 #include "AnnotationsDialog.hpp"
 #include "ReaderTheme.hpp"
 #include "ReaderWidget.hpp"
@@ -87,6 +88,13 @@ MainWindow::MainWindow(Options options, QWidget* parent)
 
 #ifdef ZREADER_HAVE_AUDIO
   auto* speech = new SpeechEngine(piperConfig(*settings_), new QtAudioOutput);
+  // When Piper or the voice is missing, the page that says how to install them opens.
+  connect(speech, &SpeechEngine::failed, this, [this, speech] {
+    const PiperConfig& config = speech->server()->config();
+    if (!QFileInfo(config.python).isExecutable() || !QFileInfo(config.voice).isFile()) {
+      showPreferences(PreferencesDialog::ReadAloud);
+    }
+  });
   speech->setSpeed(settings_->value(QStringLiteral("speech/speed"), 1.0).toDouble());
   speech->setParent(this);  // one Piper for both readers
   reader_->setSpeechEngine(speech);
@@ -1158,7 +1166,20 @@ void MainWindow::showPreferences(int tab) {
     init.scanMinutes = scanMinutes();
     init.settings = settings_.get();
     init.shortcuts = &shortcuts_;
+    init.readAloud = reader_->speechEngine() != nullptr;
     preferences_ = new PreferencesDialog(init, this);
+#ifdef ZREADER_HAVE_AUDIO
+    connect(preferences_, &PreferencesDialog::piperChanged, this, [this] {
+      reader_->stopReading();
+      pdfReader_->stopReading();
+      reader_->speechEngine()->setConfig(piperConfig(*settings_));
+    });
+    connect(preferences_, &PreferencesDialog::speechSpeedChanged, this,
+            [this](double speed) { reader_->speechEngine()->setSpeed(speed); });
+    const auto show = [this](double speed) { preferences_->speech()->setSpeed(speed); };
+    connect(reader_, &ReaderWidget::speechSpeedChanged, preferences_, show);
+    connect(pdfReader_, &PdfReaderWidget::speechSpeedChanged, preferences_, show);
+#endif
     connect(preferences_, &PreferencesDialog::readerSettingsChanged, this, &MainWindow::applyReaderSettings);
     connect(preferences_, &PreferencesDialog::scanMinutesChanged, this, &MainWindow::setScanMinutes);
     connect(preferences_, &PreferencesDialog::watchFoldersRequested, this, &MainWindow::showWatchFolders);

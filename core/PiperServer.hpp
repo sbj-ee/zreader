@@ -37,6 +37,10 @@ class PiperServer : public QObject {
   State state() const { return state_; }
   QUrl url(const QString& path) const;  // while Ready
   const PiperConfig& config() const { return config_; }
+  void setConfig(PiperConfig config) {  // stops
+    stop();
+    config_ = std::move(config);
+  }
   void setStartTimeoutMs(int ms) { startTimeoutMs_ = ms; }
   qint64 processId() const;  // 0 when no process runs
 

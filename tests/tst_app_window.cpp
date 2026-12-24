@@ -11,6 +11,9 @@
 #include "LibraryWidget.hpp"
 #include "MainWindow.hpp"
 #include "PdfReaderWidget.hpp"
+#include "PreferencesDialog.hpp"
+#include "SpeechEngine.hpp"
+#include "SpeechForm.hpp"
 #include "ReaderTheme.hpp"
 #include "AnnotationsDialog.hpp"
 #include <QListWidget>
@@ -23,6 +26,9 @@
 #include <QDateTime>
 #include <QScopeGuard>
 #include <QDir>
+#include <QDoubleSpinBox>
+#include <QLineEdit>
+#include <QSettings>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -392,6 +398,40 @@ class TstAppWindow : public QObject {
     QCOMPARE(win.library()->bookCount(), 2);
     QCOMPARE(win.library()->book(win.reader()->bookId())->title, QStringLiteral("Open Alpha"));
     win.close();
+  }
+
+  // Preferences > Read Aloud keeps Piper's place, the voice and the speed, and says what is missing.
+  void readAloudPreferences() {
+    const QString d = useData(QStringLiteral("speech"));
+    MainWindow::Options opts;
+    opts.startScanner = false;
+    MainWindow win(opts);
+    if (!win.reader()->speechEngine()) {
+      QSKIP("built without Qt Multimedia");
+    }
+    win.showPreferences(PreferencesDialog::ReadAloud);
+    PreferencesDialog* prefs = win.preferencesDialog();
+    QCOMPARE(prefs->currentTab(), PreferencesDialog::ReadAloud);
+    SpeechForm* form = prefs->speech();
+    QVERIFY(!form->voiceEdit()->placeholderText().isEmpty());
+
+    form->pythonEdit()->setText(QStringLiteral("/nonexistent/python"));
+    emit form->pythonEdit()->editingFinished();
+    QVERIFY(form->statusLabel()->text().contains(u"Python was not found"));
+    QCOMPARE(win.reader()->speechEngine()->server()->config().python, QStringLiteral("/nonexistent/python"));
+
+    form->speedSpin()->setValue(1.5);
+    QCOMPARE(win.reader()->speechEngine()->speed(), 1.5);
+    emit win.reader()->speechSpeedChanged(1.25);  // changed from a reader: the page follows
+    QCOMPARE(form->speedSpin()->value(), 1.25);
+
+    QSettings saved(d + QStringLiteral("/settings.ini"), QSettings::IniFormat);
+    saved.sync();
+    QCOMPARE(saved.value(QStringLiteral("speech/python")).toString(), QStringLiteral("/nonexistent/python"));
+    QCOMPARE(saved.value(QStringLiteral("speech/speed")).toDouble(), 1.25);
+    if (!qEnvironmentVariableIsEmpty("ZREADER_SHOT_DIR")) {
+      prefs->grab().save(qEnvironmentVariable("ZREADER_SHOT_DIR") + QStringLiteral("/read-aloud-preferences.png"));
+    }
   }
 
   // ---- PDF books (0.4.0) ----

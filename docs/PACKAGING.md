@@ -29,6 +29,9 @@ What the package is:
   `libqt6webengine6-data` (WebEngine resources) and `libqt6sql6-sqlite` (the SQLite driver); the
   `QtWebEngineProcess` helper (`libqt6webenginecore6-bin`) comes through `libqt6webenginecore6`.
   `Recommends`: `qt6-wayland`, `qt6-image-formats-plugins`, a font package.
+- Read aloud (1.3.0) needs `qt6-multimedia-dev` at build time; `dpkg-shlibdeps` then adds `libqt6multimedia6`. Check that
+  it is in `Depends`: a build without the dev package silently has no read-aloud. Piper is **not** packaged or depended
+  on (it is GPL-3.0 and installed by the user; see the README). macOS builds leave read-aloud out.
 - `postinst` / `postrm` refresh the icon and desktop caches only if `gtk-update-icon-cache` /
   `update-desktop-database` exist, and never fail.
 - The in-app updater (0.2.0) adds Qt Network, so `dpkg-shlibdeps` adds `libqt6network6` to `Depends` and `macdeployqt` bundles

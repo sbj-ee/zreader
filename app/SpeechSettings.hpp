@@ -1,7 +1,7 @@
 #pragma once
 
-// Where Piper and its voice are. Until Preferences has a page for them, they come from settings.ini
-// (speech/python, speech/voice) or the environment (ZREADER_PIPER_PYTHON, ZREADER_PIPER_VOICE), and otherwise from
+// Where Piper and its voice are: from Preferences > Read Aloud (speech/python, speech/voice in settings.ini) or the
+// environment (ZREADER_PIPER_PYTHON, ZREADER_PIPER_VOICE), and otherwise from
 // the usual place, ~/.local/share/zreader-tts.
 
 #include "PiperServer.hpp"

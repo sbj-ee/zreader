@@ -60,7 +60,7 @@ void PdfReaderWidget::setSpeechEngine(SpeechEngine* engine) {
   connect(engine, &SpeechEngine::failed, this, [this](const QString& message) {
     if (speechActive_) {
       stopReading();
-      emit statusMessage(tr("Read aloud needs Piper. %1").arg(message));
+      emit statusMessage(tr("Read aloud needs Piper (see Preferences > Read Aloud). %1").arg(message));
     }
   });
   updateSpeechActions();

@@ -1,3 +1,11 @@
+zreader (1.3.0) unstable; urgency=medium
+
+  * Read ePubs and PDFs aloud with a local Piper voice (installed separately),
+    marking each sentence; equations are read as "equation".
+  * Preferences > Read Aloud.
+
+ -- Stephen B. Johnson <49662809+sbj-ee@users.noreply.github.com>  Thu, 24 Dec 2026 09:00:00 -0600
+
 zreader (1.2.0) unstable; urgency=medium
 
   * Highlights and notes in PDFs, kept in the library (the file is not changed).

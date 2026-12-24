@@ -34,6 +34,8 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design proposal and v1 scope.
   offline MathML. Themes: light, sepia, dark and a "zterminal" palette ([Reading](#reading)).
 - **Page turn animation** in paged reading: **Curl** (the default), Slide, Fade or None, at Slow / Normal / Fast, with
   drag-follow and a reduced-motion setting ([Page turn](#page-turn)).
+- **Read aloud** (Linux): ePubs and PDFs spoken by a local [Piper](https://github.com/OHF-Voice/piper1-gpl) voice, with
+  the current sentence marked ([Read aloud](#read-aloud)).
 - **Metadata editing** for one book or several, with reset to the book's own metadata ([Editing metadata](#editing-metadata)).
 - **Bookmarks, highlights (five colours) and notes**, exportable as Markdown or HTML.
 - **Menu bar and Preferences** with every shortcut re-keyable ([Menus and preferences](#menus-and-preferences)).
@@ -98,8 +100,10 @@ and WebChannel for the app) and libzip. On Ubuntu 24.04:
 
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config qt6-base-dev qt6-webengine-dev qt6-webchannel-dev \
-                 libqt6sql6-sqlite libzip-dev xvfb dpkg-dev     # xvfb for the tests, dpkg-dev only for the .deb
+                 qt6-multimedia-dev libqt6sql6-sqlite libzip-dev xvfb dpkg-dev   # xvfb for the tests, dpkg-dev only for the .deb
 ```
+
+Without `qt6-multimedia-dev` zreader builds without the read-aloud buttons.
 
 The GUI app is only built when Qt6 WebEngineWidgets is installed; without it the core library and the tests that need
 only Core, Gui and Sql still build.
@@ -332,6 +336,36 @@ Select a book (or several) and use **Library ▸ Edit Metadata…** (Ctrl+E) or 
   superscripts are ordinary text and highlight normally.
 - Stored in the library database (schema version 3: `annotations`, `annotation_fts`, and a `note` on bookmarks); notes and
   quoted text are searchable in the all-books window.
+
+## Read aloud
+
+**Read aloud** on the toolbar (Ctrl+Shift+S) reads an ePub or PDF from the selection, or from the top of the page.
+The sentence being spoken is marked, the page follows it, and reading carries on into the next chapter or page.
+Ctrl+Shift+X stops; Ctrl+Shift+Left / Right skip a sentence; Ctrl+Shift+Up / Down change the speed. In ePubs the same
+actions are under **Reader ▸ Read aloud**; in PDFs they are in the arrow beside the button.
+
+The voice comes from [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0), which zreader does **not** include: it
+runs it as a separate program, bound to 127.0.0.1, so no book text leaves the computer. Install it and a voice once
+(**Preferences ▸ Read Aloud** shows the same commands):
+
+```sh
+python3 -m venv ~/.local/share/zreader-tts/venv          # Debian/Ubuntu: needs the python3-venv package
+~/.local/share/zreader-tts/venv/bin/pip install "piper-tts[http]"
+mkdir -p ~/.local/share/zreader-tts/voices
+~/.local/share/zreader-tts/venv/bin/python -m piper.download_voices \
+    --download-dir ~/.local/share/zreader-tts/voices en_US-ryan-high
+```
+
+Voices are licensed one by one ([voice list](https://huggingface.co/rhasspy/piper-voices); `en_US-ryan` is CC BY-NC-SA,
+non-commercial). To keep Piper or the voice elsewhere, set the paths in Preferences. A high-quality voice uses about
+300 MB of memory while zreader is open and has read something.
+
+- **Equations** are read as the word "equation". An ePub marks them; in a PDF zreader guesses from symbols and layout,
+  and can miss some or take a line of symbols for one. Short math inside a sentence is read as written.
+- **PDFs:** running headers and page numbers are left out (judged by where they sit and whether they repeat). A sentence
+  that crosses a page break is read in two parts. Footnotes are read where they sit on the page, and two-column pages
+  and tables have not been tried. Scanned pages have no text to read.
+- Not available on macOS yet.
 
 ## Install layout (.deb)
 

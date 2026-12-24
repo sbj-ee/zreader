@@ -18,6 +18,7 @@ add_library(zreader_app STATIC
   ReaderWidget.cpp ReaderWidget.hpp
   ReaderSpeech.cpp
   SpeechSettings.cpp SpeechSettings.hpp
+  SpeechForm.cpp SpeechForm.hpp
   AnnotationsDialog.cpp AnnotationsDialog.hpp
   AppearanceDialog.cpp AppearanceDialog.hpp
   PreferencesDialog.cpp PreferencesDialog.hpp
@@ -33,8 +34,8 @@ target_link_libraries(zreader_app PUBLIC zreader_core zreader_gui Qt6::Widgets Q
                                          Qt6::WebChannel Qt6::Concurrent)
 target_compile_definitions(zreader_app PRIVATE ZREADER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 set_target_properties(zreader_app PROPERTIES AUTORCC ON)
-# The read-aloud buttons appear only in builds with Qt Multimedia.
-if(TARGET zreader_audio)
+# The read-aloud buttons appear only in builds with Qt Multimedia, and not yet on macOS, where it is untried.
+if(TARGET zreader_audio AND NOT APPLE)
   target_link_libraries(zreader_app PUBLIC zreader_audio)
   target_compile_definitions(zreader_app PRIVATE ZREADER_HAVE_AUDIO)
 endif()

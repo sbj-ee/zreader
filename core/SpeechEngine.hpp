@@ -35,6 +35,8 @@ class SpeechEngine : public QObject {
   SpeechEngine(PiperConfig config, AudioOutput* output, QObject* parent = nullptr);
   ~SpeechEngine() override;
 
+  // Another Piper or voice. Stops, and ends the running Piper; the next play() starts the new one.
+  void setConfig(PiperConfig config);
   void setSentences(const QList<Sentence>& sentences);  // stops
   const QList<Sentence>& sentences() const { return sentences_; }
   void play(int from = 0);
