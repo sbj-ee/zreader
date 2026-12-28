@@ -37,7 +37,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design proposal and v1 scope.
 - **Read aloud:** ePubs and PDFs spoken by a local [Piper](https://github.com/OHF-Voice/piper1-gpl) voice, with
   the current sentence marked ([Read aloud](#read-aloud)).
 - **Metadata editing** for one book or several, with reset to the book's own metadata ([Editing metadata](#editing-metadata)).
-- **Bookmarks, highlights (five colours) and notes**, exportable as Markdown or HTML.
+- **Bookmarks, highlights (five colors) and notes**, exportable as Markdown or HTML.
 - **Menu bar and Preferences** with every shortcut re-keyable ([Menus and preferences](#menus-and-preferences)).
 - **Version and commit** in the window title, `zreader --version` and Help ▸ About, which also shows the MIT license and
   the third-party notices ([Version, commit and Help > About](#version-commit-and-help--about)).
@@ -217,7 +217,7 @@ linked third-party software (MathJax, Qt, Qt WebEngine / Chromium, libzip, SQLit
   (Ctrl+= / Ctrl+- / Ctrl+0), Appearance…. **Reader**: the reading actions. **Help**: About, Keyboard Shortcuts…,
   Check for Updates… ([Updating](#updating)), About Qt.
 - Right-click a book (Open, Show File in Folder, Edit Metadata…, Add to collection, Remove…) or a tag / shelf in the sidebar.
-- **Preferences** (File ▸ Preferences…): General (library location, import behaviour, watch-folder interval),
+- **Preferences** (File ▸ Preferences…): General (library location, import behavior, watch-folder interval),
   Reading (the appearance controls), Shortcuts (every menu action can be re-keyed; conflicts are refused) and Updates
   (check at startup, and an optional mirror). Changes
   apply at once and are kept in the settings file (`~/.config/sbj-ee/` on Linux). The library location is shown but
@@ -235,8 +235,8 @@ style, next to the cover grid and the list. The choice is remembered.
   shelf, **a** at the top and going down (a–n, then aa, ab…); **click a letter to jump to that shelf**.
 - **Spines.** Tightly packed (0–1 px apart), 20–52 px wide by length (20 + pages / 18; a page is 300 words) and up
   to 256 px tall (twice the 0.2.0 height), in five height steps (78–100 % of the shelf opening, the same for a given
-  book every time), at most one leaning book on a shelf with room. Colour is one of ten leather
-  tones chosen from the book's id (never three of one colour in a row); wear is seeded from the id too: rubbed ends,
+  book every time), at most one leaning book on a shelf with room. Color is one of ten leather
+  tones chosen from the book's id (never three of one color in a row); wear is seeded from the id too: rubbed ends,
   2–4 raised bands, grain, a rubbed patch on about one book in three. Thin gold bands, a gold small-caps title running
   down the spine (and the author under it on a wide spine), a dark label panel behind it on about 40 % of books, and a
   series number at the top.
@@ -251,7 +251,7 @@ style, next to the cover grid and the list. The choice is remembered.
   ("No books yet"). At most one, never over a book, and none in zterminal.
 - The wall and spines follow the theme: light (daylit mahogany), sepia, dark; zterminal gets flat dark slabs with
   green outlines, monospace titles, and no wood, leather, gold, amber or props (green is zterminal's alone). Every
-  colour and size is in one place, `gui/StyleTokens.cpp`.
+  color and size is in one place, `gui/StyleTokens.cpp`.
 - It stays quick with thousands of books: only the visible shelves are painted, from a bounded cache of spine pixmaps
   (5,000 books: first screen about 30 ms, scrolling about 8 ms a frame). Lengths come from a word count taken at
   import; books imported earlier are measured once in the background the first time the Shelf is shown.
@@ -280,7 +280,7 @@ at Slow, Normal or Fast.
   of the book nothing animates. Position, bookmarks, highlights and sub/superscripts are exactly as without the turn.
 - **Reduced motion** (Preferences ▸ Reading, or `ZREADER_REDUCE_MOTION=1`) replaces every style with a 150 ms
   cross-fade: no curl, no slide.
-- Each theme has its own paper, curl-back and shadow colours, all in `PageTurnTokens` (`gui/StyleTokens.cpp`).
+- Each theme has its own paper, curl-back and shadow colors, all in `PageTurnTokens` (`gui/StyleTokens.cpp`).
 - Screenshots and the curl GIF: `zreader_pageturn_shots OUTDIR [--real FILE]` (a manual tool, run only on a virtual
   display; temporary library only).
 
@@ -309,22 +309,22 @@ Select a book (or several) and use **Library ▸ Edit Metadata…** (Ctrl+E) or 
 - **Bookmarks:** **Reader ▸ Add bookmark** (Ctrl+D) bookmarks the current spot; the same entry reads **Remove bookmark**
   where one is already within a few hundred characters, so Ctrl+D toggles. The **Bookmarks** tab (Ctrl+B) lists them in
   reading order with chapter, date, snippet and note. Click to jump; right-click to rename, add a note or delete.
-- **Highlights:** select text, then Ctrl+H (the colour last used), **Reader ▸ Highlight as ▸** a colour (yellow, green,
+- **Highlights:** select text, then Ctrl+H (the color last used), **Reader ▸ Highlight as ▸** a color (yellow, green,
   blue, pink, orange), or right-click ▸ **Highlight as**. **Add note to selection…** (Ctrl+Shift+N) asks for a note and a
-  colour. Right-click a highlight to edit its note, change its colour or remove it. Highlights with a note are dotted
+  color. Right-click a highlight to edit its note, change its color or remove it. Highlights with a note are dotted
   underneath and show the note as a tooltip. The **Highlights** tab (Ctrl+Shift+H) lists them per book with a filter; click
   to jump.
 - **All books:** **Library ▸ Bookmarks and Notes…** (Ctrl+Shift+B, or **All Books…** in either tab) lists the bookmarks
   and the highlights and notes of every book, filtered by text, note or book title, opens the book at that place, and
   exports one book.
-- **In a PDF:** select text, then **Highlight** (Ctrl+H; the arrow beside it picks the colour) or **Add note**
-  (Ctrl+Shift+N), or right-click the selection. Right-click a highlight to edit its note, change its colour or remove it.
+- **In a PDF:** select text, then **Highlight** (Ctrl+H; the arrow beside it picks the color) or **Add note**
+  (Ctrl+Shift+N), or right-click the selection. Right-click a highlight to edit its note, change its color or remove it.
   The **Highlights** tab (Ctrl+Shift+H) lists them with a filter and **Export…**; a PDF highlight is listed by page. They
   are kept in the library database, anchored by page and text quote; **the PDF file is not changed**, so other PDF
   programs do not see them. Only text can be highlighted: not a figure, and nothing on a scanned page without a text
   layer. In a book that has both an ePub and a PDF, each keeps its own highlights (the export has both).
 - **Export:** **Reader ▸ Export annotations…** (or **Export…** in the Highlights tab) writes Markdown (or HTML for a `.html`
-  name): title, author, then each chapter with its quotes, notes and colours in reading order, and the bookmarks.
+  name): title, author, then each chapter with its quotes, notes and colors in reading order, and the bookmarks.
 - **How a highlight is anchored:** by chapter, a text quote (up to 40 characters before and after) and the same UTF-16
   character offsets the reading position uses, never by pixels, so it survives font, size, theme, margin and paged or
   continuous changes. The page is wrapped in `<mark>` elements, which add no text, so offsets do not change. If the
