@@ -28,11 +28,12 @@ The release key was made on 2026-10-25 (0.3.1):
 - public key: `~/.minisign/zreader-release.pub`, key ID **E6FF6C6C95786F70**, built into `core/UpdateSigningKey.cpp`
 
 Neither the secret key nor its password goes in the repository, the app, chat or another machine. Keep an offline backup.
-Sign a release's checksums:
+The minisign key and its password stay on the owner's Linux machine. Sign a release's checksums there by feeding the password
+on stdin from the password file; typing the password at minisign's prompt does not work.
 
 ```sh
-minisign -S -s ~/.minisign/zreader-release.key -m SHA256SUMS < ~/.minisign/zreader-release.password
-minisign -V -p ~/.minisign/zreader-release.pub -m SHA256SUMS
+minisign -Sm SHA256SUMS -s ~/.minisign/zreader-release.key < ~/.minisign/zreader-release.password
+minisign -Vm SHA256SUMS -p ~/.minisign/zreader-release.pub
 ```
 
 Builds before 1.0.0 look for updates on another server: install 1.0.0 by hand once.
@@ -77,7 +78,8 @@ Do not publish DMGs made with either option.
 
 ## Each release
 
-1. Build the packages: `scripts/package-deb.sh` on Linux, and on the Mac the following (libzip details in
+1. Build both packages from the same release commit. On Linux, run `scripts/package-deb.sh`, which writes
+   `build-pkg/zreader_<version>_amd64.deb`. On the Mac, run the following (libzip details in
    [PACKAGING.md](PACKAGING.md)):
 
    ```sh
@@ -105,22 +107,34 @@ Do not publish DMGs made with either option.
    hdiutil detach /tmp/zreader-verify
    ```
 
-   Copy the Linux package and
-   the **final stapled DMG** next to each other on the machine that holds your minisign key. Do not change the DMG after
+   Copy the Linux package to
+   the Mac, next to the **final stapled DMG**. Do not change the DMG after
    computing its checksum.
 
-2. Make the checksum file over the Linux package and the final stapled DMG, and **sign it with minisign** by hand on your own machine (it asks for the key password):
+2. On the Mac, make the checksum file over the Linux package and the **final stapled DMG** (the Linux package first, then
+   the DMG):
 
    ```sh
-   sha256sum zreader_<version>_amd64.deb > SHA256SUMS            # (macOS has no sha256sum: shasum -a 256 FILE > SHA256SUMS)
-   shasum -a 256 zreader-<version>-macos-arm64.dmg >> SHA256SUMS  # on macOS use shasum for both lines
-   minisign -Sm SHA256SUMS -s ~/.minisign/zreader-release.key    # writes SHA256SUMS.minisig
-   minisign -Vm SHA256SUMS -p zreader-release.pub                # check it: "Signature and comment signature verified"
+   shasum -a 256 zreader_<version>_amd64.deb > SHA256SUMS            # (on Linux: sha256sum zreader_<version>_amd64.deb > SHA256SUMS)
+   shasum -a 256 zreader-<version>-macos-arm64.dmg >> SHA256SUMS     # (on Linux: sha256sum zreader-<version>-macos-arm64.dmg >> SHA256SUMS)
+   shasum -a 256 -c SHA256SUMS                                      # (on Linux: sha256sum -c SHA256SUMS)
+   ```
+
+   Copy `SHA256SUMS` to the Linux machine that holds the minisign key (for example into `~/zreader-release-<version>/`),
+   and **sign it there with minisign**. Feed the key password on stdin from the password file; typing it at the prompt
+   does not work:
+
+   ```sh
+   cd ~/zreader-release-<version>
+   minisign -Sm SHA256SUMS -s ~/.minisign/zreader-release.key < ~/.minisign/zreader-release.password    # writes SHA256SUMS.minisig
+   minisign -Vm SHA256SUMS -p ~/.minisign/zreader-release.pub                                             # check it: "Signature and comment signature verified"
    ```
 
    `SHA256SUMS` must not be edited after signing (even a trailing newline breaks the signature). The app accepts minisign's
    default prehashed (`ED`) and legacy (`Ed`) signatures.
-3. Tag `v<version>`, push the tag, and publish the release with the changelog entry as the body:
+3. Gather both packages and the signed pair of files (`SHA256SUMS` and `SHA256SUMS.minisign`) in one directory. Before publishing,
+   run `sha256sum -c SHA256SUMS` and verify the minisign signature again. Tag `v<version>` at the commit the packages
+   were built from, push the tag, and publish the release with the changelog entry as the body:
 
    ```sh
    gh release create v<version> --verify-tag --title "zreader <version>" --notes-file NOTES.md \
