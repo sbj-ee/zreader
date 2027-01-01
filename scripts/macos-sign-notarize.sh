@@ -84,6 +84,10 @@ deepest_first() {
 }
 
 sign_app() {
+  if [ ! -f "$webengine_entitlements" ]; then
+    fail "missing QtWebEngineProcess entitlements: $webengine_entitlements"
+  fi
+
   signing_app="$1"
   [ -n "$signing_identity" ] || fail "signing identity has not been selected"
   [ -d "$signing_app" ] || fail "app bundle not found: $signing_app"
@@ -183,7 +187,7 @@ sign_helper_apps() {
   done < "$work/apphelpers"
 }
 
-webengine_entitlements=""
+webengine_entitlements="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/packaging/macos/QtWebEngineProcess.entitlements"
 
 notarize() {
   local target="$1" label="$2" rc=0 id status

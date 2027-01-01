@@ -10,7 +10,7 @@ entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RE
 
 ### Changed
 - **macOS releases are signed with Apple Developer ID and notarized.** The arm64 app and its DMG are signed with the
-  hardened runtime, notarized and stapled by default. Ad-hoc signing for local test builds now requires `--adhoc`.
+  hardened runtime, notarized and stapled by default. Only QtWebEngineProcess.app is signed with com.apple.security.cs.allow-jit, which Qt WebEngine needs under the hardened runtime. Ad-hoc signing for local test builds now requires `--adhoc`.
 
 ## 1.4.2 - 2026-12-31
 
