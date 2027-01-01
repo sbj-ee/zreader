@@ -269,3 +269,8 @@ if(ZREADER_BASH)
   add_test(NAME macos_bundle_check
     COMMAND ${ZREADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/macos_bundle_check.sh ${PROJECT_SOURCE_DIR}/scripts)
 endif()
+
+if(ZREADER_BASH)
+  add_test(NAME macos_signing_preflight
+    COMMAND ${ZREADER_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/macos_signing_preflight.sh ${PROJECT_SOURCE_DIR}/scripts)
+endif()

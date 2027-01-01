@@ -12,29 +12,44 @@
 # in it) -> macdeployqt (Qt frameworks, QtWebEngineCore with its QtWebEngineProcess helper, plugins, libzip) ->
 # checks (helper present, SQLite SQL driver present, MathJax present, no references to /opt/homebrew, /usr/local or
 # the Qt prefix, the WebEngine helper can resolve every library, QtCore and QtWebEngineCore are the same Qt version)
-# -> ad-hoc codesign -> dmg (UDZO) with the app and an /Applications symlink -> sha256.
-# The app is signed ad hoc, NOT with a Developer ID and NOT notarized: see docs/PACKAGING.md for what Gatekeeper
-# shows on first launch.
+# -> Developer ID signing -> app notarization and stapling -> dmg (UDZO) with the app and an /Applications symlink
+# -> DMG signing, notarization and stapling -> verification -> sha256.
+# Default: Developer ID signed and notarized. ZREADER_SIGN_IDENTITY selects the identity; ZREADER_NOTARY_PROFILE
+# selects the notarytool keychain profile (default: zreader-notary). See docs/RELEASING.md.
+# --adhoc: local ad-hoc test build. --no-sign: skip signing for a local test build. Neither is for release.
 set -euo pipefail
 
 qt_prefix="${QT_PREFIX:-}"
 we_prefix="${WEBENGINE_PREFIX:-}"
 build_dir=""
 out_dir=""
-sign=1
+mode=developer
+set_mode() {
+  [ "$mode" = developer ] || [ "$mode" = "$1" ] || { echo "--adhoc and --no-sign cannot be combined" >&2; exit 2; }
+  mode="$1"
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --qt-prefix) qt_prefix="$2"; shift 2 ;;
     --webengine-prefix) we_prefix="$2"; shift 2 ;;
     --build-dir) build_dir="$2"; shift 2 ;;
     --out) out_dir="$2"; shift 2 ;;
-    --no-sign) sign=0; shift ;;
+    --adhoc) set_mode adhoc; shift ;;
+    --no-sign) set_mode none; shift ;;
     -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
 [ "$(uname -s)" = "Darwin" ] || { echo "package-macos.sh only runs on macOS" >&2; exit 1; }
+here=$(cd "$(dirname "$0")/.." && pwd)
+if [ "$mode" = developer ]; then
+  [ "$(uname -m)" = arm64 ] || { echo "error: zreader macOS releases are Apple Silicon (arm64) only" >&2; exit 1; }
+  # shellcheck source=macos-sign-notarize.sh
+  . "$here/scripts/macos-sign-notarize.sh"
+  preflight
+  setup_work
+fi
 [ -n "$qt_prefix" ] || { echo "give --qt-prefix DIR (or set QT_PREFIX)" >&2; exit 2; }
 [ -x "$qt_prefix/bin/macdeployqt" ] || { echo "no macdeployqt in $qt_prefix/bin (is that a Qt 6 prefix?)" >&2; exit 1; }
 # Qt WebEngine: in the Qt prefix (Qt online installer), or a separate prefix. Homebrew ships it as its own
@@ -71,7 +86,6 @@ fi
 prefix_path="$qt_prefix"
 [ "$we_prefix" = "$qt_prefix" ] || prefix_path="$qt_prefix;$we_prefix"
 
-here=$(cd "$(dirname "$0")/.." && pwd)
 build_dir="${build_dir:-$here/build-macos}"
 out_dir="${out_dir:-$here/dist}"
 version=$(sed -n 's/^project(zreader VERSION \([0-9.]*\).*/\1/p' "$here/CMakeLists.txt")
@@ -179,22 +193,48 @@ else
   echo "== every binary supports macOS $min"
 fi
 
-if [ "$sign" = 1 ]; then
-  echo "== ad-hoc codesign"
-  xattr -cr "$app"
-  codesign --force --deep --sign - --timestamp=none "$app"
-  codesign --verify --deep --strict --verbose=2 "$app"
-fi
+case "$mode" in
+  developer)
+    echo "== Developer ID codesign"
+    sign_app "$app"
+    notarize_app "$app"
+    ;;
+  adhoc)
+    echo "== ad-hoc codesign (local test build, not for release)"
+    xattr -cr "$app"
+    if [ -f "$app/Contents/CodeResources" ]; then rm -f "$app/Contents/CodeResources"; fi
+    codesign --force --deep --sign - --timestamp=none "$app"
+    codesign --verify --deep --strict --verbose=2 "$app"
+    ;;
+  none)
+    echo "== skipping signing and notarization (local test build, not for release)"
+    ;;
+esac
 
 echo "== dmg"
 mkdir -p "$out_dir"
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-cp -R "$app" "$stage/"
+if [ "$mode" != developer ]; then
+  stage=$(mktemp -d)
+  trap 'rm -rf "$stage"' EXIT
+else
+  stage="$work/stage"
+  mkdir -p "$stage"
+fi
+ditto "$app" "$stage/zreader.app"
 ln -s /Applications "$stage/Applications"
 rm -f "$dmg"
+if [ "$mode" = developer ]; then
+  pending_dir=$(mktemp -d "$out_dir/.zreader-package.XXXXXX")
+  final_dmg="$dmg"
+  dmg="$pending_dir/$(basename "$final_dmg")"
+fi
 hdiutil create -volname "zreader $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
 hdiutil verify "$dmg"
+if [ "$mode" = developer ]; then
+  notarize_dmg "$dmg"
+  mv "$dmg" "$final_dmg"
+  dmg="$final_dmg"
+fi
 echo "built: $dmg"
 shasum -a 256 "$dmg"
 ls -l "$dmg"
