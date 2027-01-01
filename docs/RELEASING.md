@@ -43,7 +43,7 @@ built with.
 
 ## macOS Developer ID signing and notarization (once)
 
-Starting with 1.4.2, `scripts/package-macos.sh` signs the Apple Silicon (arm64) app and DMG with an Apple
+By default, `scripts/package-macos.sh` signs the Apple Silicon (arm64) app and DMG with an Apple
 **Developer ID Application** certificate and notarizes both with Apple. This is separate from the minisign release key.
 No GitHub secrets or GitHub Actions are involved.
 

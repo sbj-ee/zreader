@@ -61,7 +61,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 ### Linux (.deb)
 
 ```sh
-sudo apt install ./zreader_1.4.2_amd64.deb            # a downloaded package
+sudo apt install ./zreader_1.4.3_amd64.deb            # a downloaded package
 
 scripts/package-deb.sh --inspect                      # writes build-pkg/zreader_<version>_<arch>.deb
 sudo apt install ./build-pkg/zreader_<version>_<arch>.deb    # needs root; apt pulls in the Qt / WebEngine packages
@@ -85,10 +85,10 @@ WebEngine or Homebrew's `qt` plus `qtwebengine` formulae; Qt WebEngine must be t
 `check-macos-bundle.sh` checks that the WebEngine helper can find the bundled frameworks and that QtCore and
 QtWebEngineCore match.
 
-- Starting with 1.4.2, the release `.dmg` and the app inside it are **signed with Apple Developer ID and notarized** by
+- Starting with 1.4.3, the release `.dmg` and the app inside it are **signed with Apple Developer ID and notarized** by
   Apple. Open the image, drag zreader to Applications, eject the image, and open zreader.
 - For a local test build, add `--adhoc` to the packaging command to create an ad-hoc signed `.dmg` without notarization.
-  Do not publish that build. Older releases (1.4.1 and earlier) were also ad-hoc signed: if Gatekeeper blocks one of those,
+  Do not publish that build. Older releases (1.4.2 and earlier) were also ad-hoc signed: if Gatekeeper blocks one of those,
   try to open the app once, then use System Settings ▸ Privacy & Security ▸ **Open Anyway**.
 - Maintainer signing and release instructions are in [docs/RELEASING.md](docs/RELEASING.md).
 - **Supported macOS versions:** Homebrew's libzip is built for the macOS it is installed on, so a `.dmg` that bundles it may not

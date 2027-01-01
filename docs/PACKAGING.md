@@ -45,7 +45,7 @@ What the package is:
 Install and remove (needs root, run it yourself):
 
 ```sh
-sudo apt install ./zreader_1.4.2_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
+sudo apt install ./zreader_1.4.3_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
 zreader                                          # or from the application menu
 sudo apt remove zreader                          # (purge removes nothing more: no config files)
 ```
@@ -120,11 +120,11 @@ bundle without launching it):
 
 ### First launch and Gatekeeper
 
-Starting with 1.4.2, the default `.dmg` and the app inside it are **Developer ID signed and notarized**, and both have
+Starting with 1.4.3, the default `.dmg` and the app inside it are **Developer ID signed and notarized**, and both have
 stapled notarization tickets. Open the image, drag zreader to Applications, and open it. See [RELEASING.md](RELEASING.md)
 for the one-time setup and verification commands.
 
-Local test builds made with `--adhoc`, and releases through 1.4.1, are **not notarized** and only **ad-hoc signed**
+Local test builds made with `--adhoc`, and releases through 1.4.2, are **not notarized** and only **ad-hoc signed**
 (`codesign -s -`). Apple Silicon requires at least an ad-hoc signature, which is what makes the app run at all.
 For those local builds or older releases:
 
