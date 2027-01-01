@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Only QtWebEngineProcess.app gets this. Under the hardened runtime, V8 cannot reserve its
+       CodeRange without JIT (V8 process OOM, Failed to reserve virtual memory for CodeRange).
+       allow-jit alone was enough in an offscreen QWebEnginePage probe signed with Developer ID. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>

@@ -45,7 +45,7 @@ What the package is:
 Install and remove (needs root, run it yourself):
 
 ```sh
-sudo apt install ./zreader_1.1.0_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
+sudo apt install ./zreader_1.4.3_amd64.deb      # apt resolves the Qt/WebEngine dependencies from the archive
 zreader                                          # or from the application menu
 sudo apt remove zreader                          # (purge removes nothing more: no config files)
 ```
@@ -60,7 +60,7 @@ build, build the bundle (CMake fills in `Info.plist` from `app/Info.plist.in`: n
 `com.sbj-ee.zreader`, version, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, the `.epub` document type, and
 puts `zreader.icns`, `THIRD_PARTY_NOTICES.md` and `mathjax/` in `Contents/Resources`), run `macdeployqt` (Qt frameworks, QtWebEngineCore with its
 `QtWebEngineProcess.app` helper, plugins incl. the SQLite driver, libzip), check the bundle (helper present, SQLite
-driver present, nothing links outside the bundle), ad-hoc sign it, and make `zreader-<version>-macos-arm64.dmg`
+driver present, nothing links outside the bundle), sign and notarize it with Developer ID and Apple, and make `zreader-<version>-macos-arm64.dmg`
 (UDZO, with the app and an `/Applications` symlink), printing the sha256.
 
 Requirements: Xcode (or command line tools), cmake, ninja, libzip, and **a Qt 6 that includes Qt WebEngine at the same
@@ -118,10 +118,15 @@ bundle without launching it):
    `HOMEBREW_NO_AUTO_UPDATE=1`, or any later `brew upgrade`, produces the mix.
    `check-macos-bundle.sh` fails the build when `QtCore` and `QtWebEngineCore` differ in major.minor.
 
-### First launch of the unsigned app (Gatekeeper)
+### First launch and Gatekeeper
 
-The `.dmg` is **not notarized** and the app is only **ad-hoc signed** (`codesign -s -`), because there is no Apple
-Developer ID. Apple Silicon requires at least an ad-hoc signature, which is what makes it run at all.
+Starting with 1.4.3, the default `.dmg` and the app inside it are **Developer ID signed and notarized**, and both have
+stapled notarization tickets. Open the image, drag zreader to Applications, and open it. See [RELEASING.md](RELEASING.md)
+for the one-time setup and verification commands.
+
+Local test builds made with `--adhoc`, and releases through 1.4.2, are **not notarized** and only **ad-hoc signed**
+(`codesign -s -`). Apple Silicon requires at least an ad-hoc signature, which is what makes the app run at all.
+For those local builds or older releases:
 
 - A copy that was **downloaded** (browser, AirDrop, Messages, mail) carries the quarantine attribute, and Gatekeeper
   blocks the first launch: "zreader can't be opened because Apple cannot check it for malicious software" (or "zreader is
@@ -134,6 +139,6 @@ Developer ID. Apple Silicon requires at least an ad-hoc signature, which is what
   does not set it, or built locally) normally launches without the prompt. The ad-hoc signature is still checked,
   and altering the bundle after signing makes it fail to start.
 
-Install: open the `.dmg`, drag `zreader.app` onto the `Applications` shortcut, eject the image, then open it as above.
+Install: open the `.dmg`, drag `zreader.app` onto the `Applications` shortcut, eject the image, then open it.
 Double-clicking an `.epub` in Finder (or Open With) imports it and opens it in zreader (several books opened at once are
 one import); File > Import, drag and drop and `zreader.app/Contents/MacOS/zreader file.epub` work too.

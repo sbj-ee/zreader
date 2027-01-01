@@ -94,5 +94,23 @@ rpath "$work/c/zreader.app/Contents/MacOS/zreader" /opt/homebrew/lib
 out=$("$scripts/check-macos-bundle.sh" "$work/c/zreader.app" 2>&1); rc=$?
 [ "$rc" = 1 ] && ok "an @rpath reference that only /opt/homebrew/lib satisfies is rejected" || bad "homebrew-only rpath accepted ($rc)"
 
+
+# 5. Qt WebEngine 6.140 (Chromium numbering, Qt 6.12) built against the bundled QtCore 6.12 is accepted
+build "$work/n" 6.12.1
+"$scripts/macos-link-helper-frameworks.sh" "$work/n/zreader.app" >/dev/null 2>&1
+we="$work/n/zreader.app/Contents/Frameworks/QtWebEngineCore.framework/Versions/A/QtWebEngineCore"
+sed -i.bak '1s/current version 6.11.2)/current version 6.140.1)/' "$we.otool-cap-L"
+sed -i.bak 's#\(QtCore.framework/Versions/A/QtCore (compatibility version 6.0.0, current version \)6.11.2#\16.12.1#' "$we.otool-cap-L"
+out=$("$scripts/check-macos-bundle.sh" "$work/n/zreader.app" 2>&1); rc=$?
+{ [ "$rc" = 0 ] && echo "$out" | grep -q 'QtWebEngineCore 6.140'; } && ok "QtWebEngineCore 6.140 built against QtCore 6.12 is accepted" || bad "Chromium-numbered WebEngine rejected ($rc): $out"
+
+# 6. Qt WebEngine 6.140 built against another Qt minor is rejected
+build "$work/m" 6.12.1
+"$scripts/macos-link-helper-frameworks.sh" "$work/m/zreader.app" >/dev/null 2>&1
+we="$work/m/zreader.app/Contents/Frameworks/QtWebEngineCore.framework/Versions/A/QtWebEngineCore"
+sed -i.bak 's/current version 6.11.2)/current version 6.140.1)/' "$we.otool-cap-L"
+out=$("$scripts/check-macos-bundle.sh" "$work/m/zreader.app" 2>&1); rc=$?
+{ [ "$rc" = 1 ] && echo "$out" | grep -q 'MISMATCH'; } && ok "QtWebEngineCore 6.140 built against QtCore 6.11 is rejected" || bad "Chromium-numbered mismatch not caught ($rc): $out"
+
 echo "$fails failure(s)"
 [ "$fails" = 0 ]

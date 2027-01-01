@@ -61,7 +61,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 ### Linux (.deb)
 
 ```sh
-sudo apt install ./zreader_1.1.0_amd64.deb            # a downloaded package
+sudo apt install ./zreader_1.4.3_amd64.deb            # a downloaded package
 
 scripts/package-deb.sh --inspect                      # writes build-pkg/zreader_<version>_<arch>.deb
 sudo apt install ./build-pkg/zreader_<version>_<arch>.deb    # needs root; apt pulls in the Qt / WebEngine packages
@@ -76,7 +76,7 @@ how it is built: [Install layout](#install-layout-deb) and [docs/PACKAGING.md](d
 A release may carry only the Linux package; if there is no `.dmg` on the Releases page, build one on a Mac:
 
 ```sh
-scripts/package-macos.sh --qt-prefix <Qt 6 prefix that includes Qt WebEngine>     # -> dist/zreader-<version>-macos-arm64.dmg
+scripts/package-macos.sh --adhoc --qt-prefix <Qt 6 prefix that includes Qt WebEngine>     # local test build -> dist/zreader-<version>-macos-arm64.dmg
 scripts/check-macos-bundle.sh <path to zreader.app>                                # static checks, never launches the app
 ```
 
@@ -85,10 +85,12 @@ WebEngine or Homebrew's `qt` plus `qtwebengine` formulae; Qt WebEngine must be t
 `check-macos-bundle.sh` checks that the WebEngine helper can find the bundled frameworks and that QtCore and
 QtWebEngineCore match.
 
-- The `.dmg` is **ad-hoc signed and not notarized** (there is no Apple Developer ID). Open the image, drag zreader to
-  Applications, then open it once and use System Settings ▸ Privacy & Security ▸ **Open Anyway**, or run
-  `xattr -dr com.apple.quarantine /Applications/zreader.app`. On macOS 15 and later right-click ▸ Open no longer bypasses
-  Gatekeeper.
+- Starting with 1.4.3, the release `.dmg` and the app inside it are **signed with Apple Developer ID and notarized** by
+  Apple. Open the image, drag zreader to Applications, eject the image, and open zreader.
+- For a local test build, add `--adhoc` to the packaging command to create an ad-hoc signed `.dmg` without notarization.
+  Do not publish that build. Older releases (1.4.2 and earlier) were also ad-hoc signed: if Gatekeeper blocks one of those,
+  try to open the app once, then use System Settings ▸ Privacy & Security ▸ **Open Anyway**.
+- Maintainer signing and release instructions are in [docs/RELEASING.md](docs/RELEASING.md).
 - **Supported macOS versions:** Homebrew's libzip is built for the macOS it is installed on, so a `.dmg` that bundles it may not
   start on an older Mac. Released images use a libzip built for macOS 14 with `scripts/macos-libzip.sh`
   ([docs/PACKAGING.md](docs/PACKAGING.md)).

@@ -10,7 +10,8 @@
 # What it does: simulates dyld for the zreader executable (plus every plug-in it can dlopen) and for the helper: every
 # @executable_path, @loader_path and @rpath reference of the transitive closure must resolve to a file. Absolute rpaths
 # (e.g. /opt/homebrew/lib) are ignored on purpose, so a bundle that only works on the machine that built it fails too.
-# It also requires QtWebEngineCore and QtCore to have the same Qt minor version: WebEngine uses Qt private APIs.
+# It also requires QtWebEngineCore to be built against the same Qt minor version as QtCore: WebEngine uses Qt private APIs.
+# From Qt 6.12, Qt WebEngine versions follow Chromium (6.140.x), so that comparison uses the QtCore it links.
 # Exit status 0 = ok, 1 = problems (listed), 2 = usage.
 set -uo pipefail
 
@@ -124,11 +125,25 @@ fi
 
 echo "== Qt version consistency"
 ver() { otool -L "$1" 2>/dev/null | sed -n 2p | sed -n 's/.*current version \([0-9]*\.[0-9]*\).*/\1/p'; }
+# Qt WebEngine 6.12 and later number themselves after Chromium (6.140.x), so their own
+# current version is not the Qt minor version. The QtCore they link records the Qt they were built against.
+linked_qtcore() {
+  otool -L "$1" 2>/dev/null | awk '/QtCore\.framework/ { for (i = 1; i <= NF; i++) if ($i == "version" && $(i-1) == "current") { gsub(/\)/, "", $(i+1)); print $(i+1); exit } }'     | sed -n 's/^\([0-9]*\.[0-9]*\).*/\1/p'
+}
 fwdir="$app/Contents/Frameworks"
 vcore=$(ver "$fwdir/QtCore.framework/Versions/A/QtCore")
 vweb=$(ver "$fwdir/QtWebEngineCore.framework/Versions/A/QtWebEngineCore")
-echo "  QtCore $vcore, QtWebEngineCore $vweb"
-if [ -z "$vcore" ] || [ -z "$vweb" ] || [ "$vcore" != "$vweb" ]; then
+vweb_qt=$(linked_qtcore "$fwdir/QtWebEngineCore.framework/Versions/A/QtWebEngineCore")
+echo "  QtCore $vcore, QtWebEngineCore $vweb (built against QtCore $vweb_qt)"
+web_minor=${vweb#*.}; web_minor=${web_minor%%.*}
+if [ -n "$vweb" ] && [ "$web_minor" -ge 100 ] 2>/dev/null; then
+  versions_match=0
+  [ -n "$vcore" ] && [ -n "$vweb_qt" ] && [ "$vcore" = "$vweb_qt" ] && versions_match=1
+else
+  versions_match=0
+  [ -n "$vcore" ] && [ -n "$vweb" ] && [ "$vcore" = "$vweb" ] && versions_match=1
+fi
+if [ "$versions_match" != 1 ]; then
   echo "  MISMATCH: QtWebEngineCore must be built for the same Qt minor version as QtCore (private APIs)."
   echo "  Homebrew: do not let 'brew install qtwebengine' upgrade qtbase and friends (HOMEBREW_NO_AUTO_UPDATE=1, or"
   echo "  pin the qt formulae), or the bundle mixes Qt 6.x base libraries with a WebEngine of another minor version."
