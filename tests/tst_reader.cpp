@@ -1160,6 +1160,112 @@ class TstReader : public QObject {
     QCOMPARE(eval(QStringLiteral("getComputedStyle(document.body).columnCount")).toString(), QStringLiteral("auto"));
   }
 
+  void pagedColumnAlignmentAndScrollOffsetHoldOnEveryPage() {
+    openAndWait(longId_);
+    gotoAndWait(1);
+    const QSize origSize = reader_->size();
+
+    auto checkAlignment = [&](const char* label, int cols, int margin, int fontSize, QSize winSize) {
+      reader_->resize(winSize);
+      ReaderSettings st = reader_->settings();
+      st.paged = true;
+      st.columns = cols;
+      st.margin = margin;
+      st.fontSize = fontSize;
+      st.turnStyle = QStringLiteral("none");
+      reader_->setSettings(st);
+      QTest::qWait(600);
+
+      const QJsonObject init = pageState();
+      const int pages = init.value(QStringLiteral("pages")).toInt();
+      QVERIFY2(pages >= 2, qPrintable(QStringLiteral("%1: expected >= 2 pages, got %2").arg(label).arg(pages)));
+
+      const int padPct = cols == 2 ? std::min(6, std::max(3, margin)) : std::max(3, margin);
+
+      // Check first, second, and last page (plus wait past snapTimer on the last page).
+      const QList<int> toCheck = pages > 2 ? QList<int>{0, 1, pages - 1} : QList<int>{0, pages - 1};
+      for (int p : toCheck) {
+        eval(QStringLiteral("JSON.stringify(window.__zr.gotoPage(%1))").arg(p));
+        QTest::qWait(p == pages - 1 ? 350 : 200);
+
+        const QJsonObject m = evalJson(QStringLiteral(R"JS((function(){
+          var se = document.scrollingElement || document.documentElement;
+          var W = window.innerWidth;
+          var ps = [];
+          Array.from(document.querySelectorAll('p')).forEach(function(el){
+            Array.from(el.getClientRects()).forEach(function(r){
+              if (r.width > 1 && r.right > 1 && r.left < W - 1) {
+                ps.push({l: r.left, r: r.right, w: r.width});
+              }
+            });
+          });
+          return {
+            st: window.__zr.state(),
+            W: W,
+            sw: se.scrollWidth,
+            sx: window.scrollX,
+            pCount: ps.length,
+            minL: ps.length ? Math.min.apply(null, ps.map(function(x){ return x.l; })) : -1,
+            maxR: ps.length ? Math.max.apply(null, ps.map(function(x){ return x.r; })) : -1
+          };
+        })())JS"));
+
+        const QJsonObject stObj = m.value(QStringLiteral("st")).toObject();
+        const int W = m.value(QStringLiteral("W")).toInt();
+        const int sw = m.value(QStringLiteral("sw")).toInt();
+        const double sx = m.value(QStringLiteral("sx")).toDouble();
+        const double padPx = W * padPct / 100.0;
+
+        QVERIFY2(stObj.value(QStringLiteral("page")).toInt() == p,
+                 qPrintable(QStringLiteral("%1 p=%2: reported page %3 of %4")
+                                .arg(label).arg(p).arg(stObj.value(QStringLiteral("page")).toInt()).arg(pages)));
+        QVERIFY2(std::abs(sx - p * W) <= 1.5,
+                 qPrintable(QStringLiteral("%1 p=%2: scrollX=%3 expected %4 (sw=%5 W=%6)")
+                                .arg(label).arg(p).arg(sx).arg(p * W).arg(sw).arg(W)));
+        QVERIFY2(sw >= pages * W - 1,
+                 qPrintable(QStringLiteral("%1 p=%2: scrollWidth=%3 < pages*W=%4").arg(label).arg(p).arg(sw).arg(pages * W)));
+
+        if (m.value(QStringLiteral("pCount")).toInt() > 0) {
+          const double minL = m.value(QStringLiteral("minL")).toDouble();
+          const double maxR = m.value(QStringLiteral("maxR")).toDouble();
+          QVERIFY2(std::abs(minL - padPx) <= 2.5,
+                   qPrintable(QStringLiteral("%1 p=%2: left=%3 expected ~%4 (W=%5)").arg(label).arg(p).arg(minL).arg(padPx).arg(W)));
+          QVERIFY2(maxR <= W - padPx + 2.5,
+                   qPrintable(QStringLiteral("%1 p=%2: right=%3 exceeds W-pad=%4 (W=%5)").arg(label).arg(p).arg(maxR).arg(W - padPx).arg(W)));
+        }
+      }
+    };
+
+    checkAlignment("1col_1024_m14_f19", 1, 14, 19, QSize(1024, 820));
+    checkAlignment("1col_1024_m14_f24", 1, 14, 24, QSize(1024, 820));
+    checkAlignment("1col_760_m6_f19",   1, 6,  19, QSize(760,  560));
+    checkAlignment("2col_1024_m14_f19", 2, 14, 19, QSize(1024, 820));
+
+    // Hostile book CSS on html/body must not skew paged column stride or alignment.
+    eval(QStringLiteral(R"JS((function(){
+      var s = document.createElement('style');
+      s.id = 'test-hostile-book-css';
+      s.textContent = 'html { margin: 24px; padding: 32px; } body { min-width: 1400px; border: 12px solid red; column-width: 200px; }';
+      document.head.appendChild(s);
+    })())JS"));
+    QTest::qWait(200);
+    checkAlignment("hostile_book_css", 1, 14, 19, QSize(1024, 820));
+    eval(QStringLiteral("var el = document.getElementById('test-hostile-book-css'); if (el) el.remove();"));
+
+    // Returning to continuous mode removes the page tail so there is no horizontal overflow.
+    setPaged(false);
+    QTest::qWait(300);
+    const QJsonObject cont = evalJson(QStringLiteral(
+        "(function(){var t=document.getElementById('zr-page-tail');return {sw:document.scrollingElement.scrollWidth,iw:window.innerWidth,tailDisp:t?t.style.display:'none'};})()"));
+    QCOMPARE(cont.value(QStringLiteral("tailDisp")).toString(), QStringLiteral("none"));
+    QVERIFY2(cont.value(QStringLiteral("sw")).toInt() <= cont.value(QStringLiteral("iw")).toInt() + 1,
+             qPrintable(QStringLiteral("continuous scrollWidth=%1 > innerWidth=%2")
+                            .arg(cont.value(QStringLiteral("sw")).toInt())
+                            .arg(cont.value(QStringLiteral("iw")).toInt())));
+
+    reader_->resize(origSize);
+  }
+
   // ================= font picker =================
 
   void chosenFontFamilyHeadsTheFallbackStack() {
