@@ -6,6 +6,14 @@ Every pull request bumps the version (patch for a fix or a documentation-only ch
 entry here and in `packaging/debian/changelog`. Releases are on GitHub (`docs/RELEASING.md`). Versions before
 1.0.0 were private builds.
 
+## 1.4.2 - 2026-12-31
+
+### Fixed
+- **Paged view shifted the final page right with no right margin** (and could report the wrong page number or snap back
+  on odd-column two-page spreads). CSS multi-column overflow columns do not include `body`'s trailing right padding in
+  `scrollWidth`, clamping `scrollTo` short on the last page. Paged mode now extends the scrollable width to an exact
+  multiple of the viewport stride and resets `html`/`body` box metrics against book stylesheets.
+
 ## 1.4.1 - 2026-12-24
 
 ### Fixed

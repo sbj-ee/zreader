@@ -77,7 +77,7 @@ QString readerLibraryScript() {
           if (txt.length > 0) { nodes.push(rec); }
         } else if (ch.nodeType === 1) {
           var name = localName(ch);
-          if (SKIP[name]) { continue; }
+          if (SKIP[name] || ch.id === 'zr-page-tail') { continue; }
           if (name === 'br') { lineBreak(); continue; }
           if (name === 'pre') { paraBreak(false); preDepth++; walk(ch); paraBreak(true); if (preDepth > 0) { preDepth--; } continue; }
           var block = !!BLOCK[name];
@@ -154,11 +154,40 @@ QString readerLibraryScript() {
     return rects.length ? rects[0] : r.getBoundingClientRect();
   }
   // Paged mode (CSS columns, one or two per spread): the page is the horizontal scroll position / window width.
-  var curPaged = false, curCols = 1, anchor = 0;
+  // CSS multi-column overflow columns do not include body's trailing right padding (nor an empty right-hand column
+  // on an odd-column spread) in scrollWidth, which would clamp scrollTo((pages - 1) * S, 0) short and shift the
+  // last page right. A zero-content sibling of body (#zr-page-tail on <html>) extends the scrollable width to an
+  // exact multiple of pageStride() without affecting body.scrollWidth, column layout, or text offsets.
+  var curPaged = false, curCols = 1, anchor = 0, tailWidth = 0;
   function pageStride() { return Math.max(1, window.innerWidth); }
+  function clearPageTail() {
+    tailWidth = 0;
+    var t = document.getElementById('zr-page-tail');
+    if (t) { t.style.display = 'none'; t.style.left = '0px'; t.style.width = '0px'; }
+  }
+  function syncPageTail(pages, S) {
+    if (!curPaged || pages <= 1) { clearPageTail(); return; }
+    var target = pages * S;
+    var t = document.getElementById('zr-page-tail');
+    if (t && tailWidth === target && t.style.display !== 'none') { return; }
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'zr-page-tail';
+      t.setAttribute('aria-hidden', 'true');
+      t.style.cssText = 'position:absolute!important;top:0!important;height:1px!important;margin:0!important;' +
+                        'padding:0!important;border:0!important;pointer-events:none!important;visibility:hidden!important;';
+      document.documentElement.appendChild(t);
+    }
+    t.style.left = (target - 1) + 'px';
+    t.style.width = '1px';
+    t.style.display = 'block';
+    tailWidth = target;
+  }
   function pageInfo() {
     var se = document.scrollingElement || document.documentElement, S = pageStride();
-    var pages = Math.max(1, Math.ceil((se.scrollWidth - 1) / S));
+    var sw = document.body ? document.body.scrollWidth : se.scrollWidth;
+    var pages = Math.max(1, Math.ceil((sw - 1) / S));
+    syncPageTail(pages, S);
     var page = Math.min(pages - 1, Math.max(0, Math.round((window.scrollX || se.scrollLeft || 0) / S)));
     return {page: page, pages: pages};
   }
@@ -545,9 +574,13 @@ QString readerLibraryScript() {
       // Paged: the body is one screen high and flows into columns that extend to the right; a page (or a
       // two-column spread) is exactly one window width, so scrolling by innerWidth turns the page.
       var n = s.columns === 2 ? 2 : 1;
-      out.push('html { overflow: hidden !important; height: 100% !important; }');
-      out.push('body { height: 100vh !important; padding: 1.4em ' + pad + 'vw 1.6em !important; column-count: ' + n +
-               ' !important; column-gap: ' + (2 * pad) + 'vw !important; column-fill: auto !important; overflow: visible !important; }');
+      out.push('html { overflow: hidden !important; height: 100% !important; width: 100% !important;' +
+               ' margin: 0 !important; padding: 0 !important; border: 0 !important;' +
+               ' min-width: 0 !important; max-width: none !important; box-sizing: border-box !important; }');
+      out.push('body { width: 100vw !important; min-width: 0 !important; max-width: none !important;' +
+               ' border: 0 !important; height: 100vh !important; padding: 1.4em ' + pad + 'vw 1.6em !important;' +
+               ' column-count: ' + n + ' !important; column-width: auto !important;' +
+               ' column-gap: ' + (2 * pad) + 'vw !important; column-fill: auto !important; overflow: visible !important; }');
       if (n === 2 && (s.gutterShadow || s.pageEdge)) {
         // Two pages side by side: the shadow is painted on the root (it repeats once per window width, so every spread
         // has it; the body is made transparent so it does not cover it) and a 1 px rule in the middle of the column gap
@@ -624,6 +657,7 @@ QString readerLibraryScript() {
       document.documentElement.setAttribute('data-zr-book-subsup', '');
       if (!bookStylesSubSup()) { document.documentElement.removeAttribute('data-zr-book-subsup'); }
     } catch (e) {}
+    if (curPaged) { pageInfo(); } else { clearPageTail(); }
     if (fragId) { restorePosition(keep); }
     else if (keep !== null) { scrollToOffset(keep); }
     else if (curPaged) { anchor = 0; window.scrollTo(0, 0); }
